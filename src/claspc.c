@@ -271,6 +271,7 @@ struct Type {
     bool   has_dtor;  /* class 里写了 ~Name();资源类型 */
     bool   is_unsigned;
     bool   is_const;
+    bool   is_char;   /* char 是独立类型:不能和整数隐式互转 */
     bool   is_iface;  /* interface:{ void *self; const Vtbl *vt; } */
     struct IfaceMethod *imeths;
     int                 nimeths;
@@ -613,6 +614,15 @@ static Node *new_node(int kind, Type *ty)
     return n;
 }
 
+/* char 与其它整数之间必须显式转换;字面量可以,因为它就是写字的人给的常量 */
+static bool is_char_mismatch(Type *to, Type *from, Node *rhs)
+{
+    if (!to || !from) return false;
+    if (to->kind != TY_I8 && from->kind != TY_I8) return false;
+    if (to->kind == TY_I8 && from->kind == TY_I8 && to->is_char == from->is_char) return false;
+    if (rhs && rhs->kind == ND_NUM) return false;
+    return true;
+}
 static void expect_cond(Node *n, const char *what)
 {
     if (!is_int(n->ty)) type_err(n->line, "%s condition must be an integer, got %s", what, type_name(n->ty));
@@ -695,7 +705,12 @@ static Type *declspec(void)
         ty = find_class(n);
         if (!ty) die("unknown struct %s", n);
     } else if (accept("void")) ty = &ty_void;
-    else if (accept("char")) ty = &ty_i8;
+    else if (accept("char")) {
+        Type *c = xmalloc(sizeof(Type));
+        *c = ty_i8;
+        c->is_char = true;
+        ty = c;
+    }
     else if (accept("short")) ty = &ty_i16;
     else if (accept("int")) ty = &ty_i32;
     else if (accept("long")) ty = &ty_i64;
@@ -704,7 +719,10 @@ static Type *declspec(void)
     else if (peek()->kind == TK_IDENT && find_class(peek()->text)) ty = find_class(next()->text);
     else die("expected a type, got '%s'", peek()->text);
     while (accept("*")) ty = ptr_to(ty);
-    if (uns) ty = make_unsigned(ty);
+    if (uns) {
+        ty = make_unsigned(ty);
+        ty->is_char = false; /* unsigned char 不是 char */
+    }
     if (cst) {
         Type *c = xmalloc(sizeof(Type));
         *c = *ty;
@@ -1209,6 +1227,9 @@ static Node *assign(void)
             type_err(n->line, "cannot assign to a const value");
         expect_lvalue(n);
         Node *r = assign();
+        if (is_char_mismatch(n->ty, r->ty, r))
+            type_err(n->line, "cannot implicitly convert '%s' to '%s'; write a cast like (%s)expr",
+                     type_name(r->ty), type_name(n->ty), type_name(n->ty));
         if (!type_eq(n->ty, r->ty) && !(is_int(n->ty) && is_int(r->ty)))
             type_err(n->line, "assignment type mismatch: %s = %s", type_name(n->ty),
                      type_name(r->ty));
@@ -1580,7 +1601,7 @@ done:
 static void parse_top(void)
 {
     while (peek()->kind != TK_EOF) {
-        if (is_ident(peek(), "alias") || is_ident(peek(), "using")) {
+        if (is_ident(peek(), "alias")) {
             next();
             char *alias = expect_ident();
             expect("=");
