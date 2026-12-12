@@ -17,11 +17,11 @@ int main(int argc, char **argv)
     bool is_pkg = is_directory(input);
     if (!is_pkg) {
         /* 编译单元是 package:单文件不能直接编,要编它所在的目录 */
-        char dir[1024];
-        snprintf(dir, sizeof dir, "%s", input);
-        for (int i = (int)strlen(dir) - 1; i > 0; i--)
-            if (dir[i] == '/' || dir[i] == '\\') { dir[i] = 0; break; }
-        die("the compilation unit is a package, not a file -- compile the directory: clasp %s", dir);
+        std::string dir(input);
+
+        size_t cut = dir.find_last_of("/\\");
+        if (cut != std::string::npos && cut > 0) dir.resize(cut);
+        die("the compilation unit is a package, not a file -- compile the directory: clasp %s", dir.c_str());
     }
     char *src    = is_pkg ? load_package(input, no_pp)
                           : (no_pp ? read_entire(input, NULL) : preprocess(input));
@@ -29,18 +29,18 @@ int main(int argc, char **argv)
     lex(src, input);
     parse_top();
 
-    char ll[1024];
+    std::string ll;
     if (is_pkg) {
-        char d[1024];
-        snprintf(d, sizeof d, "%s", input);
-        size_t L = strlen(d);
+        std::string d(input);
+
+        size_t L = d.size();
         while (L > 1 && (d[L - 1] == '/' || d[L - 1] == '\\')) d[--L] = 0;
-        snprintf(ll, sizeof ll, "%s/package.ll", d);
+        ll = d + "/package.ll";
     } else {
-        snprintf(ll, sizeof ll, "%s.ll", input);
+        ll = std::string(input) + ".ll";
     }
-    out = fopen(ll, "wb");
-    if (!out) die("cannot write %s", ll);
+    out = fopen(ll.c_str(), "wb");
+    if (!out) die("cannot write %s", ll.c_str());
 
     fprintf(out, "target triple = \"x86_64-pc-windows-msvc\"\n\n");
     for (size_t i = 0; i < g_classes.size(); i++) {
@@ -107,25 +107,25 @@ int main(int argc, char **argv)
     if (nmain > 1) die("package has %d main() definitions, at most one is allowed", nmain);
 
     /* 默认输出:与源文件同名的 .exe */
-    char exebuf[1024];
+    std::string exebuf;
     if (!output) {
-        snprintf(exebuf, sizeof exebuf, "%s", input);
-        char *dot = strrchr(exebuf, '.');
-        if (dot) *dot = 0;
-        strncat(exebuf, ".exe", sizeof exebuf - strlen(exebuf) - 1);
-        output = exebuf;
+        exebuf = input;
+        size_t dot = exebuf.find_last_of('.');
+        if (dot != std::string::npos) exebuf.resize(dot);
+        exebuf += ".exe";
+        output = exebuf.c_str();
     }
-    char cmd[4096];
+    std::string cmd;
     if (nmain == 0) {
         /* 没有入口:这是一个库,只产出目标文件 */
-        char obj[1024];
-        snprintf(obj, sizeof obj, "%s.obj", input);
-        snprintf(cmd, sizeof cmd, "clang -c \"%s\" -o \"%s\" -Wno-override-module", ll, obj);
-        fprintf(stderr, "clasp: no main() in this package -- compiled to %s (library)\n", obj);
-        return system(cmd) == 0 ? 0 : 1;
+        std::string obj = std::string(input) + ".obj";
+
+        cmd = "clang -c \"" + ll + "\" -o \"" + obj + "\" -Wno-override-module";
+        fprintf(stderr, "clasp: no main() in this package -- compiled to %s (library)\n", obj.c_str());
+        return system(cmd.c_str()) == 0 ? 0 : 1;
     }
-    snprintf(cmd, sizeof cmd, "clang \"%s\" -o \"%s\" -Wno-override-module", ll, output);
-    printf("%s\n", cmd);
-    int rc = system(cmd);
+    cmd = "clang \"" + ll + "\" -o \"" + output + "\" -Wno-override-module";
+    printf("%s\n", cmd.c_str());
+    int rc = system(cmd.c_str());
     return rc == 0 ? 0 : 1;
 }
