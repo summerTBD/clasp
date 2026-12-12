@@ -14,6 +14,29 @@ int main(int argc, char **argv)
     }
 
     g_file = input;
+    /* ① 按 package 声明解析:扫当前目录下的子目录,找声明了这个包名的包 */
+    if (!is_directory(input)) {
+        std::error_code ec;
+        for (auto& e : std::filesystem::directory_iterator(".", ec)) {
+            if (!e.is_directory()) continue;
+            for (auto& f : std::filesystem::directory_iterator(e.path(), ec)) {
+                if (f.path().extension() != ".clsp") continue;
+                char *txt = read_entire(f.path().string().c_str(), NULL);
+                if (!txt) continue;
+                std::string s(txt);
+                size_t p = s.find("package");
+                if (p != std::string::npos) {
+                    size_t q = s.find_first_not_of(" \t\r\n", p + 7);
+                    size_t r = q == std::string::npos ? q : s.find_first_of(" \t\r\n;", q);
+                    if (r != std::string::npos && s.substr(q, r - q) == input) {
+                        static std::string found = e.path().string();
+                        input = found.c_str();
+                    }
+                }
+            }
+        }
+    }
+    /* ② 路径形式:clasp mypkg 等价于 clasp ./mypkg */
     /* 包名解析:clasp mypkg 等价于 clasp ./mypkg(和 go build 一致) */
     if (!is_directory(input) && !strchr(input, '/') && !strchr(input, '\\')) {
         static char alt[1024];
