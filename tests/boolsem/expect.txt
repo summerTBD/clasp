@@ -1,0 +1,6 @@
+true=1 false=0 42->1 0->0
+assign 7 -> 1
+assign 0 -> 0
+flag(99)=1
+as int: 1 + 0 = 1
+g 为假

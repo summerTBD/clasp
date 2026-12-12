@@ -71,6 +71,7 @@ struct Type {
     bool   is_unsigned;
     bool   is_const;
     bool   is_char;   /* char 是独立类型:不能和整数隐式互转 */
+    bool   is_bool;   /* 4 字节,和 int 同 ABI;赋值时归一化成 0/1 */
     bool   is_iface;  /* interface:{ void *self; const Vtbl *vt; } */
     struct IfaceMethod *imeths;
     int                 nimeths;

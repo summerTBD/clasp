@@ -167,7 +167,12 @@ static Type *declspec(void)
     } else if (accept("void")) ty = &ty_void;
     else if (accept("double")) ty = &ty_f64;
     else if (accept("float")) ty = &ty_f32;
-    else if (accept("bool")) ty = &ty_i32;
+    else if (accept("bool")) {
+        Type *b = xmalloc(sizeof(Type));
+        *b = ty_i32;
+        b->is_bool = true;
+        ty = b;
+    }
     else if (accept("char")) {
         Type *c = xmalloc(sizeof(Type));
         *c = ty_i8;

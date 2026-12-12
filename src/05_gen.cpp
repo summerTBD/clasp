@@ -15,6 +15,17 @@ static int   g_nloop; /* rv 是地址(左值)还是聚合值 */
 static void cast_to(Type *to)
 {
     if (!to || !rty) return;
+    /* C99 _Bool:任何非零赋值进来都归一化成 1 */
+    if (to->is_bool && !rty->is_bool) {
+        char *c = tmp();
+        char *z = tmp();
+        emit("  %s = icmp ne %s %s, 0", c, ir_type(rty), rv);
+        emit("  %s = zext i1 %s to i32", z, c);
+        rv  = z;
+        rty = to;
+        return;
+    }
+    if (to->is_bool && rty->is_bool) return;
     if (to->kind == rty->kind) return;
     if (to->kind == TY_VOID) return;
     if (to->kind == TY_F64 || to->kind == TY_F32 || rty->kind == TY_F64 || rty->kind == TY_F32) {
