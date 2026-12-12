@@ -116,8 +116,9 @@ int main(int argc, char **argv)
     std::string exebuf;
     if (!output) {
         exebuf = input;
+        size_t sep = exebuf.find_last_of("/\\");
         size_t dot = exebuf.find_last_of('.');
-        if (dot != std::string::npos) exebuf.resize(dot);
+        if (dot != std::string::npos && (sep == std::string::npos || dot > sep)) exebuf.resize(dot);
         exebuf += ".exe";
         output = exebuf.c_str();
     }
