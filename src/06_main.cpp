@@ -56,6 +56,11 @@ int main(int argc, char **argv)
     }
     fprintf(out, "\n");
     /* 字符串常量:[len+1 x i8],末尾补 0 */
+    for (size_t i = 0; i < g_global_defs.size(); i++) {
+        fprintf(out, "@%s = %s global %s %lld\n", g_global_defs[i].name,
+                g_global_defs[i].is_public ? "external" : "internal",
+                ir_type(g_global_defs[i].ty), g_global_defs[i].init);
+    }
     for (size_t i = 0; i < g_statics.size(); i++) {
         fprintf(out, "%s = internal global %s %lld\n", g_statics[i].name,
                 ir_type(g_statics[i].ty), g_statics[i].init);

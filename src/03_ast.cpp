@@ -165,10 +165,16 @@ static Local *add_local(char *name, Type *ty)
     return l;
 }
 
+struct GlobalVar { char *name; Type *ty; long long init; bool is_public; };
+static std::vector<GlobalVar> g_global_defs;   /* 顶层全局变量 */
+static std::vector<Local *>   g_globals;        /* 同上的符号视图 */
+
 static Local *find_local(const char *name)
 {
     for (Local *l = g_locals; l; l = l->next)
         if (!l->dead && strcmp(l->name, name) == 0) return l;
+    for (size_t i = 0; i < g_globals.size(); i++)
+        if (strcmp(g_globals[i]->name, name) == 0) return g_globals[i];
     return NULL;
 }
 

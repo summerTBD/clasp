@@ -1304,6 +1304,25 @@ static void parse_top(void)
         int vis = -1; /* -1 未声明(沿用原值),1 public,0 private */
         if (accept("public")) vis = 1;
         else if (accept("private")) vis = 0;
+        if (peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], ":")) {
+            char *gn = expect_ident();
+            expect(":");
+            Type *gt = declspec();
+            long long gv = 0;
+            if (accept("<-") || accept("=")) {
+                Node *rhs = assign();
+                if (!eval_const(rhs, &gv))
+                    die("global '%s' must be initialised with a constant expression", gn);
+            }
+            expect(";");
+            Local *gl = add_local(gn, gt);
+            gl->is_static = true;
+            gl->ir = fmt("@%s", gn);
+            g_globals.push_back(gl);
+            g_global_defs.push_back(GlobalVar{gn, gt, gv, vis == 1});
+            g_locals = gl->next;   /* 别让它留在函数作用域里 */
+            continue;
+        }
         if (is_ident(peek(), "alias")) {
             next();
             char *alias = expect_ident();
