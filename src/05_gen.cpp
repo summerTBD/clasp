@@ -979,16 +979,16 @@ static char *load_package(const char *dir, bool no_pp)
  * 我们的语法(# class / :: / ~T)对预处理器只是 token,不会被改动。 */
 static char *preprocess(const char *path)
 {
-    char cmd[4096];
-    char tmp[2048];
-    snprintf(tmp, sizeof tmp, "%s.i", path);
+
+    std::string tmp = std::string(path) + ".i";
+
     /* 允许 #include 相对源文件目录、当前目录、以及源码根(std/)解析 */
-    char dir[1024];
-    snprintf(dir, sizeof dir, "%s", path);
-    for (int i = (int)strlen(dir) - 1; i > 0; i--)
-        if (dir[i] == '/' || dir[i] == '\\') { dir[i] = 0; break; }
-    snprintf(cmd, sizeof cmd, "clang -E -I\"%s\" -I\"%s/..\" -I. -x c \"%s\" -o \"%s\"", dir, dir, path, tmp);
-    if (system(cmd) != 0) die("preprocessing failed (clang -E); clang must be on PATH");
-    return read_entire(tmp, NULL);
+    std::string dir(path);
+
+    size_t cut = dir.find_last_of("/\\");
+    if (cut != std::string::npos && cut > 0) dir.resize(cut);
+    std::string cmd = "clang -E -I\"" + dir + "\" -I\"" + dir + "/..\" -I. -x c \"" + std::string(path) + "\" -o \"" + tmp + "\"";
+    if (system(cmd.c_str()) != 0) die("preprocessing failed (clang -E); clang must be on PATH");
+    return read_entire(tmp.c_str(), NULL);
 }
 
