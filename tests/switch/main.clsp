@@ -1,0 +1,29 @@
+#include "std/libc.clsp"
+
+classify(x: int) -> ref char {
+    switch (x) {
+    case x == 0:
+        return "zero";
+    case x > 0 && x < 10:
+        return "small positive";
+    case x >= 10:
+        return "big positive";
+    default:
+        return "negative";
+    }
+}
+
+main() -> int {
+    printf("%d -> %s\n", 0, classify(0));
+    printf("%d -> %s\n", 7, classify(7));
+    printf("%d -> %s\n", 42, classify(42));
+    printf("%d -> %s\n", -3, classify(-3));
+
+    n: int <- 3;
+    switch (n) {
+    case n == 1: printf("one\n");
+    case n == 3: printf("three\n");
+    default:     printf("other\n");
+    }
+    return 0;
+}

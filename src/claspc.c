@@ -1425,6 +1425,49 @@ static Node *stmt(void)
         scope_leave();
         return b;
     }
+    if (accept("switch")) {
+        expect("(");
+        Node *subj = expr();
+        expect(")");
+        expect_cond(subj, "switch");
+        expect("{");
+
+        Node *conds[64], *bodies[64];
+        int   nc = 0;
+        Node *deflt = NULL;
+
+        while (!accept("}")) {
+            if (accept("case")) {
+                Node *c = expr();
+                expect_cond(c, "case");
+                expect(":");
+                Node *blk = new_node(ND_BLOCK, NULL);
+                while (!is_ident(peek(), "case") && !is_ident(peek(), "default") &&
+                       !is_punct(peek(), "}"))
+                    blk->list = push(blk->list, stmt());
+                if (nc < 64) { conds[nc] = c; bodies[nc] = blk; nc++; }
+            } else if (accept("default")) {
+                expect(":");
+                Node *blk = new_node(ND_BLOCK, NULL);
+                while (!is_punct(peek(), "}"))
+                    blk->list = push(blk->list, stmt());
+                deflt = blk;
+            } else {
+                die("expected 'case' or 'default' in switch");
+            }
+        }
+
+        Node *chain = deflt;
+        for (int i = nc - 1; i >= 0; i--) {
+            Node *iff = new_node(ND_IF, NULL);
+            iff->cond = conds[i];
+            iff->then = bodies[i];
+            iff->els  = chain;
+            chain = iff;
+        }
+        if (!chain) chain = new_node(ND_BLOCK, NULL);
+        return chain;
+    }
     if (accept("if")) {
         Node *n = new_node(ND_IF, NULL);
         expect("(");
@@ -2780,7 +2823,7 @@ static void emit_func(Func *f)
 
     if (!g_terminated) {
         if (f->ret->kind == TY_VOID) emit("  ret void");
-        else emit("  ret %s 0", ir_type(f->ret));
+        else emit(f->ret->kind == TY_PTR || f->ret->kind == TY_FUNC ? "  ret %s null" : "  ret %s 0", ir_type(f->ret));
     }
     fprintf(out, "}\n");
 }

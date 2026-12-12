@@ -1,0 +1,5 @@
+0 -> zero
+7 -> small positive
+42 -> big positive
+-3 -> negative
+three
