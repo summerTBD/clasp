@@ -165,6 +165,16 @@ static Local *add_local(char *name, Type *ty)
     return l;
 }
 
+struct EnumConst { char *name; long long val; Type *ty; };
+static std::vector<EnumConst> g_enums;
+
+static EnumConst *find_enum_const(const char *n)
+{
+    for (size_t i = 0; i < g_enums.size(); i++)
+        if (strcmp(g_enums[i].name, n) == 0) return &g_enums[i];
+    return NULL;
+}
+
 struct GlobalVar { char *name; Type *ty; long long init; bool is_public; };
 static std::vector<GlobalVar> g_global_defs;   /* 顶层全局变量 */
 static std::vector<Local *>   g_globals;        /* 同上的符号视图 */

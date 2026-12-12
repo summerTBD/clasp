@@ -1,0 +1,4 @@
+RED=0 GREEN=1 BLUE=2
+c=1 name=green
+ON=1 FORCE=16 sizeof(Flag)=1
+sizeof(Color)=4

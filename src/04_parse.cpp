@@ -284,6 +284,12 @@ static Node *primary(void)
     if (t->kind == TK_IDENT) {
         next();
         char *name = t->text;
+        EnumConst *ec = find_enum_const(name);
+        if (ec) {
+            Node *n = new_node(ND_NUM, ec->ty);
+            n->ival = ec->val;
+            return n;
+        }
         if (strcmp(name, "null") == 0) {
             Node *n = new_node(ND_NUM, ptr_to(&ty_void));
             n->name = (char *)"null";
@@ -1321,6 +1327,27 @@ static void parse_top(void)
             g_globals.push_back(gl);
             g_global_defs.push_back(GlobalVar{gn, gt, gv, vis == 1});
             g_locals = gl->next;   /* 别让它留在函数作用域里 */
+            continue;
+        }
+        if (is_ident(peek(), "enum")) {
+            next();
+            char *en = expect_ident();
+            Type *under = &ty_i32;
+            if (accept(":")) under = declspec();
+            expect("{");
+            long long ev = 0;
+            while (!accept("}")) {
+                char *cn = expect_ident();
+                if (accept("=")) {
+                    Node *e = assign();
+                    if (!eval_const(e, &ev)) die("enum value must be a constant expression");
+                }
+                g_enums.push_back(EnumConst{cn, ev, under});
+                ev += 1;
+                if (!accept(",")) { expect("}"); break; }
+            }
+            expect(";");
+            add_alias(en, under);
             continue;
         }
         if (is_ident(peek(), "alias")) {
