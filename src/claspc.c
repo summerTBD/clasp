@@ -156,6 +156,14 @@ static void lex(const char *p, const char *fname)
         if (isdigit((unsigned char)*p)) {
             const char *s = p;
             int isf = 0;
+            if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
+                p += 2;
+                while (isxdigit((unsigned char)*p)) p++;
+                Token h = {TK_NUM, xstrndup(s, (size_t)(p - s)), 0, NULL, 0, line};
+                h.ival = strtoll(h.text, NULL, 0);
+                add_tok(h);
+                continue;
+            }
             while (isdigit((unsigned char)*p)) p++;
             if (*p == '.') {
                 isf = 1;
@@ -178,6 +186,30 @@ static void lex(const char *p, const char *fname)
             const char *s = p;
             while (isalnum((unsigned char)*p) || *p == '_') p++;
             add_tok((Token){TK_IDENT, xstrndup(s, (size_t)(p - s)), 0, NULL, 0, line});
+            continue;
+        }
+        if (*p == '\'') {
+            const char *s0 = p;
+            p++;
+            int c = 0;
+            if (*p == '\\') {
+                p++;
+                switch (*p) {
+                case 'n': c = '\n'; break;
+                case 't': c = '\t'; break;
+                case 'r': c = '\r'; break;
+                case '0': c = 0; break;
+                case '\\': c = '\\'; break;
+                case '\'': c = '\''; break;
+                default: c = *p; break;
+                }
+                p++;
+            } else {
+                c = (unsigned char)*p++;
+            }
+            if (*p == '\'') p++;
+            Token t = {TK_NUM, xstrndup(s0, (size_t)(p - s0)), c, NULL, 0, line};
+            add_tok(t);
             continue;
         }
         if (*p == '"') {
@@ -859,7 +891,8 @@ static Node *primary(void)
         }
         Node *n = new_node(ND_NUM, lt);
         n->ival = t->ival;
-        if (strchr(t->text, '.') || strchr(t->text, 'e') || strchr(t->text, 'E')) {
+        if ((isdigit((unsigned char)t->text[0]) || t->text[0] == '.') &&
+            (strchr(t->text, '.') || strchr(t->text, 'e') || strchr(t->text, 'E'))) {
             n->ty   = &ty_f64;
             n->name = t->text;
         }
@@ -1377,6 +1410,11 @@ static Node *assign(void)
         else if (is_punct(peek(), "*=")) op = ND_MUL;
         else if (is_punct(peek(), "/=")) op = ND_DIV;
         else if (is_punct(peek(), "%=")) op = ND_MOD;
+        else if (is_punct(peek(), "&=")) op = ND_AND;
+        else if (is_punct(peek(), "|=")) op = ND_OR;
+        else if (is_punct(peek(), "^=")) op = ND_XOR;
+        else if (is_punct(peek(), "<<=")) op = ND_SHL;
+        else if (is_punct(peek(), ">>=")) op = ND_SHR;
         if (op >= 0) {
             next();
             expect_lvalue(n);
@@ -1686,7 +1724,35 @@ static Node *decl_core(void)
         Node  *n = new_node(ND_DECL, ty);
         n->name  = nm;
         n->local = l;
-        if (accept("<-") || accept("=") || accept(":=")) {
+        if (is_punct(peek(), "<-") || is_punct(peek(), "=") || is_punct(peek(), ":=")) {
+            next();
+            if (is_punct(peek(), "{")) {
+                /* 数组初始化式:{1, 2, 3} —— 展开成逐元素赋值 */
+                next();
+                Node *blk = new_node(ND_BLOCK, NULL);
+                blk->list = push(blk->list, n);
+                int idx = 0;
+                while (!accept("}")) {
+                    Node *val = assign();
+                    Node *vn  = new_node(ND_VAR, ty);
+                    vn->local = l;
+                    vn->name  = nm;
+                    Node *ix  = new_node(ND_NUM, &ty_i32);
+                    ix->ival  = idx++;
+                    Node *ei  = new_node(ND_INDEX, ty->base);
+                    ei->lhs   = vn;
+                    ei->rhs   = ix;
+                    Node *as  = new_node(ND_ASSIGN, ty->base);
+                    as->lhs   = ei;
+                    as->rhs   = val;
+                    Node *ex  = new_node(ND_EXPR, NULL);
+                    ex->lhs   = as;
+                    blk->list = push(blk->list, ex);
+                    if (!accept(",")) break;
+                }
+                expect("}");
+                return blk;
+            }
             n->rhs  = assign();
             Type *rt = n->rhs->ty;
             if (ty->kind != TY_STRUCT && ty->kind != TY_ARRAY && !type_eq(ty, rt) && !(ty->kind == TY_PTR && ty->base->kind == TY_VOID && (rt->kind == TY_PTR || rt->kind == TY_ARRAY)) &&
