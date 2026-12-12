@@ -467,7 +467,7 @@ enum {
     ND_NUM, ND_STR, ND_VAR, ND_ADD, ND_SUB, ND_MUL, ND_DIV, ND_MOD,
     ND_NEG, ND_EQ, ND_NE, ND_LT, ND_LE, ND_GT, ND_GE, ND_ASSIGN,
     ND_CALL, ND_MEMBER, ND_DEREF, ND_ADDR, ND_MOVE, ND_IFACE_CALL, ND_LAND, ND_LOR, ND_BREAK, ND_CONTINUE, ND_INDEX, ND_FOR, ND_AND, ND_OR, ND_XOR, ND_SHL, ND_SHR, ND_BNOT, ND_POSTINC, ND_POSTDEC, ND_COND, ND_CAST, ND_FPTR, ND_ICALL,
-    ND_BLOCK, ND_IF, ND_WHILE, ND_RETURN, ND_EXPR, ND_DECL
+    ND_BLOCK, ND_IF, ND_WHILE, ND_RETURN, ND_EXPR, ND_DECL, ND_DOWHILE
 };
 
 typedef struct Node     Node;
@@ -1542,6 +1542,17 @@ static Node *stmt(void)
         expect_cond(n->cond, "if");
         n->then = stmt();
         if (accept("else")) n->els = stmt();
+        return n;
+    }
+    if (accept("do")) {
+        Node *n = new_node(ND_DOWHILE, NULL);
+        n->then = stmt();
+        if (!accept("while")) die("do needs a trailing 'while (cond);'");
+        expect("(");
+        n->cond = expr();
+        expect(")");
+        expect_cond(n->cond, "do-while");
+        expect(";");
         return n;
     }
     if (accept("while")) {
@@ -2900,6 +2911,29 @@ static void gen_stmt(Node *n)
         emit("  br label %%%s", g_cnt[g_nloop - 1]);
         g_terminated = true;
         return;
+    case ND_DOWHILE: {
+        char *body = label();
+        char *cond = label();
+        char *end  = label();
+        emit("  br label %%%s", body);
+        bb(body);
+        g_brk[g_nloop] = end;
+        g_cnt[g_nloop] = cond;
+        g_nloop++;
+        gen_stmt(n->then);
+        g_nloop--;
+        if (!g_terminated) emit("  br label %%%s", cond);
+        g_terminated = false;
+        bb(cond);
+        gen_expr(n->cond);
+        char *cv = tmp();
+        emit("  %s = icmp ne i32 %s, 0", cv, rv);
+        emit("  br i1 %s, label %%%s, label %%%s", cv, body, end);
+        g_terminated = false;
+        bb(end);
+        g_terminated = false;
+        return;
+    }
     case ND_WHILE: {
         char *cond = label();
         char *body = label();
