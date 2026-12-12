@@ -875,6 +875,29 @@ static Node *stmt(void)
         scope_leave();
         return b;
     }
+    if (is_ident(peek(), "static") && toks[tok_i + 1].kind == TK_IDENT &&
+        is_punct(&toks[tok_i + 2], ":")) {
+        next();
+        char *nm = expect_ident();
+        expect(":");
+        Type *ty = declspec();
+        if (find_local(nm)) type_err(peek()->line, "redeclaration of '%s'", nm);
+        Local *l = add_local(nm, ty);
+        long long v = 0;
+        if (accept("<-") || accept("=")) {
+            Node *rhs = assign();
+            if (!eval_const(rhs, &v))
+                die("static '%s' must be initialised with a constant expression", nm);
+        }
+        expect(";");
+        l->is_static = true;
+        l->ir = fmt("@st%d", (int)g_statics.size());
+        g_statics.push_back(StaticVar{l->ir, ty, v});
+        Node *d = new_node(ND_DECL, ty);
+        d->name  = nm;
+        d->local = l;
+        return d;
+    }
     if (accept("switch")) {
         expect("(");
         Node *subj = expr();

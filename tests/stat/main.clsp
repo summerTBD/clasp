@@ -1,0 +1,16 @@
+#include "std/libc.clsp"
+
+counter() -> int {
+    static n: int <- 0;
+    n += 1;
+    return n;
+}
+
+main() -> int {
+    printf("%d %d %d\n", counter(), counter(), counter());
+
+    static total: int <- 100;
+    total += 5;
+    printf("total=%d\n", total);
+    return 0;
+}

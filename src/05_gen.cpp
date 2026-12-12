@@ -859,7 +859,7 @@ static void emit_func(Func *f)
 
     /* 参数已经在解析时进过 f->locals,这里只把所有局部变量 alloca 出来 */
     for (Local *l = f->locals; l; l = l->next)
-        emit("  %s = alloca %s", l->ir, ir_type(l->ty));
+        if (!l->is_static) emit("  %s = alloca %s", l->ir, ir_type(l->ty));
     for (int i = 0; i < f->nparams; i++) {
         if (!f->param_names[i]) continue;
         Local *l = NULL;

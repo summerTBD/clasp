@@ -56,6 +56,10 @@ int main(int argc, char **argv)
     }
     fprintf(out, "\n");
     /* 字符串常量:[len+1 x i8],末尾补 0 */
+    for (size_t i = 0; i < g_statics.size(); i++) {
+        fprintf(out, "%s = internal global %s %lld\n", g_statics[i].name,
+                ir_type(g_statics[i].ty), g_statics[i].init);
+    }
     for (size_t i = 0; i < g_strlits.size(); i++) {
         fprintf(out, "%s = private constant [%d x i8] c\"", g_strlits[i].name,
                 g_strlits[i].len + 1);

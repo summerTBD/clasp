@@ -40,6 +40,7 @@ struct Local {
     long long cval;
     int    depth;
     bool   dead;
+    bool   is_static;   /* 活到程序结束:存全局,不 alloca */
     Local *next;
 };
 
@@ -64,6 +65,8 @@ struct Func {
 
 static Func  *g_funcs;
 #include <vector>
+struct StaticVar { char *name; Type *ty; long long init; };
+static std::vector<StaticVar> g_statics;
 static std::vector<Type *> g_classes; /* 曾经是 realloc 数组:扩容会让已存的 Type* 悬垂 */
 
 static Type *g_cur_class; /* 正在解析方法体时,裸字段名解析成 this->field */
