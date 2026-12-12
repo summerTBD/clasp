@@ -847,7 +847,7 @@ static char *load_package(const char *dir, bool no_pp)
     while ((e = readdir(d)) != NULL) {
         size_t L = strlen(e->d_name);
         if (L <= 5 || strcmp(e->d_name + L - 5, ".clsp") != 0) continue;
-        names = realloc(names, sizeof(char *) * (size_t)(n + 1));
+        names = xrealloc(names, sizeof(char *) * (size_t)(n + 1));
         names[n++] = fmt("%s/%s", dir, e->d_name);
     }
     closedir(d);
@@ -868,7 +868,7 @@ static char *load_package(const char *dir, bool no_pp)
         }
         free(txt);
         if (!inc) {
-            keep = realloc(keep, sizeof(char *) * (size_t)(nk + 1));
+            keep = xrealloc(keep, sizeof(char *) * (size_t)(nk + 1));
             keep[nk++] = names[i];
         }
     }

@@ -19,8 +19,8 @@ static void add_tok(Token t)
 {
     if (ntok == captok) {
         captok = captok ? captok * 2 : 256;
-        toks      = realloc(toks, (size_t)captok * sizeof(Token));
-        tok_files = realloc(tok_files, (size_t)captok * sizeof(char *));
+        toks      = xrealloc(toks, (size_t)captok * sizeof(Token));
+        tok_files = xrealloc(tok_files, (size_t)captok * sizeof(char *));
         if (!toks || !tok_files) die("out of memory");
     }
     toks[ntok]      = t;

@@ -28,14 +28,28 @@
 /* 工具                                                                */
 /* ================================================================== */
 
-static void *xmalloc(size_t n)
+/* 分配器返回一个能隐式转成任意 T* 的句柄:
+ * C++ 不允许 void* 隐式转换,但这条转换函数让所有老调用点原样可用。 */
+struct AllocPtr {
+    void *p;
+    template <class T> operator T *() const { return (T *)p; }
+};
+
+static AllocPtr xrealloc(void *old, size_t n)
+{
+    void *p = realloc(old, n ? n : 1);
+    if (!p) { fprintf(stderr, "clasp: out of memory\n");  exit(2); }
+    return AllocPtr{p};
+}
+
+static AllocPtr xmalloc(size_t n)
 {
     void *p = calloc(1, n ? n : 1);
     if (!p) {
         fprintf(stderr, "out of memory\n");
         exit(2);
     }
-    return p;
+    return AllocPtr{p};
 }
 
 static char *xstrndup(const char *s, size_t n)
@@ -43,7 +57,7 @@ static char *xstrndup(const char *s, size_t n)
     char *p = xmalloc(n + 1);
     memcpy(p, s, n);
     p[n] = 0;
-    return p;
+    return AllocPtr{p};
 }
 
 static char *vfmt(const char *f, va_list ap)

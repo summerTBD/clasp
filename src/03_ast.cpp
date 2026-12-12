@@ -89,7 +89,7 @@ static Type *find_class(const char *name)
 static Type *new_class(const char *name)
 {
     Type *t = xmalloc(sizeof(Type));
-    g_classes = realloc(g_classes, (size_t)(g_nclasses + 1) * sizeof(Type *));
+    g_classes = xrealloc(g_classes, (size_t)(g_nclasses + 1) * sizeof(Type *));
     g_classes[g_nclasses++] = t;
     memset(t, 0, sizeof *t);
     t->kind  = TY_STRUCT;
@@ -115,7 +115,7 @@ static Type *find_alias(const char *name)
 
 static void add_alias(char *name, Type *ty)
 {
-    g_aliases = realloc(g_aliases, sizeof(Alias) * (size_t)(g_nalias + 1));
+    g_aliases = xrealloc(g_aliases, sizeof(Alias) * (size_t)(g_nalias + 1));
     g_aliases[g_nalias].name = name;
     g_aliases[g_nalias].ty   = ty;
     g_nalias++;

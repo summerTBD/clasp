@@ -1310,7 +1310,7 @@ static void parse_top(void)
                 m.nparams = np;
                 m.params  = xmalloc((size_t)np * sizeof(Type *));
                 memcpy(m.params, ps, (size_t)np * sizeof(Type *));
-                st->imeths = realloc(st->imeths, sizeof(IfaceMethod) * (size_t)(st->nimeths + 1));
+                st->imeths = xrealloc(st->imeths, sizeof(IfaceMethod) * (size_t)(st->nimeths + 1));
                 st->imeths[st->nimeths++] = m;
             }
             expect(";");
@@ -1455,7 +1455,7 @@ static void parse_top(void)
                 }
                 /* 字段,可能一次声明多个:int a, b; */
                 for (;;) {
-                    st->fields = realloc(st->fields, sizeof(Field) * (size_t)(st->nfields + 1));
+                    st->fields = xrealloc(st->fields, sizeof(Field) * (size_t)(st->nfields + 1));
                     Field *fld = &st->fields[st->nfields++];
                     fld->name   = mn;
                     fld->ty     = fty;
