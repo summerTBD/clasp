@@ -1,14 +1,14 @@
 #include "std/libc.clsp"
 
 main() -> int {
-    constexpr N: int <- 4;
-    constexpr M: int <- N * 2;
+    constexpr N: int = 4;
+    constexpr M: int = N * 2;
 
     a: int[N];
     b: int[M];
 
-    i: int <- 0;
-    while (i < N) { a[i] <- i * 10; i <- i + 1; }
+    i: int = 0;
+    while (i < N) { a[i] = i * 10; i = i + 1; }
     printf("N=%d M=%d a[3]=%d sizeof=%d/%d\n", N, M, a[3], (int)sizeof(a), (int)sizeof(b));
     return 0;
 }

@@ -16,7 +16,7 @@ name_of(c: Color) -> ref char {
 }
 
 main() -> int {
-    c: Color <- GREEN;
+    c: Color = GREEN;
     printf("RED=%d GREEN=%d BLUE=%d\n", RED, GREEN, BLUE);
     printf("c=%d name=%s\n", c, name_of(c));
     printf("ON=%d FORCE=%d sizeof(Flag)=%d\n", ON, FORCE, (int)sizeof(Flag));

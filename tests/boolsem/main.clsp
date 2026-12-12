@@ -3,15 +3,15 @@
 flag(b: bool) -> bool { return b; }
 
 main() -> int {
-    t: bool <- true;
-    f: bool <- false;
-    g: bool <- 42;
-    z: bool <- 0;
+    t: bool = true;
+    f: bool = false;
+    g: bool = 42;
+    z: bool = 0;
     printf("true=%d false=%d 42->%d 0->%d\n", t, f, g, z);
 
-    g <- 7;
+    g = 7;
     printf("assign 7 -> %d\n", g);
-    g <- 0;
+    g = 0;
     printf("assign 0 -> %d\n", g);
 
     printf("flag(99)=%d\n", flag(99));

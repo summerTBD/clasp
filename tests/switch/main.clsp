@@ -19,7 +19,7 @@ main() -> int {
     printf("%d -> %s\n", 42, classify(42));
     printf("%d -> %s\n", -3, classify(-3));
 
-    n: int <- 3;
+    n: int = 3;
     switch (n) {
     case n == 1: printf("one\n");
     case n == 3: printf("three\n");

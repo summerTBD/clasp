@@ -1,15 +1,15 @@
 #include "std/libc.clsp"
 
 main() -> int {
-    i: int <- 0;
+    i: int = 0;
     i += 5;
     i *= 3;
     i -= 1;
     i /= 2;
     printf("i=%d\n", i);
 
-    ok: bool <- true;
-    no: bool <- false;
+    ok: bool = true;
+    no: bool = false;
     if (ok && !no) { printf("bool works\n"); }
     printf("ok=%d no=%d\n", ok, no);
     return 0;

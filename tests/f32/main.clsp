@@ -1,15 +1,15 @@
 #include "std/libc.clsp"
 
 main() -> int {
-    f: float <- 1.5f;
-    g: float <- 0.25f;
+    f: float = 1.5f;
+    g: float = 0.25f;
     printf("f=%.4f g=%.4f\n", (double)f, (double)g);
     printf("f+g=%.4f f*g=%.4f f/g=%.4f\n", (double)(f + g), (double)(f * g), (double)(f / g));
-    d: double <- (double)f * 2.0;
+    d: double = (double)f * 2.0;
     printf("d=%.4f\n", d);
-    h: float <- (float)d;
+    h: float = (float)d;
     printf("h=%.4f\n", (double)h);
-    i: int <- (int)(f * 4.0f);
+    i: int = (int)(f * 4.0f);
     printf("i=%d\n", i);
     printf("f > g = %d, f == 1.5 = %d\n", f > g, f == 1.5f);
     return 0;

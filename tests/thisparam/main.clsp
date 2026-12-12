@@ -25,7 +25,7 @@ class Square {
 
 main() -> int {
     s: Square;
-    s.side <- 5;
+    s.side = 5;
     printf("area=%d perim=%d twice=%d\n", s.area(), s.perimeter(), s.twice());
     s.grow(2);
     printf("after grow: area=%d\n", s.area());

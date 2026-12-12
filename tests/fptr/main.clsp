@@ -19,7 +19,7 @@ mul(a: int, b: int) -> int { return a * b; }
 
 main() -> int {
     a: int[6];
-    a[0] <- 5; a[1] <- 2; a[2] <- 9; a[3] <- 1; a[4] <- 7; a[5] <- 3;
+    a[0] = 5; a[1] = 2; a[2] = 9; a[3] = 1; a[4] = 7; a[5] = 3;
 
     qsort(a, 6, sizeof(int), cmp_asc);
     printf("asc:  %d %d %d %d %d %d\n", a[0], a[1], a[2], a[3], a[4], a[5]);
@@ -27,9 +27,9 @@ main() -> int {
     qsort(a, 6, sizeof(int), cmp_desc);
     printf("desc: %d %d %d %d %d %d\n", a[0], a[1], a[2], a[3], a[4], a[5]);
 
-    fp: fn(int, int) -> int <- add;
+    fp: fn(int, int) -> int = add;
     printf("add via fp = %d\n", fp(20, 22));
-    fp <- mul;
+    fp = mul;
     printf("mul via fp = %d\n", fp(6, 7));
     printf("apply2 = %d\n", apply2(add, 3, 4));
     return 0;

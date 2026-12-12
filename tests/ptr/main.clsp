@@ -6,16 +6,16 @@ class pair {
 };
 
 bump(p: ref int) -> void {
-    deref(p) <- deref(p) + 1;
+    deref(p) = deref(p) + 1;
 }
 
 seed(arr: ref int, n: int) -> void {
-    i: int <- 0;
-    while (i < n) { arr[i] <- i * i; i <- i + 1; }
+    i: int = 0;
+    while (i < n) { arr[i] = i * i; i = i + 1; }
 }
 
 main() -> int {
-    x: int <- 41;
+    x: int = 41;
     bump(&x);
     printf("x = %d\n", x);
 
@@ -24,9 +24,9 @@ main() -> int {
     printf("%d %d %d %d %d\n", buf[0], buf[1], buf[2], buf[3], buf[4]);
 
     q: pair;
-    r: ref pair <- &q;
-    r->a <- 7;
-    r->b <- 9;
+    r: ref pair = &q;
+    r->a = 7;
+    r->b = 9;
     printf("pair %d+%d=%d\n", q.a, q.b, q.a + q.b);
     return 0;
 }

@@ -10,16 +10,16 @@ class Point {
     sum() -> Int { return x + y; }
 };
 
-bump(p: IntPtr) -> void { deref(p) <- deref(p) + 1; }
+bump(p: IntPtr) -> void { deref(p) = deref(p) + 1; }
 
 main() -> Int {
-    n: Int <- 41;
+    n: Int = 41;
     bump(ref(n));
 
-    b: Byte <- 200;
+    b: Byte = 200;
     p: Point;
-    p.x <- 3;
-    p.y <- 4;
+    p.x = 3;
+    p.y = 4;
 
     printf("n=%d b=%d sum=%d size=%d\n", n, b, p.sum(), (int)sizeof(Int));
     return 0;

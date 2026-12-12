@@ -1,7 +1,7 @@
 #include "std/libc.clsp"
 
 find(a: ref int, n: int, key: int) -> ref int {
-    i: int <- 0;
+    i: int = 0;
     while (i < n) {
         if (a[i] == key) { return ref(a[i]); }
         i += 1;
@@ -11,15 +11,15 @@ find(a: ref int, n: int, key: int) -> ref int {
 
 main() -> int {
     a: int[5];
-    a[0] <- 10; a[1] <- 20; a[2] <- 30; a[3] <- 40; a[4] <- 50;
+    a[0] = 10; a[1] = 20; a[2] = 30; a[3] = 40; a[4] = 50;
 
-    p: ref int <- find(a, 5, 30);
+    p: ref int = find(a, 5, 30);
     if (p != null) { printf("found %d\n", deref(p)); }
 
-    q: ref int <- find(a, 5, 99);
+    q: ref int = find(a, 5, 99);
     if (q == null) { printf("not found\n"); }
 
-    r: ref void <- null;
+    r: ref void = null;
     if (r == null) { printf("void pointer is null\n"); }
     return 0;
 }

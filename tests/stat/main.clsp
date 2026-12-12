@@ -1,7 +1,7 @@
 #include "std/libc.clsp"
 
 counter() -> int {
-    static n: int <- 0;
+    static n: int = 0;
     n += 1;
     return n;
 }
@@ -9,7 +9,7 @@ counter() -> int {
 main() -> int {
     printf("%d %d %d\n", counter(), counter(), counter());
 
-    static total: int <- 100;
+    static total: int = 100;
     total += 5;
     printf("total=%d\n", total);
     return 0;

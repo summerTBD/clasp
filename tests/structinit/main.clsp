@@ -4,16 +4,16 @@ class Point { x: int; y: int; };
 class Mix   { id: int; name: ref char; score: double; };
 
 main() -> int {
-    p: Point <- {.x = 3, .y = 4};
+    p: Point = {.x = 3, .y = 4};
     printf("p=(%d,%d)\n", p.x, p.y);
 
-    q: Point <- {.y = 9};
+    q: Point = {.y = 9};
     printf("q=(%d,%d)\n", q.x, q.y);
 
-    m: Mix <- {.id = 7, .name = "hi", .score = 1.5};
+    m: Mix = {.id = 7, .name = "hi", .score = 1.5};
     printf("m=%d %s %.1f\n", m.id, m.name, m.score);
 
-    a: int[3] <- {5, 6, 7};
+    a: int[3] = {5, 6, 7};
     printf("a=%d %d %d\n", a[0], a[1], a[2]);
     return 0;
 }

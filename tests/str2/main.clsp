@@ -15,7 +15,7 @@ main() -> int {
     csv: char[32];
     strcpy(csv, "a,b,c");
     parts: ref char[4];
-    n: int <- str_split(csv, ',', parts, 4);
+    n: int = str_split(csv, ',', parts, 4);
     printf("split=%d [%s][%s][%s]\n", n, parts[0], parts[1], parts[2]);
     return 0;
 }

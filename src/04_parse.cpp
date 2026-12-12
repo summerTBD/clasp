@@ -859,7 +859,9 @@ static Node *assign(void)
             return x;
         }
     }
-    if (accept("=") || accept("<-") || accept(":=")) {
+    if (is_punct(peek(), "<-"))
+        die("'<-' was removed; use '=' to assign, and ':=' to declare a new name");
+    if (accept("=") || accept(":=")) {
         if (n->ty && n->ty->is_const)
             type_err(n->line, "cannot assign to a const value");
         expect_lvalue(n);
@@ -1203,7 +1205,7 @@ static Node *decl_core(void)
         Node  *n = new_node(ND_DECL, ty);
         n->name  = nm;
         n->local = l;
-        if (is_punct(peek(), "<-") || is_punct(peek(), "=") || is_punct(peek(), ":=")) {
+        if (is_punct(peek(), "=") || is_punct(peek(), ":=")) {
             next();
             if (is_punct(peek(), "{")) {
                 /* 数组初始化式:{1, 2, 3} —— 展开成逐元素赋值 */
