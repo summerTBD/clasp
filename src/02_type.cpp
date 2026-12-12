@@ -43,7 +43,7 @@ static char *expect_ident(void)
 /* 类型                                                                */
 /* ================================================================== */
 
-enum { TY_VOID, TY_I8, TY_I16, TY_I32, TY_I64, TY_PTR, TY_STRUCT, TY_ARRAY, TY_FUNC, TY_F64 };
+enum { TY_VOID, TY_I8, TY_I16, TY_I32, TY_I64, TY_PTR, TY_STRUCT, TY_ARRAY, TY_FUNC, TY_F64, TY_F32 };
 
 typedef struct Type  Type;
 typedef struct Field Field;
@@ -102,6 +102,7 @@ static Type ty_i16  = {.kind = TY_I16, .size = 2, .align = 2, .name = (char *)"i
 static Type ty_i32  = {.kind = TY_I32, .size = 4, .align = 4, .name = (char *)"i32"};
 static Type ty_i64  = {.kind = TY_I64, .size = 8, .align = 8, .name = (char *)"i64"};
 static Type ty_f64  = {.kind = TY_F64, .size = 8, .align = 8, .name = (char *)"double"};
+static Type ty_f32  = {.kind = TY_F32, .size = 4, .align = 4, .name = (char *)"float"};
 
 static Type *ptr_to(Type *base)
 {
@@ -148,6 +149,7 @@ static const char *ir_type(Type *t)
     case TY_I32: return "i32";
     case TY_I64: return "i64";
     case TY_F64: return "double";
+    case TY_F32: return "float";
     case TY_PTR: return "ptr";
     case TY_STRUCT: return fmt("%%%s", t->name);
     case TY_ARRAY: return fmt("[%d x %s]", t->alen, ir_type(t->base));
@@ -176,6 +178,7 @@ static const char *type_name(Type *t)
     case TY_ARRAY: return fmt("%s[%d]", type_name(t->base), t->alen);
     case TY_FUNC: return fmt("fn(...) -> %s", type_name(t->ret));
     case TY_F64: return (char *)"double";
+    case TY_F32: return (char *)"float";
     case TY_STRUCT: return t->is_iface ? fmt("interface %s", t->name) : fmt("class %s", t->name);
     }
     return "?";

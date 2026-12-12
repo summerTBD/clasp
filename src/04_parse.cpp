@@ -36,6 +36,8 @@ static bool eval_const(Node *n, long long *out)
 }
 
 static Node *decl_core(void);
+static bool is_flt(Type *t) { return t && (t->kind == TY_F64 || t->kind == TY_F32); }
+
 static Node *bin_int(Node *l, Node *r, int kind, const char *op);
 
 static Node *new_node(int kind, Type *ty)
@@ -81,7 +83,7 @@ static NodeList *push(NodeList *l, Node *n)
 static bool is_type_start(Token *t)
 {
     if (t->kind != TK_IDENT) return false;
-    static const char *kw[] = {"void", "char", "short", "int", "long", "struct", "unsigned", "signed", "auto", "typeof", "ref", "fn", "double", "bool", NULL};
+    static const char *kw[] = {"void", "char", "short", "int", "long", "struct", "unsigned", "signed", "auto", "typeof", "ref", "fn", "double", "float", "bool", NULL};
     for (int i = 0; kw[i]; i++)
         if (strcmp(t->text, kw[i]) == 0) return true;
     return find_class(t->text) != NULL || find_alias(t->text) != NULL;
@@ -164,6 +166,7 @@ static Type *declspec(void)
         if (!ty) die("unknown struct %s", n);
     } else if (accept("void")) ty = &ty_void;
     else if (accept("double")) ty = &ty_f64;
+    else if (accept("float")) ty = &ty_f32;
     else if (accept("bool")) ty = &ty_i32;
     else if (accept("char")) {
         Type *c = xmalloc(sizeof(Type));
@@ -255,7 +258,8 @@ static Node *primary(void)
         n->ival = t->ival;
         if ((isdigit((unsigned char)t->text[0]) || t->text[0] == '.') &&
             (strchr(t->text, '.') || strchr(t->text, 'e') || strchr(t->text, 'E'))) {
-            n->ty   = &ty_f64;
+            size_t tl = strlen(t->text);
+            n->ty   = (tl > 0 && (t->text[tl - 1] == 'f' || t->text[tl - 1] == 'F')) ? &ty_f32 : &ty_f64;
             n->name = t->text;
         }
         return n;
@@ -591,6 +595,14 @@ static Node *unary(void)
 
 static Node *bin_int(Node *l, Node *r, int kind, const char *op)
 {
+    if (is_flt(l->ty) || is_flt(r->ty)) {
+        int   cmp = (kind >= ND_EQ && kind <= ND_GE);
+        Type *fy  = (l->ty->kind == TY_F64 || r->ty->kind == TY_F64) ? &ty_f64 : &ty_f32;
+        Node *x   = new_node(kind, cmp ? &ty_i32 : fy);
+        x->lhs = l;
+        x->rhs = r;
+        return x;
+    }
     if (kind == ND_SUB &&
         (l->ty->kind == TY_PTR || l->ty->kind == TY_ARRAY) &&
         (r->ty->kind == TY_PTR || r->ty->kind == TY_ARRAY)) {
@@ -652,6 +664,12 @@ static Node *add(void)
 static Node *cmp_int(Node *l, Node *r, int kind, const char *op)
 {
     if (l->ty->kind == TY_F64 || r->ty->kind == TY_F64) {
+        Node *x = new_node(kind, &ty_i32);
+        x->lhs = l;
+        x->rhs = r;
+        return x;
+    }
+    if (is_flt(l->ty) || is_flt(r->ty)) {
         Node *x = new_node(kind, &ty_i32);
         x->lhs = l;
         x->rhs = r;

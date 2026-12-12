@@ -17,12 +17,21 @@ static void cast_to(Type *to)
     if (!to || !rty) return;
     if (to->kind == rty->kind) return;
     if (to->kind == TY_VOID) return;
-    if (to->kind == TY_F64 || rty->kind == TY_F64) {
+    if (to->kind == TY_F64 || to->kind == TY_F32 || rty->kind == TY_F64 || rty->kind == TY_F32) {
         char *t = tmp();
+        if ((rty->kind == TY_F64 || rty->kind == TY_F32) &&
+            (to->kind == TY_F64 || to->kind == TY_F32)) {
+            if (to->kind != rty->kind)
+                emit("  %s = %s %s %s to %s", t,
+                     to->kind == TY_F64 ? "fpext" : "fptrunc", ir_type(rty), rv, ir_type(to));
+            rv  = t;
+            rty = to;
+            return;
+        }
         if (to->kind == TY_F64)
-            emit("  %s = %s %s %s to double", t, type_is_unsigned(rty) ? "uitofp" : "sitofp", ir_type(rty), rv);
+            emit("  %s = %s %s %s to %s", t, type_is_unsigned(rty) ? "uitofp" : "sitofp", ir_type(rty), rv, ir_type(to));
         else
-            emit("  %s = %s double %s to %s", t, type_is_unsigned(to) ? "fptoui" : "fptosi", rv, ir_type(to));
+            emit("  %s = %s %s %s to %s", t, type_is_unsigned(to) ? "fptoui" : "fptosi", ir_type(rty), rv, ir_type(to));
         rv  = t;
         rty = to;
         return;
@@ -168,7 +177,13 @@ static void gen_expr(Node *n)
             rty = n->ty;
             return;
         }
-        if (n->ty->kind == TY_F64) {
+        if (n->ty->kind == TY_F32) {
+            char *fs = fmt("%.9g", strtod(n->name, NULL));
+            if (!strchr(fs, '.') && !strchr(fs, 'e') && !strchr(fs, 'E')) fs = fmt("%s.0", fs);
+            rv  = fs;
+            rty = &ty_f32;
+            return;
+        }        if (n->ty->kind == TY_F64) {
             union { double d; unsigned long long u; } bits;
             bits.d = strtod(n->name, NULL);
             rv  = fmt("0x%016llX", bits.u);
@@ -343,7 +358,7 @@ static void gen_expr(Node *n)
         Type *to = n->ty;
         gen_expr(n->lhs);
         Type *from = rty;
-        if (to->kind == TY_F64 || from->kind == TY_F64) {
+        if (to->kind == TY_F64 || to->kind == TY_F32 || from->kind == TY_F64 || from->kind == TY_F32) {
             cast_to(to);
             return;
         }
@@ -457,6 +472,53 @@ static void gen_expr(Node *n)
     gen_expr(n->rhs);
     char *r  = rv;
     Type *rt = rty;
+    if (is_flt(lt) || is_flt(rt)) {
+        Type *fy = (lt->kind == TY_F64 || rt->kind == TY_F64) ? &ty_f64 : &ty_f32;
+        if (lt->kind != fy->kind) {
+            char *x = tmp();
+            emit("  %s = %s %s %s to %s", x,
+                 lt->kind == TY_F32 ? "fpext" : type_is_unsigned(lt) ? "uitofp" : "sitofp",
+                 ir_type(lt), l, ir_type(fy));
+            l  = x;
+            lt = fy;
+        }
+        if (rt->kind != fy->kind) {
+            char *x = tmp();
+            emit("  %s = %s %s %s to %s", x,
+                 rt->kind == TY_F32 ? "fpext" : type_is_unsigned(rt) ? "uitofp" : "sitofp",
+                 ir_type(rt), r, ir_type(fy));
+            r  = x;
+            rt = fy;
+        }
+        if (n->kind == ND_MOD || n->kind == ND_AND || n->kind == ND_OR ||
+            n->kind == ND_XOR || n->kind == ND_SHL || n->kind == ND_SHR)
+            die("this operator does not accept floating point operands");
+        char *ft = tmp();
+        switch (n->kind) {
+        case ND_ADD: emit("  %s = fadd %s %s, %s", ft, ir_type(fy), l, r); break;
+        case ND_SUB: emit("  %s = fsub %s %s, %s", ft, ir_type(fy), l, r); break;
+        case ND_MUL: emit("  %s = fmul %s %s, %s", ft, ir_type(fy), l, r); break;
+        case ND_DIV: emit("  %s = fdiv %s %s, %s", ft, ir_type(fy), l, r); break;
+        case ND_EQ: case ND_NE: case ND_LT: case ND_LE: case ND_GT: case ND_GE: {
+            const char *pred = n->kind == ND_EQ ? "oeq"
+                             : n->kind == ND_NE ? "one"
+                             : n->kind == ND_LT ? "olt"
+                             : n->kind == ND_LE ? "ole"
+                             : n->kind == ND_GT ? "ogt" : "oge";
+            char *c = tmp();
+            emit("  %s = fcmp %s %s %s, %s", c, pred, ir_type(fy), l, r);
+            char *z = tmp();
+            emit("  %s = zext i1 %s to i32", z, c);
+            rv  = z;
+            rty = &ty_i32;
+            return;
+        }
+        default: die("unexpected operator on floating point operands");
+        }
+        rv  = ft;
+        rty = fy;
+        return;
+    }
     if ((n->kind == ND_EQ || n->kind == ND_NE) && lt->kind != rt->kind) {
         if (lt->kind == TY_PTR && (strcmp(r, "0") == 0 || strcmp(r, "null") == 0)) { r = (char *)"null"; rt = lt; }
         else if (rt->kind == TY_PTR && (strcmp(l, "0") == 0 || strcmp(l, "null") == 0)) { l = (char *)"null"; lt = rt; }
