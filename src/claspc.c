@@ -429,6 +429,8 @@ struct Local {
     char  *name;
     char  *ir;
     Type  *ty;
+    bool   is_constexpr;
+    long long cval;
     int    depth;
     bool   dead;
     Local *next;
@@ -542,6 +544,40 @@ static Local *find_local(const char *name)
 static Node *expr(void);
 static Node *assign(void);
 static Node *stmt(void);
+/* 编译期求值:只支持字面量、constexpr 名字、和四则运算 */
+static bool eval_const(Node *n, long long *out)
+{
+    if (!n) return false;
+    switch (n->kind) {
+    case ND_NUM: *out = n->ival; return true;
+    case ND_NEG: {
+        long long v;
+        if (!eval_const(n->lhs, &v)) return false;
+        *out = -v;
+        return true;
+    }
+    case ND_VAR: {
+        Local *l = n->local;
+        if (l && l->is_constexpr) { *out = l->cval; return true; }
+        return false;
+    }
+    case ND_ADD: case ND_SUB: case ND_MUL: case ND_DIV: case ND_MOD: {
+        long long a, b;
+        if (!eval_const(n->lhs, &a) || !eval_const(n->rhs, &b)) return false;
+        if ((n->kind == ND_DIV || n->kind == ND_MOD) && b == 0) return false;
+        switch (n->kind) {
+        case ND_ADD: *out = a + b; break;
+        case ND_SUB: *out = a - b; break;
+        case ND_MUL: *out = a * b; break;
+        case ND_DIV: *out = a / b; break;
+        default:    *out = a % b; break;
+        }
+        return true;
+    }
+    }
+    return false;
+}
+
 static Node *decl_core(void);
 static Node *bin_int(Node *l, Node *r, int kind, const char *op);
 
@@ -1281,6 +1317,11 @@ static Node *stmt(void)
         expect(";");
         return d;
     }
+    if (is_ident(peek(), "constexpr")) {
+        Node *d = decl_core();
+        expect(";");
+        return d;
+    }
     if (is_ident(peek(), "auto")) {
         Node *d = decl_core();
         expect(";");
@@ -1332,6 +1373,27 @@ static Node *stmt(void)
 /* 解析 "类型 名字[数组][= 初始化]" 的声明部分,不消费结尾的 ';' */
 static Node *decl_core(void)
 {
+    if (is_ident(peek(), "constexpr")) {
+        next();
+        char *nm = expect_ident();
+        expect(":");
+        Type *ty = declspec();
+        if (!(accept("<-") || accept("="))) die("constexpr needs an initialiser");
+        Node *r = assign();
+        long long v = 0;
+        if (!eval_const(r, &v))
+            die("constexpr '%s' must be a compile-time constant", nm);
+        Local *l = add_local(nm, ty);
+        l->is_constexpr = true;
+        l->cval         = v;
+        Node *d = new_node(ND_DECL, ty);
+        d->name  = nm;
+        d->local = l;
+        Node *cv = new_node(ND_NUM, ty);
+        cv->ival = v;
+        d->rhs   = cv;
+        return d;
+    }
     if ((peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], ":")) ||
         (is_ident(peek(), "const") && toks[tok_i + 1].kind == TK_IDENT &&
          is_punct(&toks[tok_i + 2], ":"))) {
@@ -1340,8 +1402,18 @@ static Node *decl_core(void)
         expect(":");
         Type *ty = declspec();
         while (accept("[")) {
-            if (peek()->kind != TK_NUM) die("array length must be a constant");
-            int an = (int)next()->ival;
+            int an = 0;
+            if (peek()->kind == TK_NUM) {
+                an = (int)next()->ival;
+            } else if (peek()->kind == TK_IDENT) {
+                Local *cl = find_local(peek()->text);
+                if (!cl || !cl->is_constexpr)
+                    die("array length must be a constant (declare it with constexpr)");
+                an = (int)cl->cval;
+                next();
+            } else {
+                die("array length must be a constant");
+            }
             expect("]");
             ty = array_of(ty, an);
         }
@@ -1371,8 +1443,18 @@ static Node *decl_core(void)
     if (peek()->kind != TK_IDENT) die("expected a variable name");
     char *nm = expect_ident();
     while (!is_auto && accept("[")) {
-        if (peek()->kind != TK_NUM) die("array length must be a constant");
-        int n = (int)next()->ival;
+        int n = 0;
+        if (peek()->kind == TK_NUM) {
+            n = (int)next()->ival;
+        } else if (peek()->kind == TK_IDENT) {
+            Local *cl = find_local(peek()->text);
+            if (!cl || !cl->is_constexpr)
+                die("array length must be a constant (declare it with constexpr)");
+            n = (int)cl->cval;
+            next();
+        } else {
+            die("array length must be a constant");
+        }
         expect("]");
         ty = array_of(ty, n);
     }
