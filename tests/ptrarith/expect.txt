@@ -1,0 +1,5 @@
+len(hello)=5
+found 30
+distance = 5
+third = 30
+typeof works: 7

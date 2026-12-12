@@ -1196,6 +1196,27 @@ static Node *unary(void)
 
 static Node *bin_int(Node *l, Node *r, int kind, const char *op)
 {
+    if (kind == ND_SUB &&
+        (l->ty->kind == TY_PTR || l->ty->kind == TY_ARRAY) &&
+        (r->ty->kind == TY_PTR || r->ty->kind == TY_ARRAY)) {
+        if (kind == ND_SUB) {
+            Node *x = new_node(kind, &ty_i64);
+            x->lhs = l;
+            x->rhs = r;
+            return x;
+        }
+    }
+    if ((kind == ND_ADD || kind == ND_SUB) &&
+        (((l->ty->kind == TY_PTR || l->ty->kind == TY_ARRAY) && is_int(r->ty)) ||
+         (is_int(l->ty) && (r->ty->kind == TY_PTR || r->ty->kind == TY_ARRAY)))) {
+        Type *pt = l->ty->kind == TY_ARRAY ? ptr_to(l->ty->base)
+                 : r->ty->kind == TY_ARRAY ? ptr_to(r->ty->base)
+                 : l->ty->kind == TY_PTR ? l->ty : r->ty;
+        Node *x = new_node(kind, pt);
+        x->lhs = l;
+        x->rhs = r;
+        return x;
+    }
     if (l->ty->kind == TY_F64 || r->ty->kind == TY_F64) {
         int cmp = (kind >= ND_EQ && kind <= ND_GE);
         Node *x = new_node(kind, cmp ? &ty_i32 : &ty_f64);
@@ -2557,16 +2578,53 @@ static void gen_expr(Node *n)
         if (lt->kind == TY_PTR && (strcmp(r, "0") == 0 || strcmp(r, "null") == 0)) { r = (char *)"null"; rt = lt; }
         else if (rt->kind == TY_PTR && (strcmp(l, "0") == 0 || strcmp(l, "null") == 0)) { l = (char *)"null"; lt = rt; }
         else if (lt->kind == TY_PTR && rt->kind == TY_PTR) { rt = lt; }
-    }    if (lt->size > rt->size) {
+    }    if (n->kind != ND_ADD && n->kind != ND_SUB) { }
+    int ptrmath = (n->kind == ND_ADD || n->kind == ND_SUB) && (lt->kind == TY_PTR || rt->kind == TY_PTR);
+    if (!ptrmath && lt->size > rt->size) {
         char *x = tmp();
         emit("  %s = %s %s %s to %s", x, type_is_unsigned(rt) ? "zext" : "sext", ir_type(rt), r, ir_type(lt));
         r  = x;
         rt = lt;
-    } else if (rt->size > lt->size) {
+    } else if (!ptrmath && rt->size > lt->size) {
         char *x = tmp();
         emit("  %s = %s %s %s to %s", x, type_is_unsigned(lt) ? "zext" : "sext", ir_type(lt), l, ir_type(rt));
         l  = x;
         lt = rt;
+    }
+    if ((n->kind == ND_ADD || n->kind == ND_SUB) &&
+        ((lt->kind == TY_PTR && is_int(rt)) || (is_int(lt) && rt->kind == TY_PTR))) {
+        char *p   = lt->kind == TY_PTR ? l : r;
+        char *idx = lt->kind == TY_PTR ? r : l;
+        Type *et  = lt->kind == TY_PTR ? lt->base : rt->base;
+        char *t   = tmp();
+        Type *it  = lt->kind == TY_PTR ? rt : lt;
+        if (it->size < 8) {
+            char *x = tmp();
+            emit("  %s = sext %s %s to i64", x, ir_type(it), idx);
+            idx = x;
+        }
+        if (n->kind == ND_SUB && lt->kind == TY_PTR) {
+            char *neg = tmp();
+            emit("  %s = sub i64 0, %s", neg, idx);
+            idx = neg;
+        }
+        emit("  %s = getelementptr %s, ptr %s, i64 %s", t, ir_type(et), p, idx);
+        rv  = t;
+        rty = lt->kind == TY_PTR ? lt : rt;
+        return;
+    }
+    if (n->kind == ND_SUB && lt->kind == TY_PTR && rt->kind == TY_PTR) {
+        char *a   = tmp();
+        char *b   = tmp();
+        char *d   = tmp();
+        char *q   = tmp();
+        emit("  %s = ptrtoint ptr %s to i64", a, l);
+        emit("  %s = ptrtoint ptr %s to i64", b, r);
+        emit("  %s = sub i64 %s, %s", d, a, b);
+        emit("  %s = sdiv i64 %s, %lld", q, d, (long long)(lt->base->size ? lt->base->size : 1));
+        rv  = q;
+        rty = &ty_i64;
+        return;
     }
     if (lt->kind == TY_F64 || rt->kind == TY_F64) {
         if (lt->kind != TY_F64) {
