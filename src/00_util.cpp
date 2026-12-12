@@ -21,6 +21,9 @@
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <vector>
+#include <string>
+#include <algorithm>
 #include <stdlib.h>
 #include <string.h>
 

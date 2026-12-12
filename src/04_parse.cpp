@@ -265,11 +265,11 @@ static Node *primary(void)
         Node *n = new_node(ND_STR, ptr_to(&ty_i8));
         n->str  = t->str;
         n->slen = t->slen;
-        n->gname = fmt("@.str%d", g_nstrlits);
-        g_strlits[g_nstrlits].name  = n->gname;
-        g_strlits[g_nstrlits].bytes = t->str;
-        g_strlits[g_nstrlits].len   = t->slen;
-        n->ival = g_nstrlits++;
+        n->gname = fmt("@.str%zu", g_strlits.size());
+        g_strlits.push_back(StrLit{n->gname, t->str, t->slen});
+
+
+        n->ival = (long long)g_strlits.size() - 1;
         return n;
     }
     if (t->kind == TK_IDENT) {

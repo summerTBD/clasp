@@ -9,8 +9,8 @@ typedef struct {
     int         line;
 } Token;
 
-static Token *toks;
-static const char **tok_files;
+static std::vector<Token> toks;
+static std::vector<const char *> tok_files;
 static const char *g_lex_file;
 static int ntok, captok;
 static int    tok_i;
@@ -19,9 +19,9 @@ static void add_tok(Token t)
 {
     if (ntok == captok) {
         captok = captok ? captok * 2 : 256;
-        toks      = xrealloc(toks, (size_t)captok * sizeof(Token));
-        tok_files = xrealloc(tok_files, (size_t)captok * sizeof(char *));
-        if (!toks || !tok_files) die("out of memory");
+        toks.resize((size_t)captok);
+        tok_files.resize((size_t)captok);
+        if (toks.empty() || tok_files.empty()) die("out of memory");
     }
     toks[ntok]      = t;
     tok_files[ntok] = g_lex_file;

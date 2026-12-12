@@ -56,7 +56,7 @@ int main(int argc, char **argv)
     }
     fprintf(out, "\n");
     /* 字符串常量:[len+1 x i8],末尾补 0 */
-    for (int i = 0; i < g_nstrlits; i++) {
+    for (size_t i = 0; i < g_strlits.size(); i++) {
         fprintf(out, "%s = private constant [%d x i8] c\"", g_strlits[i].name,
                 g_strlits[i].len + 1);
         for (int k = 0; k < g_strlits[i].len; k++) {

@@ -75,8 +75,8 @@ typedef struct {
     char *bytes;
     int   len;
 } StrLit;
-static StrLit g_strlits[1024];
-static int    g_nstrlits;
+static std::vector<StrLit> g_strlits;
+
 
 typedef struct { char *name; Type *ty; } NamedType;
 
