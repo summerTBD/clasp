@@ -115,7 +115,23 @@ int main(int argc, char **argv)
     /* 默认输出:与源文件同名的 .exe */
     std::string exebuf;
     if (!output) {
+        /* 默认产物名 = 包名(目录名),不是输入的路径 */
         exebuf = input;
+        {
+            std::string t = exebuf;
+            while (t.size() > 1 && (t.back() == '/' || t.back() == '\\')) t.pop_back();
+            size_t s = t.find_last_of("/\\");
+            if (s != std::string::npos) t = t.substr(s + 1);
+            if (t.empty() || t == "." || t == "..") {
+                char cwd[4096];
+                if (getcwd(cwd, sizeof cwd)) {
+                    t = cwd;
+                    size_t q = t.find_last_of("/\\");
+                    if (q != std::string::npos) t = t.substr(q + 1);
+                }
+            }
+            exebuf = g_pkg_name ? std::string(g_pkg_name) : t;
+        }
         size_t sep = exebuf.find_last_of("/\\");
         size_t dot = exebuf.find_last_of('.');
         if (dot != std::string::npos && (sep == std::string::npos || dot > sep)) exebuf.resize(dot);

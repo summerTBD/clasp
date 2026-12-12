@@ -175,6 +175,8 @@ static EnumConst *find_enum_const(const char *n)
     return NULL;
 }
 
+static char *g_pkg_name;   /* package 声明;没有就用目录名 */
+
 struct GlobalVar { char *name; Type *ty; long long init; bool is_public; };
 static std::vector<GlobalVar> g_global_defs;   /* 顶层全局变量 */
 static std::vector<Local *>   g_globals;        /* 同上的符号视图 */

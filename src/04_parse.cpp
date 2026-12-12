@@ -1405,6 +1405,15 @@ static void parse_top(void)
             g_locals = gl->next;   /* 别让它留在函数作用域里 */
             continue;
         }
+        if (is_ident(peek(), "package")) {
+            next();
+            char *pn = expect_ident();
+            expect(";");
+            if (!g_pkg_name) g_pkg_name = pn;
+            else if (strcmp(g_pkg_name, pn) != 0)
+                die("this package is called '%s' here but '%s' in another file", g_pkg_name, pn);
+            continue;
+        }
         if (is_ident(peek(), "enum")) {
             next();
             char *en = expect_ident();
