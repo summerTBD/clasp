@@ -1,0 +1,8 @@
+extern int printf(char *fmt, ...);
+
+main() -> int {
+    const n: int <- 42;
+    m: int <- n + 1;
+    printf("n=%d m=%d\n", n, m);
+    return 0;
+}

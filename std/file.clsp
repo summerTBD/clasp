@@ -1,0 +1,13 @@
+/* std/file.clsp — 文件 I/O,同样只需要声明(ABI 相同) */
+extern void *fopen(char *path, char *mode);
+extern int   fclose(void *fp);
+extern long  fread(void *buf, long size, long n, void *fp);
+extern long  fwrite(void *buf, long size, long n, void *fp);
+extern char *fgets(char *buf, int n, void *fp);
+extern int   fputs(char *s, void *fp);
+extern int   fprintf(void *fp, char *fmt, ...);
+extern int   fgetc(void *fp);
+extern int   fputc(int c, void *fp);
+extern int   fseek(void *fp, long off, int whence);
+extern long  ftell(void *fp);
+extern int   feof(void *fp);

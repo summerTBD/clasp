@@ -1,0 +1,19 @@
+#include "std/libc.clsp"
+#include "std/file.clsp"
+
+main() -> int {
+    fp: ref void <- fopen("tests/file_io/in.txt", "r");
+    if (fp == 0) {
+        printf("cannot open\n");
+        return 1;
+    }
+    line: char[128];
+    total: int <- 0;
+    while (fgets(line, 128, fp) != 0) {
+        printf("line: %s", line);
+        total <- total + 1;
+    }
+    fclose(fp);
+    printf("lines=%d\n", total);
+    return 0;
+}

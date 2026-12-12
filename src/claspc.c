@@ -270,6 +270,7 @@ struct Type {
     int    alen;      /* 数组长度 */
     bool   has_dtor;  /* class 里写了 ~Name();资源类型 */
     bool   is_unsigned;
+    bool   is_const;
     bool   is_iface;  /* interface:{ void *self; const Vtbl *vt; } */
     struct IfaceMethod *imeths;
     int                 nimeths;
@@ -605,6 +606,14 @@ static Type *declspec(void)
 {
     Type *ty = NULL;
     bool  uns = false;
+    bool  cst = false;
+    if (is_ident(peek(), "const") &&
+        (is_type_start(&toks[tok_i + 1]) || is_ident(&toks[tok_i + 1], "unsigned") ||
+         is_ident(&toks[tok_i + 1], "signed") || is_ident(&toks[tok_i + 1], "struct") ||
+         is_ident(&toks[tok_i + 1], "ref") || is_ident(&toks[tok_i + 1], "typeof"))) {
+        next();
+        cst = true;
+    }
     if (is_ident(peek(), "ref")) {
         next();
         return ptr_to(declspec());
@@ -636,6 +645,12 @@ static Type *declspec(void)
     else die("expected a type, got '%s'", peek()->text);
     while (accept("*")) ty = ptr_to(ty);
     if (uns) ty = make_unsigned(ty);
+    if (cst) {
+        Type *c = xmalloc(sizeof(Type));
+        *c = *ty;
+        c->is_const = true;
+        ty = c;
+    }
     return ty;
 }
 
@@ -1021,7 +1036,14 @@ static Node *add(void)
 
 static Node *cmp_int(Node *l, Node *r, int kind, const char *op)
 {
-    Node *x = bin_int(l, r, kind, op);
+    bool ok_ptr = (l->ty->kind == TY_PTR && is_int(r->ty)) ||
+                  (r->ty->kind == TY_PTR && is_int(l->ty));
+    if (!(is_int(l->ty) && is_int(r->ty)) && !ok_ptr)
+        type_err(l->line, "'%s' cannot compare %s with %s", op, type_name(l->ty),
+                 type_name(r->ty));
+    Node *x = new_node(kind, &ty_i32);
+    x->lhs = l;
+    x->rhs = r;
     x->ty = &ty_i32;
     return x;
 }
@@ -1123,6 +1145,8 @@ static Node *assign(void)
 {
     Node *n = cond_expr();
     if (accept("=") || accept("<-") || accept(":=")) {
+        if (n->ty && n->ty->is_const)
+            type_err(n->line, "cannot assign to a const value");
         expect_lvalue(n);
         Node *r = assign();
         if (!type_eq(n->ty, r->ty) && !(is_int(n->ty) && is_int(r->ty)))
@@ -1251,6 +1275,12 @@ static Node *stmt(void)
         expect(";");
         return d;
     }
+    if (is_ident(peek(), "const") && toks[tok_i + 1].kind == TK_IDENT &&
+        is_punct(&toks[tok_i + 2], ":")) {
+        Node *d = decl_core();
+        expect(";");
+        return d;
+    }
     if (is_ident(peek(), "auto")) {
         Node *d = decl_core();
         expect(";");
@@ -1302,8 +1332,11 @@ static Node *stmt(void)
 /* 解析 "类型 名字[数组][= 初始化]" 的声明部分,不消费结尾的 ';' */
 static Node *decl_core(void)
 {
-    if (peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], ":")) {
-        char *nm = expect_ident();
+    if ((peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], ":")) ||
+        (is_ident(peek(), "const") && toks[tok_i + 1].kind == TK_IDENT &&
+         is_punct(&toks[tok_i + 2], ":"))) {
+        bool cst2 = accept("const");
+        char *nm  = expect_ident();
         expect(":");
         Type *ty = declspec();
         while (accept("[")) {
@@ -1311,6 +1344,12 @@ static Node *decl_core(void)
             int an = (int)next()->ival;
             expect("]");
             ty = array_of(ty, an);
+        }
+        if (cst2) {
+            Type *c = xmalloc(sizeof(Type));
+            *c = *ty;
+            c->is_const = true;
+            ty = c;
         }
         if (find_local(nm)) type_err(peek()->line, "redeclaration of '%s'", nm);
         Local *l = add_local(nm, ty);
@@ -2108,7 +2147,10 @@ static void gen_expr(Node *n)
     gen_expr(n->rhs);
     char *r  = rv;
     Type *rt = rty;
-    if (lt->size > rt->size) {
+    if ((n->kind == ND_EQ || n->kind == ND_NE) && lt->kind != rt->kind) {
+        if (lt->kind == TY_PTR && strcmp(r, "0") == 0) { r = (char *)"null"; rt = lt; }
+        else if (rt->kind == TY_PTR && strcmp(l, "0") == 0) { l = (char *)"null"; lt = rt; }
+    }    if (lt->size > rt->size) {
         char *x = tmp();
         emit("  %s = %s %s %s to %s", x, type_is_unsigned(rt) ? "zext" : "sext", ir_type(rt), r, ir_type(lt));
         r  = x;
