@@ -1,0 +1,2 @@
+area=25 perim=20 twice=10
+after grow: area=49
