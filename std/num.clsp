@@ -1,0 +1,49 @@
+/* std/num.clsp —— 数字与字符串互转,用 clasp 自己写 */
+extern ref void malloc(long n);
+extern ref void realloc(ref void p, long n);
+
+/* 把 n 写成十进制,存进 buf,返回长度(不含结尾 0) */
+itoa(n: int, buf: ref char) -> int {
+    if (n == 0) {
+        buf[0] <- '0';
+        buf[1] <- 0;
+        return 1;
+    }
+    neg: bool <- n < 0;
+    u: int <- n;
+    if (neg) { u <- 0 - u; }
+
+    len: int <- 0;
+    while (u > 0) {
+        buf[len] <- (char)(48 + u % 10);
+        u <- u / 10;
+        len += 1;
+    }
+    if (neg) { buf[len] <- '-'; len += 1; }
+
+    i: int <- 0;
+    while (i < len / 2) {
+        t: char <- buf[i];
+        buf[i] <- buf[len - 1 - i];
+        buf[len - 1 - i] <- t;
+        i += 1;
+    }
+    buf[len] <- 0;
+    return len;
+}
+
+/* 解析十进制整数,跳过前导空格,遇到非数字停 */
+parse_int(s: ref char) -> int {
+    i: int <- 0;
+    while (s[i] == ' ' || s[i] == '\n' || s[i] == '\t') { i += 1; }
+    neg: bool <- false;
+    if (s[i] == '-') { neg <- true; i += 1; }
+
+    n: int <- 0;
+    while (s[i] >= '0' && s[i] <= '9') {
+        n <- n * 10 + (int)(s[i] - '0');
+        i += 1;
+    }
+    if (neg) { return 0 - n; }
+    return n;
+}

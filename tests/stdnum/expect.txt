@@ -1,0 +1,5 @@
+itoa=12345 len=5
+itoa=-42 len=3
+itoa=0 len=1
+parse(  -987)=-987
+parse(12ab)=12

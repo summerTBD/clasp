@@ -1,0 +1,15 @@
+#include "std/libc.clsp"
+#include "std/num.clsp"
+
+main() -> int {
+    b: char[32];
+    l: int <- itoa(12345, b);
+    printf("itoa=%s len=%d\n", b, l);
+    l <- itoa(-42, b);
+    printf("itoa=%s len=%d\n", b, l);
+    l <- itoa(0, b);
+    printf("itoa=%s len=%d\n", b, l);
+    printf("parse(  -987)=%d\n", parse_int("  -987"));
+    printf("parse(12ab)=%d\n", parse_int("12ab"));
+    return 0;
+}
