@@ -43,7 +43,7 @@ int main(int argc, char **argv)
     if (!out) die("cannot write %s", ll);
 
     fprintf(out, "target triple = \"x86_64-pc-windows-msvc\"\n\n");
-    for (int i = 0; i < g_nclasses; i++) {
+    for (size_t i = 0; i < g_classes.size(); i++) {
         Type *t = g_classes[i];
         if (t->nfields == 0) {
             fprintf(out, "%%%s = type { i8 }\n", t->name);

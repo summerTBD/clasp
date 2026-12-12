@@ -63,8 +63,9 @@ struct Func {
 };
 
 static Func  *g_funcs;
-static Type **g_classes; /* 指针数组:Type 本身单独分配,realloc 不会让已有指针失效 */
-static int    g_nclasses;
+#include <vector>
+static std::vector<Type *> g_classes; /* 曾经是 realloc 数组:扩容会让已存的 Type* 悬垂 */
+
 static Type *g_cur_class; /* 正在解析方法体时,裸字段名解析成 this->field */
 static Func *g_pfn; /* 当前正在解析的函数,用于 return 检查 */
 static Local *g_locals;
@@ -81,7 +82,7 @@ typedef struct { char *name; Type *ty; } NamedType;
 
 static Type *find_class(const char *name)
 {
-    for (int i = 0; i < g_nclasses; i++)
+    for (size_t i = 0; i < g_classes.size(); i++)
         if (strcmp(g_classes[i]->name, name) == 0) return g_classes[i];
     return NULL;
 }
@@ -89,8 +90,8 @@ static Type *find_class(const char *name)
 static Type *new_class(const char *name)
 {
     Type *t = xmalloc(sizeof(Type));
-    g_classes = xrealloc(g_classes, (size_t)(g_nclasses + 1) * sizeof(Type *));
-    g_classes[g_nclasses++] = t;
+    
+    g_classes.push_back(t);
     memset(t, 0, sizeof *t);
     t->kind  = TY_STRUCT;
     t->name  = (char *)name;
@@ -103,22 +104,22 @@ typedef struct {
     Type *ty;
 } Alias;
 
-static Alias *g_aliases;
-static int    g_nalias;
+static std::vector<Alias> g_aliases;
+
 
 static Type *find_alias(const char *name)
 {
-    for (int i = 0; i < g_nalias; i++)
+    for (size_t i = 0; i < g_aliases.size(); i++)
         if (strcmp(g_aliases[i].name, name) == 0) return g_aliases[i].ty;
     return NULL;
 }
 
 static void add_alias(char *name, Type *ty)
 {
-    g_aliases = xrealloc(g_aliases, sizeof(Alias) * (size_t)(g_nalias + 1));
-    g_aliases[g_nalias].name = name;
-    g_aliases[g_nalias].ty   = ty;
-    g_nalias++;
+    g_aliases.push_back(Alias{name, ty});
+    
+    
+    
 }
 
 static Func *find_func(const char *name)
