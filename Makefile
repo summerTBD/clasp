@@ -18,8 +18,7 @@ demo: $(BIN)
 	pwsh -NoProfile -File demo.ps1
 
 size:
-	@echo "翻译单元: $(shell cat $(SRC) $(FRAG) | wc -l) 行"
-	@wc -l $(SRC) $(FRAG)
+	@pwsh -NoProfile -Command "Get-ChildItem src/*.c | ForEach-Object { '{0,-14} {1,5}' -f $_.Name, (Get-Content $_.FullName | Measure-Object -Line).Lines }"
 
 clean:
 	rm -f $(BIN) *.ll *.i *.obj examples/*.exe examples/*.ll
