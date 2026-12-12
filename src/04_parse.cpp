@@ -1512,6 +1512,11 @@ static void parse_top(void)
             st->fields.push_back(Field{(char *)"vt", ptr_to(&ty_void), 8});
             continue;
         }
+        /* func name(...) -> ret  /  fn name(...) -> ret —— 函数定义的关键字形式 */
+        if ((is_ident(peek(), "func") || is_ident(peek(), "fn")) &&
+            toks[tok_i + 1].kind == TK_IDENT && is_punct(&toks[tok_i + 2], "(")) {
+            next();
+        }
         if (peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], "(") &&
             strcmp(peek()->text, "class") != 0) {
             char *fn = expect_ident();
