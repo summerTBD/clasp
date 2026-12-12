@@ -1517,6 +1517,10 @@ static void parse_top(void)
             toks[tok_i + 1].kind == TK_IDENT && is_punct(&toks[tok_i + 2], "(")) {
             next();
         }
+        if (is_ident(peek(), "extern") &&
+            (is_ident(&toks[tok_i + 1], "func") || is_ident(&toks[tok_i + 1], "fn")))
+            die("'extern' already means 'declared elsewhere, no body', so drop 'func': "
+                "write  extern name(params) -> ret;  or  func name(params) -> ret { ... }");
         bool ext_prefix = is_ident(peek(), "extern") && toks[tok_i + 1].kind == TK_IDENT &&
                           is_punct(&toks[tok_i + 2], "(");
         if (ext_prefix) next();
@@ -1619,6 +1623,11 @@ static void parse_top(void)
                     mn = expect_ident();
                     next(); /* ':' */
                     fty = declspec();
+                    while (accept("[")) {   /* 数组字段:int arr[10] */
+                        int an = (int)next()->ival;
+                        expect("]");
+                        fty = array_of(fty, an);
+                    }
                 } else {
                     fty = declspec();
                     mn  = expect_ident();
