@@ -687,7 +687,7 @@ static NodeList *push(NodeList *l, Node *n)
 static bool is_type_start(Token *t)
 {
     if (t->kind != TK_IDENT) return false;
-    static const char *kw[] = {"void", "char", "short", "int", "long", "struct", "unsigned", "signed", "auto", "typeof", "ref", "fn", "double", NULL};
+    static const char *kw[] = {"void", "char", "short", "int", "long", "struct", "unsigned", "signed", "auto", "typeof", "ref", "fn", "double", "bool", NULL};
     for (int i = 0; kw[i]; i++)
         if (strcmp(t->text, kw[i]) == 0) return true;
     return find_class(t->text) != NULL || find_alias(t->text) != NULL;
@@ -770,6 +770,7 @@ static Type *declspec(void)
         if (!ty) die("unknown struct %s", n);
     } else if (accept("void")) ty = &ty_void;
     else if (accept("double")) ty = &ty_f64;
+    else if (accept("bool")) ty = &ty_i32;
     else if (accept("char")) {
         Type *c = xmalloc(sizeof(Type));
         *c = ty_i8;
@@ -879,7 +880,16 @@ static Node *primary(void)
     if (t->kind == TK_IDENT) {
         next();
         char *name = t->text;
-        if (strcmp(name, "ref") == 0 && is_punct(peek(), "(")) {
+        if (strcmp(name, "true") == 0) {
+            Node *n = new_node(ND_NUM, &ty_i32);
+            n->ival = 1;
+            return n;
+        }
+        if (strcmp(name, "false") == 0) {
+            Node *n = new_node(ND_NUM, &ty_i32);
+            n->ival = 0;
+            return n;
+        }        if (strcmp(name, "ref") == 0 && is_punct(peek(), "(")) {
             next();
             Node *x = expr();
             expect(")");
@@ -1081,6 +1091,15 @@ static Node *one_node(void)
 
 static Node *unary(void)
 {
+    if (accept("!")) {
+        Node *x = unary();
+        Node *z = new_node(ND_NUM, &ty_i32);
+        z->ival = 0;
+        Node *n = new_node(ND_EQ, &ty_i32);
+        n->lhs = x;
+        n->rhs = z;
+        return n;
+    }
     if (is_ident(peek(), "ref") && is_punct(&toks[tok_i + 1], "(")) {
         next();
         next();
@@ -1325,6 +1344,26 @@ static Node *cond_expr(void)
 static Node *assign(void)
 {
     Node *n = cond_expr();
+    {
+        int op = -1;
+        if (is_punct(peek(), "+=")) op = ND_ADD;
+        else if (is_punct(peek(), "-=")) op = ND_SUB;
+        else if (is_punct(peek(), "*=")) op = ND_MUL;
+        else if (is_punct(peek(), "/=")) op = ND_DIV;
+        else if (is_punct(peek(), "%=")) op = ND_MOD;
+        if (op >= 0) {
+            next();
+            expect_lvalue(n);
+            Node *r   = assign();
+            Node *bin = new_node(op, n->ty);
+            bin->lhs  = n;
+            bin->rhs  = r;
+            Node *x   = new_node(ND_ASSIGN, n->ty);
+            x->lhs    = n;
+            x->rhs    = bin;
+            return x;
+        }
+    }
     if (accept("=") || accept("<-") || accept(":=")) {
         if (n->ty && n->ty->is_const)
             type_err(n->line, "cannot assign to a const value");
