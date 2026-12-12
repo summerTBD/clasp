@@ -248,7 +248,7 @@ static char *expect_ident(void)
 /* 类型                                                                */
 /* ================================================================== */
 
-enum { TY_VOID, TY_I8, TY_I16, TY_I32, TY_I64, TY_PTR, TY_STRUCT, TY_ARRAY };
+enum { TY_VOID, TY_I8, TY_I16, TY_I32, TY_I64, TY_PTR, TY_STRUCT, TY_ARRAY, TY_FUNC };
 
 typedef struct Type  Type;
 typedef struct Field Field;
@@ -268,6 +268,10 @@ struct Type {
     Field *fields;
     int    nfields;
     int    alen;      /* 数组长度 */
+    Type  *ret;       /* TY_FUNC:返回类型 */
+    Type **params;    /* TY_FUNC:参数类型 */
+    int    nparams;
+    int    variadic;
     bool   has_dtor;  /* class 里写了 ~Name();资源类型 */
     bool   is_unsigned;
     bool   is_const;
@@ -314,6 +318,19 @@ static Type *ptr_to(Type *base)
     return t;
 }
 
+static Type *func_type(Type *ret, Type **params, int nparams)
+{
+    Type *t = xmalloc(sizeof(Type));
+    t->kind    = TY_FUNC;
+    t->size    = 8;
+    t->align   = 8;
+    t->name    = (char *)"fn";
+    t->ret     = ret;
+    t->params  = params;
+    t->nparams = nparams;
+    return t;
+}
+
 static Type *array_of(Type *base, int n)
 {
     Type *t = xmalloc(sizeof(Type));
@@ -337,6 +354,7 @@ static const char *ir_type(Type *t)
     case TY_PTR: return "ptr";
     case TY_STRUCT: return fmt("%%%s", t->name);
     case TY_ARRAY: return fmt("[%d x %s]", t->alen, ir_type(t->base));
+    case TY_FUNC: return "ptr";
     }
     return "i32";
 }
@@ -359,6 +377,7 @@ static const char *type_name(Type *t)
     case TY_I64: return t->is_unsigned ? "unsigned long" : "long";
     case TY_PTR: return fmt("%s*", type_name(t->base));
     case TY_ARRAY: return fmt("%s[%d]", type_name(t->base), t->alen);
+    case TY_FUNC: return fmt("fn(...) -> %s", type_name(t->ret));
     case TY_STRUCT: return t->is_iface ? fmt("interface %s", t->name) : fmt("class %s", t->name);
     }
     return "?";
@@ -372,6 +391,10 @@ static bool type_eq(Type *a, Type *b)
     if (a->kind >= TY_I8 && a->kind <= TY_I64 && a->is_unsigned != b->is_unsigned) return false;
     if (a->kind == TY_PTR) return type_eq(a->base, b->base);
     if (a->kind == TY_STRUCT) return a == b;
+    if (a->kind == TY_FUNC) {
+        if (a->nparams != b->nparams) return false;
+        return type_eq(a->ret, b->ret);   /* 参数类型不比:和 C 一样宽松 */
+    }
     return true;
 }
 
@@ -395,7 +418,7 @@ static void type_err(int line, const char *f, ...)
 enum {
     ND_NUM, ND_STR, ND_VAR, ND_ADD, ND_SUB, ND_MUL, ND_DIV, ND_MOD,
     ND_NEG, ND_EQ, ND_NE, ND_LT, ND_LE, ND_GT, ND_GE, ND_ASSIGN,
-    ND_CALL, ND_MEMBER, ND_DEREF, ND_ADDR, ND_MOVE, ND_IFACE_CALL, ND_LAND, ND_LOR, ND_BREAK, ND_CONTINUE, ND_INDEX, ND_FOR, ND_AND, ND_OR, ND_XOR, ND_SHL, ND_SHR, ND_BNOT, ND_POSTINC, ND_POSTDEC, ND_COND, ND_CAST,
+    ND_CALL, ND_MEMBER, ND_DEREF, ND_ADDR, ND_MOVE, ND_IFACE_CALL, ND_LAND, ND_LOR, ND_BREAK, ND_CONTINUE, ND_INDEX, ND_FOR, ND_AND, ND_OR, ND_XOR, ND_SHL, ND_SHR, ND_BNOT, ND_POSTINC, ND_POSTDEC, ND_COND, ND_CAST, ND_FPTR, ND_ICALL,
     ND_BLOCK, ND_IF, ND_WHILE, ND_RETURN, ND_EXPR, ND_DECL
 };
 
@@ -648,7 +671,7 @@ static NodeList *push(NodeList *l, Node *n)
 static bool is_type_start(Token *t)
 {
     if (t->kind != TK_IDENT) return false;
-    static const char *kw[] = {"void", "char", "short", "int", "long", "struct", "unsigned", "signed", "auto", "typeof", "ref", NULL};
+    static const char *kw[] = {"void", "char", "short", "int", "long", "struct", "unsigned", "signed", "auto", "typeof", "ref", "fn", NULL};
     for (int i = 0; kw[i]; i++)
         if (strcmp(t->text, kw[i]) == 0) return true;
     return find_class(t->text) != NULL || find_alias(t->text) != NULL;
@@ -682,6 +705,31 @@ static Type *declspec(void)
          is_ident(&toks[tok_i + 1], "ref") || is_ident(&toks[tok_i + 1], "typeof"))) {
         next();
         cst = true;
+    }
+    if (is_ident(peek(), "fn") && is_punct(&toks[tok_i + 1], "(")) {
+        next();
+        next();
+        Type *ps[16];
+        int   np = 0;
+        if (!accept(")")) {
+            for (;;) {
+                if (is_ident(peek(), "void") && is_punct(&toks[tok_i + 1], ")")) {
+                    next();
+                    break;
+                }
+                Type *pt = declspec();
+                if (np < 16) ps[np++] = pt;
+                if (!accept(",")) break;
+            }
+            expect(")");
+        }
+        expect("->");
+        Type *rt = declspec();
+        Type **copy = xmalloc(sizeof(Type *) * (size_t)(np ? np : 1));
+        for (int i = 0; i < np; i++) copy[i] = ps[i];
+        Type *ft = func_type(rt, copy, np);
+        while (accept("*")) ft = ptr_to(ft);
+        return ft;
     }
     if (is_ident(peek(), "ref")) {
         next();
@@ -743,7 +791,9 @@ static void check_call_args(Node *call, Func *f)
     int i = 0;
     for (NodeList *l = call->args; l && i < f->nparams; l = l->next, i++) {
         Type *pt = f->params[i], *at = l->node->ty;
-        bool decay = (pt->kind == TY_PTR && at->kind == TY_ARRAY && type_eq(pt->base, at->base));
+        bool to_void = (pt->kind == TY_PTR && pt->base->kind == TY_VOID);
+        bool decay = to_void ? (at->kind == TY_PTR || at->kind == TY_ARRAY)
+                             : (pt->kind == TY_PTR && at->kind == TY_ARRAY && type_eq(pt->base, at->base));
         if (!decay && !type_eq(pt, at) && !(is_int(pt) && is_int(at)))
             type_err(l->node->line, "argument %d of %s should be %s, got %s", i + 1, f->name,
                      type_name(pt), type_name(at));
@@ -836,6 +886,19 @@ static Node *primary(void)
             return m;
         }
         if (is_punct(peek(), "(")) {
+            Local *fl = find_local(name);
+            if (fl && fl->ty->kind == TY_FUNC) {
+                next();
+                Node *call = new_node(ND_ICALL, fl->ty->ret);
+                call->local = fl;
+                if (!accept(")")) {
+                    do {
+                        call->args = push(call->args, assign());
+                    } while (accept(","));
+                    expect(")");
+                }
+                return call;
+            }
             next();
             Node *call = new_node(ND_CALL, NULL);
             call->name = name;
@@ -851,6 +914,12 @@ static Node *primary(void)
             call->ty = call->fn->ret;
             call->ty = call->fn->ret;
             return call;
+        }
+        Func *pf = find_func(name);
+        if (pf) {
+            Node *fp = new_node(ND_FPTR, func_type(pf->ret, pf->params, pf->nparams));
+            fp->fn = pf;
+            return fp;
         }
         Local *l = find_local(name);
         if (!l && g_cur_class) {
@@ -2178,6 +2247,45 @@ static void gen_expr(Node *n)
         rv  = t;
         rty = n->ty;
         rv_is_addr = (n->ty->kind != TY_STRUCT);
+        return;
+    }
+    case ND_FPTR:
+        rv  = fmt("@%s", n->fn->ir_name);
+        rty = n->ty;
+        rv_is_addr = false;
+        return;
+    case ND_ICALL: {
+        Type *ft = n->local->ty;
+        char *p  = tmp();
+        emit("  %s = load ptr, ptr %s", p, n->local->ir);
+
+        char *argv = xmalloc(2048);
+        argv[0] = 0;
+        char *sig = xmalloc(1024);
+        sig[0] = 0;
+        strcat(sig, "(");
+        int i = 0;
+        for (NodeList *l = n->args; l; l = l->next, i++) {
+            gen_expr(l->node);
+            if (i < ft->nparams) cast_to(ft->params[i]);
+            if (i) { strcat(argv, ", "); strcat(sig, ", "); }
+            strcat(argv, ir_type(rty));
+            strcat(argv, " ");
+            strcat(argv, rv);
+            strcat(sig, ir_type(rty));
+        }
+        strcat(sig, ")");
+        if (ft->ret->kind == TY_VOID) {
+            emit("  call void %s%s(%s)", sig, p, argv);
+            rv  = NULL;
+            rty = &ty_void;
+            return;
+        }
+        char *t = tmp();
+        emit("  %s = call %s %s%s(%s)", t, ir_type(ft->ret), sig, p, argv);
+        rv  = t;
+        rty = ft->ret;
+        rv_is_addr = false;
         return;
     }
     case ND_CAST: {

@@ -1,0 +1,5 @@
+asc:  1 2 3 5 7 9
+desc: 9 7 5 3 2 1
+add via fp = 42
+mul via fp = 42
+apply2 = 7
