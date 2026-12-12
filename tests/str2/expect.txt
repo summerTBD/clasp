@@ -1,0 +1,6 @@
+find 'l' in hello = 2
+find 'z' in hello = -1
+starts(hello, he) = 1
+starts(hello, xo) = 0
+trim -> [padded]
+split=3 [a][b][c]

@@ -1,0 +1,21 @@
+#include "std/libc.clsp"
+#include "std/str2.clsp"
+
+main() -> int {
+    printf("find 'l' in hello = %d\n", str_find("hello", 'l'));
+    printf("find 'z' in hello = %d\n", str_find("hello", 'z'));
+
+    printf("starts(hello, he) = %d\n", str_starts("hello", "he"));
+    printf("starts(hello, xo) = %d\n", str_starts("hello", "xo"));
+
+    buf: char[32];
+    strcpy(buf, "   padded");
+    printf("trim -> [%s]\n", trim_left(buf));
+
+    csv: char[32];
+    strcpy(csv, "a,b,c");
+    parts: ref char[4];
+    n: int <- str_split(csv, ',', parts, 4);
+    printf("split=%d [%s][%s][%s]\n", n, parts[0], parts[1], parts[2]);
+    return 0;
+}
