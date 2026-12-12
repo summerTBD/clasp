@@ -1067,6 +1067,20 @@ static Node *stmt(void)
         expect(";");
         return d;
     }
+    if (peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], ":=")) {
+        /* b := expr —— 类型由右值决定(和 typeof 同一个逻辑) */
+        char *nm = expect_ident();
+        next();
+        Node *r = assign();
+        if (find_local(nm)) type_err(peek()->line, "redeclaration of '%s'", nm);
+        Local *l = add_local(nm, r->ty);
+        Node *d = new_node(ND_DECL, r->ty);
+        d->name  = nm;
+        d->local = l;
+        d->rhs   = r;
+        expect(";");
+        return d;
+    }
     if (peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], ":")) {
         Node *d = decl_core();
         expect(";");

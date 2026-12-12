@@ -130,7 +130,11 @@ int main(int argc, char **argv)
                     if (q != std::string::npos) t = t.substr(q + 1);
                 }
             }
-            exebuf = g_pkg_name ? std::string(g_pkg_name) : t;
+            std::string pp = input;
+            while (pp.size() > 1 && (pp.back() == '/' || pp.back() == '\\')) pp.pop_back();
+            size_t sl = pp.find_last_of("/\\");
+            std::string parent = (sl == std::string::npos) ? "" : pp.substr(0, sl + 1);
+            exebuf = parent + (g_pkg_name ? std::string(g_pkg_name) : t);
         }
         size_t sep = exebuf.find_last_of("/\\");
         size_t dot = exebuf.find_last_of('.');
