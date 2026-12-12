@@ -1,0 +1,3 @@
+found 30
+not found
+void pointer is null

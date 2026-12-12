@@ -880,6 +880,11 @@ static Node *primary(void)
     if (t->kind == TK_IDENT) {
         next();
         char *name = t->text;
+        if (strcmp(name, "null") == 0) {
+            Node *n = new_node(ND_NUM, ptr_to(&ty_void));
+            n->name = (char *)"null";
+            return n;
+        }
         if (strcmp(name, "true") == 0) {
             Node *n = new_node(ND_NUM, &ty_i32);
             n->ival = 1;
@@ -1236,8 +1241,8 @@ static Node *cmp_int(Node *l, Node *r, int kind, const char *op)
         x->rhs = r;
         return x;
     }
-    bool ok_ptr = (l->ty->kind == TY_PTR && is_int(r->ty)) ||
-                  (r->ty->kind == TY_PTR && is_int(l->ty));
+    bool ok_ptr = (l->ty->kind == TY_PTR && (is_int(r->ty) || r->ty->kind == TY_PTR || r->ty->kind == TY_FUNC)) ||
+                  (r->ty->kind == TY_PTR && (is_int(l->ty) || l->ty->kind == TY_FUNC));
     if (!(is_int(l->ty) && is_int(r->ty)) && !ok_ptr)
         type_err(l->line, "'%s' cannot compare %s with %s", op, type_name(l->ty),
                  type_name(r->ty));
@@ -1372,7 +1377,8 @@ static Node *assign(void)
         if (is_char_mismatch(n->ty, r->ty, r))
             type_err(n->line, "cannot implicitly convert '%s' to '%s'; write a cast like (%s)expr",
                      type_name(r->ty), type_name(n->ty), type_name(n->ty));
-        if (!type_eq(n->ty, r->ty) && !(is_int(n->ty) && is_int(r->ty)))
+        if (!type_eq(n->ty, r->ty) && !(is_int(n->ty) && is_int(r->ty)) &&
+            !(n->ty->kind == TY_PTR && r->ty->kind == TY_PTR))
             type_err(n->line, "assignment type mismatch: %s = %s", type_name(n->ty),
                      type_name(r->ty));
         if (n->ty->kind == TY_STRUCT && n->ty->has_dtor)
@@ -1510,7 +1516,8 @@ static Node *stmt(void)
             } else if (ret->kind == TY_VOID) {
                 type_err(n->line, "%s returns void, cannot return a value of type %s", g_pfn->name,
                          type_name(n->lhs->ty));
-            } else if (!type_eq(n->lhs->ty, ret) && !(is_int(n->lhs->ty) && is_int(ret))) {
+            } else if (!type_eq(n->lhs->ty, ret) && !(is_int(n->lhs->ty) && is_int(ret)) &&
+                !(ret->kind == TY_PTR && n->lhs->ty->kind == TY_PTR)) {
                 type_err(n->line, "%s returns %s, got %s", g_pfn->name, type_name(ret),
                          type_name(n->lhs->ty));
             }
@@ -1662,6 +1669,7 @@ static Node *decl_core(void)
             n->rhs  = assign();
             Type *rt = n->rhs->ty;
             if (ty->kind != TY_STRUCT && ty->kind != TY_ARRAY && !type_eq(ty, rt) && !(ty->kind == TY_PTR && ty->base->kind == TY_VOID && (rt->kind == TY_PTR || rt->kind == TY_ARRAY)) &&
+                !(ty->kind == TY_PTR && rt->kind == TY_PTR && rt->base->kind == TY_VOID) &&
                 !(is_int(ty) && is_int(rt)))
                 type_err(n->line, "cannot initialise %s with %s", type_name(ty), type_name(rt));
         }
@@ -1708,6 +1716,7 @@ static Node *decl_core(void)
         n->rhs = assign();
         Type *rt = n->rhs->ty;
         if (ty->kind != TY_STRUCT && ty->kind != TY_ARRAY && !type_eq(ty, rt) && !(ty->kind == TY_PTR && ty->base->kind == TY_VOID && (rt->kind == TY_PTR || rt->kind == TY_ARRAY)) &&
+                !(ty->kind == TY_PTR && rt->kind == TY_PTR && rt->base->kind == TY_VOID) &&
             !(is_int(ty) && is_int(rt)))
             type_err(n->line, "cannot initialise %s with %s", type_name(ty), type_name(rt));
     }
@@ -2250,6 +2259,11 @@ static void gen_expr(Node *n)
 {
     switch (n->kind) {
     case ND_NUM:
+        if (n->ty->kind == TY_PTR) {
+            rv  = (char *)"null";
+            rty = n->ty;
+            return;
+        }
         if (n->ty->kind == TY_F64) {
             union { double d; unsigned long long u; } bits;
             bits.d = strtod(n->name, NULL);
@@ -2540,8 +2554,9 @@ static void gen_expr(Node *n)
     char *r  = rv;
     Type *rt = rty;
     if ((n->kind == ND_EQ || n->kind == ND_NE) && lt->kind != rt->kind) {
-        if (lt->kind == TY_PTR && strcmp(r, "0") == 0) { r = (char *)"null"; rt = lt; }
-        else if (rt->kind == TY_PTR && strcmp(l, "0") == 0) { l = (char *)"null"; lt = rt; }
+        if (lt->kind == TY_PTR && (strcmp(r, "0") == 0 || strcmp(r, "null") == 0)) { r = (char *)"null"; rt = lt; }
+        else if (rt->kind == TY_PTR && (strcmp(l, "0") == 0 || strcmp(l, "null") == 0)) { l = (char *)"null"; lt = rt; }
+        else if (lt->kind == TY_PTR && rt->kind == TY_PTR) { rt = lt; }
     }    if (lt->size > rt->size) {
         char *x = tmp();
         emit("  %s = %s %s %s to %s", x, type_is_unsigned(rt) ? "zext" : "sext", ir_type(rt), r, ir_type(lt));
