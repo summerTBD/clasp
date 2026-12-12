@@ -490,6 +490,29 @@ static Type *new_class(const char *name)
     return t;
 }
 
+typedef struct {
+    char *name;
+    Type *ty;
+} Alias;
+
+static Alias *g_aliases;
+static int    g_nalias;
+
+static Type *find_alias(const char *name)
+{
+    for (int i = 0; i < g_nalias; i++)
+        if (strcmp(g_aliases[i].name, name) == 0) return g_aliases[i].ty;
+    return NULL;
+}
+
+static void add_alias(char *name, Type *ty)
+{
+    g_aliases = realloc(g_aliases, sizeof(Alias) * (size_t)(g_nalias + 1));
+    g_aliases[g_nalias].name = name;
+    g_aliases[g_nalias].ty   = ty;
+    g_nalias++;
+}
+
 static Func *find_func(const char *name)
 {
     for (Func *f = g_funcs; f; f = f->next)
@@ -618,7 +641,7 @@ static bool is_type_start(Token *t)
     static const char *kw[] = {"void", "char", "short", "int", "long", "struct", "unsigned", "signed", "auto", "typeof", "ref", NULL};
     for (int i = 0; kw[i]; i++)
         if (strcmp(t->text, kw[i]) == 0) return true;
-    return find_class(t->text) != NULL;
+    return find_class(t->text) != NULL || find_alias(t->text) != NULL;
 }
 
 static bool type_is_unsigned(Type *t)
@@ -676,7 +699,8 @@ static Type *declspec(void)
     else if (accept("short")) ty = &ty_i16;
     else if (accept("int")) ty = &ty_i32;
     else if (accept("long")) ty = &ty_i64;
-    else if (uns) ty = &ty_i32; /* unsigned 单独出现 = unsigned int */
+    else if (uns) ty = &ty_i32;
+    else if (peek()->kind == TK_IDENT && find_alias(peek()->text)) ty = find_alias(next()->text); /* unsigned 单独出现 = unsigned int */
     else if (peek()->kind == TK_IDENT && find_class(peek()->text)) ty = find_class(next()->text);
     else die("expected a type, got '%s'", peek()->text);
     while (accept("*")) ty = ptr_to(ty);
@@ -1556,6 +1580,15 @@ done:
 static void parse_top(void)
 {
     while (peek()->kind != TK_EOF) {
+        if (is_ident(peek(), "using")) {
+            next();
+            char *alias = expect_ident();
+            expect("=");
+            Type *ty = declspec();
+            expect(";");
+            add_alias(alias, ty);
+            continue;
+        }
         if (accept("extern")) {
             Type *ty = declspec();
             char *nm = expect_ident();
@@ -1951,6 +1984,17 @@ static void gen_call(Node *n)
         cast_to(n->fn->params[i]);
         args[i] = rv;
         argt[i] = n->fn->params[i];
+    }
+
+    /* 变参:小于 int 的整数必须提升到 i32(C 的默认实参提升) */
+    for (int i = n->fn->nparams; i < na; i++) {
+        if (is_int(argt[i]) && argt[i]->size < 4) {
+            char *x = tmp();
+            emit("  %s = %s %s %s to i32", x, type_is_unsigned(argt[i]) ? "zext" : "sext",
+                 ir_type(argt[i]), args[i]);
+            args[i] = x;
+            argt[i] = &ty_i32;
+        }
     }
 
     /* 签名用被调函数的声明(固定参数 + 可选的 ...),不是实参表 */
