@@ -1,0 +1,5 @@
+extern int greet(char *name);
+main() -> int {
+    greet("clasp");
+    return 0;
+}

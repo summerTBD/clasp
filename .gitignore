@@ -1,0 +1,10 @@
+clasp.exe
+*.exe
+*.obj
+*.ll
+*.i
+tests/*.exe
+tests/**/package.ll
+examples/*.exe
+examples/**/package.ll
+tests/out/

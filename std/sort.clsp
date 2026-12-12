@@ -1,0 +1,27 @@
+/* std/sort.clsp — 用 clasp 自己写的库(自举:不依赖 libc) */
+
+sort_ints(a: int *, n: int) -> void {
+    i: int <- 1;
+    while (i < n) {
+        key: int <- a[i];
+        j: int <- i - 1;
+        while (j >= 0 && a[j] > key) {
+            a[j + 1] <- a[j];
+            j <- j - 1;
+        }
+        a[j + 1] <- key;
+        i <- i + 1;
+    }
+}
+
+bsearch_int(a: int *, n: int, key: int) -> int {
+    lo: int <- 0;
+    hi: int <- n - 1;
+    while (lo <= hi) {
+        mid: int <- (lo + hi) / 2;
+        v: int <- a[mid];
+        if (v == key) { return mid; }
+        if (v < key) { lo <- mid + 1; } else { hi <- mid - 1; }
+    }
+    return -1;
+}

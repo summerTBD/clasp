@@ -1,0 +1,12 @@
+#define LIMIT 3
+
+int helper(int x)
+{
+    return x * 2;
+}
+
+class Tiny {
+    int v;
+    void set(this, int x);
+    int  get(this);
+};

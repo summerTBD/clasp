@@ -1,0 +1,20 @@
+/* std/libc.clsp — C 标准库的声明层(ABI 相同,只需要声明) */
+extern int   printf(char *fmt, ...);
+extern int   puts(char *s);
+extern int   putchar(int c);
+extern int   getchar(void);
+extern void  exit(int code);
+extern int   abs(int x);
+
+extern void *malloc(long size);
+extern void  free(void *p);
+extern void *memcpy(void *dst, void *src, long n);
+extern void *memset(void *dst, int c, long n);
+extern void *memmove(void *dst, void *src, long n);
+
+extern long  strlen(char *s);
+extern int   strcmp(char *a, char *b);
+extern int   strncmp(char *a, char *b, long n);
+extern char *strcpy(char *dst, char *src);
+extern char *strncpy(char *dst, char *src, long n);
+extern char *strchr(char *s, int c);

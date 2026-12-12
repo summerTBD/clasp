@@ -1,0 +1,2 @@
+a.v=1 via deref=1
+next.v=2

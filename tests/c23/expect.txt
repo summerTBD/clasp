@@ -1,0 +1,4 @@
+sizeof int=4 long=8 char=1 ptr=8
+big=3000000000 cut=-1294967296 wide=-1294967296
+x=41 y=42
+z=7 arrsize=16

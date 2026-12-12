@@ -1,0 +1,22 @@
+#include "std/libc.clsp"
+#include "std/sort.clsp"
+#include "std/str.clsp"
+
+main() -> int {
+    a: int[8];
+    a[0] <- 42; a[1] <- 7;  a[2] <- 19; a[3] <- 3;
+    a[4] <- 88; a[5] <- 1;  a[6] <- 56; a[7] <- 23;
+
+    sort_ints(a, 8);
+    i: int <- 0;
+    while (i < 8) { printf("%d ", a[i]); i <- i + 1; }
+    printf("\n");
+
+    printf("find 23 -> %d\n", bsearch_int(a, 8, 23));
+    printf("find 99 -> %d\n", bsearch_int(a, 8, 99));
+
+    s: char[32];
+    my_strcpy(s, "hello std");
+    printf("%s len=%d (libc says %d)\n", s, my_strlen(s), (int)strlen(s));
+    return 0;
+}

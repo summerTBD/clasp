@@ -1,0 +1,36 @@
+/* Destructors are NEVER called implicitly. You call them yourself. */
+extern int printf(char *fmt, ...);
+
+class Handle {
+    int fd;
+    ~Handle();
+    void open(int fd);
+    int  get() { return fd; }
+};
+
+void Handle_dtor(Handle *this)
+{
+    if (this->fd != 0) {
+        printf("close %d\n", this->fd);
+        this->fd = 0;
+    }
+}
+
+void Handle::open(int fd) { this->fd = fd; }
+
+int main(void)
+{
+    Handle a;
+    a.open(10);
+
+    {
+        Handle b;
+        b.open(20);
+        printf("b=%d\n", b.get());
+        Handle_dtor(&b);
+    }
+
+    printf("a=%d\n", a.get());
+    Handle_dtor(&a);
+    return 0;
+}

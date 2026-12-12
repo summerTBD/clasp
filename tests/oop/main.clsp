@@ -1,0 +1,22 @@
+extern int printf(char *fmt, ...);
+
+struct pair { int a; int b; };
+
+class acc {
+    int total, count;
+    void add(int v) { total = total + v; count = count + 1; }
+    int avg() { return total / count; }
+};
+
+int main(void)
+{
+    struct pair p;
+    p.a = 4;
+    p.b = 6;
+
+    acc x;
+    x.add(p.a);
+    x.add(p.b);
+    printf("avg=%d total=%d\n", x.avg(), x.total);
+    return 0;
+}

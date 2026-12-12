@@ -1,0 +1,2 @@
+square area=25
+rect area=12

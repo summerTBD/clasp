@@ -1,0 +1,22 @@
+/* std/str.clsp — 自举的字符串函数(名字带 my_,和 libc 对照) */
+
+my_strlen(s: char *) -> int {
+    n: int <- 0;
+    while (s[n] != 0) { n <- n + 1; }
+    return n;
+}
+
+my_strcmp(a: char *, b: char *) -> int {
+    i: int <- 0;
+    while (a[i] != 0 && a[i] == b[i]) { i <- i + 1; }
+    return a[i] - b[i];
+}
+
+my_strcpy(dst: char *, src: char *) -> void {
+    i: int <- 0;
+    while (src[i] != 0) {
+        dst[i] <- src[i];
+        i <- i + 1;
+    }
+    dst[i] <- 0;
+}

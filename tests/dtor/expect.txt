@@ -1,0 +1,4 @@
+b=20
+close 20
+a=10
+close 10

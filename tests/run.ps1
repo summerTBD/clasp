@@ -1,0 +1,57 @@
+# Every test is a package (a directory with main.clsp + expect.txt)
+$ErrorActionPreference = 'Continue'
+$root  = Split-Path -Parent $PSScriptRoot
+$clasp = Join-Path $root 'clasp.exe'
+$out   = Join-Path $PSScriptRoot 'out'
+$cases = $PSScriptRoot
+
+if (-not (Test-Path $clasp)) { Write-Host "build clasp.exe first (make)" -ForegroundColor Red; exit 2 }
+New-Item -ItemType Directory -Force -Path $out | Out-Null
+
+function Normalize([string]$s) {
+    if ($null -eq $s) { return '' }
+    return (($s -replace "`r`n", "`n") -replace "`r", "`n").TrimEnd()
+}
+
+$pass = 0
+$fail = 0
+$msgs = @()
+
+Get-ChildItem $cases -Directory | Where-Object { $_.Name -notin @('out', 'inc') } | Sort-Object Name | ForEach-Object {
+    $name = $_.Name
+    $pkg  = $_.FullName
+    $exe  = Join-Path $cases "$name.exe"
+    $null = & $clasp $pkg 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        $fail++
+        $msgs += ("{0}: compile failed" -f $name)
+        Write-Host ("  FAIL {0} (compile)" -f $name) -ForegroundColor Red
+        return
+    }
+    $actual = Normalize ((& $exe | Out-String))
+    $expPath = Join-Path $pkg 'expect.txt'
+    if (-not (Test-Path $expPath)) {
+        $fail++
+        $msgs += ("{0}: missing expect.txt" -f $name)
+        Write-Host ("  FAIL {0} (no expect.txt)" -f $name) -ForegroundColor Red
+        return
+    }
+    $exp = Normalize (Get-Content $expPath -Raw)
+    if ($actual -eq $exp) {
+        $pass++
+        Write-Host ("  OK   {0}" -f $name) -ForegroundColor Green
+    } else {
+        $fail++
+        $msgs += ("{0}: output mismatch`n--- expected ---`n{1}`n--- actual ---`n{2}" -f $name, $exp, $actual)
+        Write-Host ("  FAIL {0}" -f $name) -ForegroundColor Red
+    }
+}
+
+Write-Host ""
+if ($fail -eq 0) {
+    Write-Host ("PASS  {0}/{0}" -f $pass) -ForegroundColor Green
+    exit 0
+}
+$msgs | ForEach-Object { Write-Host $_ }
+Write-Host ("FAIL  {0} of {1}" -f $fail, ($pass + $fail)) -ForegroundColor Red
+exit 1

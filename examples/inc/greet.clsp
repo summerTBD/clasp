@@ -1,0 +1,6 @@
+extern int printf(char *fmt, ...);
+
+greet(name: char *) -> int {
+    printf("hello, %s\n", name);
+    return 0;
+}

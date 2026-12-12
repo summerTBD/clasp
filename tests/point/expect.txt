@@ -1,0 +1,3 @@
+sum = 7
+scaled = 70
+acc = 110

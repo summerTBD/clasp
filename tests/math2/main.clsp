@@ -1,0 +1,18 @@
+extern int printf(char *fmt, ...);
+
+class point {
+    x: int;
+    y: int;
+    sum() -> int { return x + y; }
+};
+
+main() -> int {
+    p: point;
+    p.x <- 3;
+    p.y <- 4;
+
+    n := p.sum();
+    msg := "math ok";
+    printf("%s %d\n", msg, n);
+    return 0;
+}
