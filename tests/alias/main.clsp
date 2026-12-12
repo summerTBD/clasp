@@ -1,8 +1,8 @@
 #include "std/libc.clsp"
 
-using Int = int;
-using Byte = unsigned char;
-using IntPtr = ref int;
+alias Int = int;
+alias Byte = unsigned char;
+alias IntPtr = ref int;
 
 class Point {
     x: Int;

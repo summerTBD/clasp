@@ -1580,7 +1580,7 @@ done:
 static void parse_top(void)
 {
     while (peek()->kind != TK_EOF) {
-        if (is_ident(peek(), "using")) {
+        if (is_ident(peek(), "alias") || is_ident(peek(), "using")) {
             next();
             char *alias = expect_ident();
             expect("=");
