@@ -1,0 +1,23 @@
+#include "std/libc.clsp"
+
+area(r: double) -> double {
+    return 3.14159265358979 * r * r;
+}
+
+main() -> int {
+    a: double <- 2.5;
+    b: double <- 1.25;
+    printf("a=%.2f b=%.2f\n", a, b);
+    printf("%.4f + %.4f = %.4f\n", a, b, a + b);
+    printf("%.4f * %.4f = %.4f\n", a, b, a * b);
+    printf("%.4f / %.4f = %.4f\n", a, b, a / b);
+    printf("area(2.0) = %.4f\n", area(2.0));
+
+    i: int <- (int)(a * 2.0);
+    printf("cast int = %d\n", i);
+    d: double <- (double)i / 4.0;
+    printf("cast back = %.3f\n", d);
+
+    printf("a > b = %d, a == 2.5 = %d\n", a > b, a == 2.5);
+    return 0;
+}

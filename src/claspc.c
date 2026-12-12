@@ -155,9 +155,22 @@ static void lex(const char *p, const char *fname)
         }
         if (isdigit((unsigned char)*p)) {
             const char *s = p;
+            int isf = 0;
             while (isdigit((unsigned char)*p)) p++;
+            if (*p == '.') {
+                isf = 1;
+                p++;
+                while (isdigit((unsigned char)*p)) p++;
+            }
+            if (*p == 'e' || *p == 'E') {
+                isf = 1;
+                p++;
+                if (*p == '+' || *p == '-') p++;
+                while (isdigit((unsigned char)*p)) p++;
+            }
+            if (isf && (*p == 'f' || *p == 'F')) p++;
             Token t = {TK_NUM, xstrndup(s, (size_t)(p - s)), 0, NULL, 0, line};
-            t.ival = strtoll(t.text, NULL, 0);
+            t.ival = isf ? 0 : strtoll(t.text, NULL, 0);
             add_tok(t);
             continue;
         }
@@ -248,7 +261,7 @@ static char *expect_ident(void)
 /* 类型                                                                */
 /* ================================================================== */
 
-enum { TY_VOID, TY_I8, TY_I16, TY_I32, TY_I64, TY_PTR, TY_STRUCT, TY_ARRAY, TY_FUNC };
+enum { TY_VOID, TY_I8, TY_I16, TY_I32, TY_I64, TY_PTR, TY_STRUCT, TY_ARRAY, TY_FUNC, TY_F64 };
 
 typedef struct Type  Type;
 typedef struct Field Field;
@@ -306,6 +319,7 @@ static Type ty_i8   = {.kind = TY_I8, .size = 1, .align = 1, .name = (char *)"i8
 static Type ty_i16  = {.kind = TY_I16, .size = 2, .align = 2, .name = (char *)"i16"};
 static Type ty_i32  = {.kind = TY_I32, .size = 4, .align = 4, .name = (char *)"i32"};
 static Type ty_i64  = {.kind = TY_I64, .size = 8, .align = 8, .name = (char *)"i64"};
+static Type ty_f64  = {.kind = TY_F64, .size = 8, .align = 8, .name = (char *)"double"};
 
 static Type *ptr_to(Type *base)
 {
@@ -351,6 +365,7 @@ static const char *ir_type(Type *t)
     case TY_I16: return "i16";
     case TY_I32: return "i32";
     case TY_I64: return "i64";
+    case TY_F64: return "double";
     case TY_PTR: return "ptr";
     case TY_STRUCT: return fmt("%%%s", t->name);
     case TY_ARRAY: return fmt("[%d x %s]", t->alen, ir_type(t->base));
@@ -378,6 +393,7 @@ static const char *type_name(Type *t)
     case TY_PTR: return fmt("%s*", type_name(t->base));
     case TY_ARRAY: return fmt("%s[%d]", type_name(t->base), t->alen);
     case TY_FUNC: return fmt("fn(...) -> %s", type_name(t->ret));
+    case TY_F64: return (char *)"double";
     case TY_STRUCT: return t->is_iface ? fmt("interface %s", t->name) : fmt("class %s", t->name);
     }
     return "?";
@@ -671,7 +687,7 @@ static NodeList *push(NodeList *l, Node *n)
 static bool is_type_start(Token *t)
 {
     if (t->kind != TK_IDENT) return false;
-    static const char *kw[] = {"void", "char", "short", "int", "long", "struct", "unsigned", "signed", "auto", "typeof", "ref", "fn", NULL};
+    static const char *kw[] = {"void", "char", "short", "int", "long", "struct", "unsigned", "signed", "auto", "typeof", "ref", "fn", "double", NULL};
     for (int i = 0; kw[i]; i++)
         if (strcmp(t->text, kw[i]) == 0) return true;
     return find_class(t->text) != NULL || find_alias(t->text) != NULL;
@@ -753,6 +769,7 @@ static Type *declspec(void)
         ty = find_class(n);
         if (!ty) die("unknown struct %s", n);
     } else if (accept("void")) ty = &ty_void;
+    else if (accept("double")) ty = &ty_f64;
     else if (accept("char")) {
         Type *c = xmalloc(sizeof(Type));
         *c = ty_i8;
@@ -841,6 +858,10 @@ static Node *primary(void)
         }
         Node *n = new_node(ND_NUM, lt);
         n->ival = t->ival;
+        if (strchr(t->text, '.') || strchr(t->text, 'e') || strchr(t->text, 'E')) {
+            n->ty   = &ty_f64;
+            n->name = t->text;
+        }
         return n;
     }
     if (t->kind == TK_STR) {
@@ -1151,6 +1172,13 @@ static Node *unary(void)
 
 static Node *bin_int(Node *l, Node *r, int kind, const char *op)
 {
+    if (l->ty->kind == TY_F64 || r->ty->kind == TY_F64) {
+        int cmp = (kind >= ND_EQ && kind <= ND_GE);
+        Node *x = new_node(kind, cmp ? &ty_i32 : &ty_f64);
+        x->lhs = l;
+        x->rhs = r;
+        return x;
+    }
     if (!is_int(l->ty) || !is_int(r->ty))
         type_err(l->line, "'%s' requires integer operands, got %s and %s", op, type_name(l->ty),
                  type_name(r->ty));
@@ -1183,6 +1211,12 @@ static Node *add(void)
 
 static Node *cmp_int(Node *l, Node *r, int kind, const char *op)
 {
+    if (l->ty->kind == TY_F64 || r->ty->kind == TY_F64) {
+        Node *x = new_node(kind, &ty_i32);
+        x->lhs = l;
+        x->rhs = r;
+        return x;
+    }
     bool ok_ptr = (l->ty->kind == TY_PTR && is_int(r->ty)) ||
                   (r->ty->kind == TY_PTR && is_int(l->ty));
     if (!(is_int(l->ty) && is_int(r->ty)) && !ok_ptr)
@@ -1988,6 +2022,16 @@ static void cast_to(Type *to)
     if (!to || !rty) return;
     if (to->kind == rty->kind) return;
     if (to->kind == TY_VOID) return;
+    if (to->kind == TY_F64 || rty->kind == TY_F64) {
+        char *t = tmp();
+        if (to->kind == TY_F64)
+            emit("  %s = %s %s %s to double", t, type_is_unsigned(rty) ? "uitofp" : "sitofp", ir_type(rty), rv);
+        else
+            emit("  %s = %s double %s to %s", t, type_is_unsigned(to) ? "fptoui" : "fptosi", rv, ir_type(to));
+        rv  = t;
+        rty = to;
+        return;
+    }
     char *t = tmp();
     if (to->size > rty->size) {
         emit("  %s = %s %s %s to %s", t, type_is_unsigned(rty) ? "zext" : "sext", ir_type(rty), rv, ir_type(to));
@@ -2124,6 +2168,13 @@ static void gen_expr(Node *n)
 {
     switch (n->kind) {
     case ND_NUM:
+        if (n->ty->kind == TY_F64) {
+            union { double d; unsigned long long u; } bits;
+            bits.d = strtod(n->name, NULL);
+            rv  = fmt("0x%016llX", bits.u);
+            rty = &ty_f64;
+            return;
+        }
         rv  = fmt("%lld", n->ival);
         rty = n->ty ? n->ty : &ty_i32;
         return;
@@ -2292,6 +2343,10 @@ static void gen_expr(Node *n)
         Type *to = n->ty;
         gen_expr(n->lhs);
         Type *from = rty;
+        if (to->kind == TY_F64 || from->kind == TY_F64) {
+            cast_to(to);
+            return;
+        }
         if (to->size == from->size && is_int(to) && is_int(from)) {
             if (to->is_unsigned != from->is_unsigned) { rv = rv; }
             rty = to;
@@ -2415,6 +2470,45 @@ static void gen_expr(Node *n)
         emit("  %s = %s %s %s to %s", x, type_is_unsigned(lt) ? "zext" : "sext", ir_type(lt), l, ir_type(rt));
         l  = x;
         lt = rt;
+    }
+    if (lt->kind == TY_F64 || rt->kind == TY_F64) {
+        if (lt->kind != TY_F64) {
+            char *x = tmp();
+            emit("  %s = %s %s %s to double", x, type_is_unsigned(lt) ? "uitofp" : "sitofp", ir_type(lt), l);
+            l = x;
+            lt = &ty_f64;
+        }
+        if (rt->kind != TY_F64) {
+            char *x = tmp();
+            emit("  %s = %s %s %s to double", x, type_is_unsigned(rt) ? "uitofp" : "sitofp", ir_type(rt), r);
+            r = x;
+            rt = &ty_f64;
+        }
+        char *ft = tmp();
+        switch (n->kind) {
+        case ND_ADD: emit("  %s = fadd double %s, %s", ft, l, r); break;
+        case ND_SUB: emit("  %s = fsub double %s, %s", ft, l, r); break;
+        case ND_MUL: emit("  %s = fmul double %s, %s", ft, l, r); break;
+        case ND_DIV: emit("  %s = fdiv double %s, %s", ft, l, r); break;
+        case ND_EQ: case ND_NE: case ND_LT: case ND_LE: case ND_GT: case ND_GE: {
+            const char *pred = n->kind == ND_EQ ? "oeq"
+                             : n->kind == ND_NE ? "one"
+                             : n->kind == ND_LT ? "olt"
+                             : n->kind == ND_LE ? "ole"
+                             : n->kind == ND_GT ? "ogt" : "oge";
+            char *c = tmp();
+            emit("  %s = fcmp %s double %s, %s", c, pred, l, r);
+            char *z = tmp();
+            emit("  %s = zext i1 %s to i32", z, c);
+            rv  = z;
+            rty = &ty_i32;
+            return;
+        }
+        default: die("this operator is not defined for double");
+        }
+        rv  = ft;
+        rty = &ty_f64;
+        return;
     }
     char *t = tmp();
     int   u = type_is_unsigned(lt);
