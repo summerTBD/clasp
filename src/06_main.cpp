@@ -14,6 +14,12 @@ int main(int argc, char **argv)
     }
 
     g_file = input;
+    /* 包名解析:clasp mypkg 等价于 clasp ./mypkg(和 go build 一致) */
+    if (!is_directory(input) && !strchr(input, '/') && !strchr(input, '\\')) {
+        static char alt[1024];
+        snprintf(alt, sizeof alt, "./%s", input);
+        if (is_directory(alt)) input = alt;
+    }
     bool is_pkg = is_directory(input);
     if (!is_pkg) {
         /* 编译单元是 package:单文件不能直接编,要编它所在的目录 */
