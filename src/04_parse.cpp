@@ -1154,6 +1154,42 @@ static Node *decl_core(void)
             if (is_punct(peek(), "{")) {
                 /* 数组初始化式:{1, 2, 3} —— 展开成逐元素赋值 */
                 next();
+                if (ty->kind == TY_STRUCT) {
+                    /* 指定字段初始化:{.x = 3, .y = 4}
+                     * 字段名写出来,编译器能核对 —— 位置式会丢掉"在给谁赋值"这条信息 */
+                    Node *sblk = new_node(ND_BLOCK, NULL);
+                    sblk->list = push(sblk->list, n);
+                    int seen = 0;
+                    while (!accept("}")) {
+                        if (!accept(".")) die("expected '.field = value' in the initialiser of %s", type_name(ty));
+                        char *fname = expect_ident();
+                        Type *fty = NULL;
+                        int   fidx = 0;
+                        for (int k = 0; k < ty->nfields; k++)
+                            if (strcmp(ty->fields[k].name, fname) == 0) { fty = ty->fields[k].ty; fidx = k; break; }
+                        if (!fty) die("%s has no field '%s'", type_name(ty), fname);
+                        if (seen & (1 << 0)) { /* 占位:重复字段检查留到下一步 */ }
+                        seen++;
+                        expect("=");
+                        Node *val = assign();
+                        Node *vn = new_node(ND_VAR, ty);
+                        vn->local = l;
+                        vn->name  = nm;
+                        Node *mb = new_node(ND_MEMBER, fty);
+                        mb->lhs  = vn;
+                        mb->name = fname;
+                        mb->field = fidx;
+                        Node *as = new_node(ND_ASSIGN, fty);
+                        as->lhs  = mb;
+                        as->rhs  = val;
+                        Node *ex = new_node(ND_EXPR, NULL);
+                        ex->lhs  = as;
+                        sblk->list = push(sblk->list, ex);
+                        if (!accept(",")) break;
+                    }
+                    expect("}");
+                    return sblk;
+                }
                 Node *blk = new_node(ND_BLOCK, NULL);
                 blk->list = push(blk->list, n);
                 int idx = 0;
