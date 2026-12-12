@@ -1,0 +1,86 @@
+/*
+ * claspc —— clasp 语言的真编译器
+ *
+ * 前端自写(词法/语法/类型/语义),后端输出 LLVM IR 文本,由 clang 负责
+ * IR -> 目标文件 -> 链接。全程不产生 .c 文件。
+ *
+ * M1 支持:
+ *   - 类型:int( i32 )、void、指针、class( 结构体 = 字段 )
+ *   - extern 声明( 含 ... 变参, 用于 printf )
+ *   - 函数定义 / 调用
+ *   - class:字段、方法声明、方法定义( this 为显式第一参数 )、点/箭头访问
+ *   - 语句:块、声明、赋值、if/else、while、return
+ *   - 表达式:整数、字符串、变量、调用、成员、+ - * / %、比较、一元 -
+ *
+ * 刻意不做(留给下一阶段):浮点、数组、结构体按值传递、析构/cleanup、
+ * 接口/vtable、宏/预处理器。libc 通过 extern 声明使用。
+ */
+#include <ctype.h>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <stdarg.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* ================================================================== */
+/* 工具                                                                */
+/* ================================================================== */
+
+static void *xmalloc(size_t n)
+{
+    void *p = calloc(1, n ? n : 1);
+    if (!p) {
+        fprintf(stderr, "out of memory\n");
+        exit(2);
+    }
+    return p;
+}
+
+static char *xstrndup(const char *s, size_t n)
+{
+    char *p = xmalloc(n + 1);
+    memcpy(p, s, n);
+    p[n] = 0;
+    return p;
+}
+
+static char *vfmt(const char *f, va_list ap)
+{
+    va_list ap2;
+    va_copy(ap2, ap);
+    int n = vsnprintf(NULL, 0, f, ap2);
+    va_end(ap2);
+    char *b = xmalloc((size_t)n + 1);
+    vsnprintf(b, (size_t)n + 1, f, ap);
+    return b;
+}
+
+static char *fmt(const char *f, ...)
+{
+    va_list ap;
+    va_start(ap, f);
+    char *s = vfmt(f, ap);
+    va_end(ap);
+    return s;
+}
+
+static int         g_cur_line = 1;
+static const char *g_file     = "?";
+
+static void die(const char *f, ...)
+{
+    va_list ap;
+    va_start(ap, f);
+    fprintf(stderr, "%s:%d: error: ", g_file, g_cur_line);
+    vfprintf(stderr, f, ap);
+    fputc('\n', stderr);
+    va_end(ap);
+    exit(1);
+}
+
+/* ================================================================== */
+/* 词法                                                                */
+/* ================================================================== */
+

@@ -1,0 +1,122 @@
+int main(int argc, char **argv)
+{
+    const char *input = NULL;
+    const char *output = NULL;
+    bool        no_pp = false;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) output = argv[++i];
+        else if (strcmp(argv[i], "--no-pp") == 0) no_pp = true;
+        else if (!input) input = argv[i];
+    }
+    if (!input) {
+        fprintf(stderr, "usage: clasp <file.clsp> [-o out.exe] [--no-pp]\n");
+        return 2;
+    }
+
+    g_file = input;
+    bool is_pkg = is_directory(input);
+    if (!is_pkg) {
+        /* 编译单元是 package:单文件不能直接编,要编它所在的目录 */
+        char dir[1024];
+        snprintf(dir, sizeof dir, "%s", input);
+        for (int i = (int)strlen(dir) - 1; i > 0; i--)
+            if (dir[i] == '/' || dir[i] == '\\') { dir[i] = 0; break; }
+        die("the compilation unit is a package, not a file -- compile the directory: clasp %s", dir);
+    }
+    char *src    = is_pkg ? load_package(input, no_pp)
+                          : (no_pp ? read_entire(input, NULL) : preprocess(input));
+
+    lex(src, input);
+    parse_top();
+
+    char ll[1024];
+    if (is_pkg) {
+        char d[1024];
+        snprintf(d, sizeof d, "%s", input);
+        size_t L = strlen(d);
+        while (L > 1 && (d[L - 1] == '/' || d[L - 1] == '\\')) d[--L] = 0;
+        snprintf(ll, sizeof ll, "%s/package.ll", d);
+    } else {
+        snprintf(ll, sizeof ll, "%s.ll", input);
+    }
+    out = fopen(ll, "wb");
+    if (!out) die("cannot write %s", ll);
+
+    fprintf(out, "target triple = \"x86_64-pc-windows-msvc\"\n\n");
+    for (int i = 0; i < g_nclasses; i++) {
+        Type *t = g_classes[i];
+        if (t->nfields == 0) {
+            fprintf(out, "%%%s = type { i8 }\n", t->name);
+            continue;
+        }
+        fprintf(out, "%%%s = type { ", t->name);
+        for (int k = 0; k < t->nfields; k++)
+            fprintf(out, "%s%s", k ? ", " : "", ir_type(t->fields[k].ty));
+        fprintf(out, " }\n");
+    }
+    fprintf(out, "\n");
+    /* 字符串常量:[len+1 x i8],末尾补 0 */
+    for (int i = 0; i < g_nstrlits; i++) {
+        fprintf(out, "%s = private constant [%d x i8] c\"", g_strlits[i].name,
+                g_strlits[i].len + 1);
+        for (int k = 0; k < g_strlits[i].len; k++) {
+            unsigned char c = (unsigned char)g_strlits[i].bytes[k];
+            if (c >= 32 && c < 127 && c != '"' && c != '\\') fputc(c, out);
+            else fprintf(out, "\\%02X", c);
+        }
+        fprintf(out, "\\00\"\n");
+    }
+    fprintf(out, "\n");
+    /* vtable + as 函数 */
+    for (ImplGen *g = g_impls; g; g = g->next) {
+        Type *it = find_class(g->iface);
+        if (!it) continue;
+        fprintf(out, "@%s = private constant [%d x ptr] [", g->vtbl_name, it->nimeths);
+        for (int i = 0; i < it->nimeths; i++) {
+            char *fn = fmt("%s_%s_%s", g->type, g->iface, it->imeths[i].name);
+            if (!find_func(fn)) die("impl %s for %s is missing method %s", g->iface, g->type, it->imeths[i].name);
+            fprintf(out, "%sptr @%s", i ? ", " : "", fn);
+        }
+        fprintf(out, "]\n");
+        fprintf(out, "define %%%s @%s_as_%s(ptr %%p) {\n", g->iface, g->type, g->iface);
+        fprintf(out, "  %%s0 = insertvalue %%%s poison, ptr %%p, 0\n", g->iface);
+        fprintf(out, "  %%vt = getelementptr [%d x ptr], ptr @%s, i64 0, i64 0\n", it->nimeths,
+                g->vtbl_name);
+        fprintf(out, "  %%s1 = insertvalue %%%s %%s0, ptr %%vt, 1\n", g->iface);
+        fprintf(out, "  ret %%%s %%s1\n}\n", g->iface);
+    }
+    fprintf(out, "\n");
+
+    for (Func *f = g_funcs; f; f = f->next) emit_func(f);
+
+    fclose(out);
+
+    /* main 的数量决定产物:1 个 -> exe,0 个 -> obj(库),多个 -> 报错 */
+    int nmain = 0;
+    for (Func *f = g_funcs; f; f = f->next)
+        if (f->defined && strcmp(f->name, "main") == 0) nmain++;
+    if (nmain > 1) die("package has %d main() definitions, at most one is allowed", nmain);
+
+    /* 默认输出:与源文件同名的 .exe */
+    char exebuf[1024];
+    if (!output) {
+        snprintf(exebuf, sizeof exebuf, "%s", input);
+        char *dot = strrchr(exebuf, '.');
+        if (dot) *dot = 0;
+        strncat(exebuf, ".exe", sizeof exebuf - strlen(exebuf) - 1);
+        output = exebuf;
+    }
+    char cmd[4096];
+    if (nmain == 0) {
+        /* 没有入口:这是一个库,只产出目标文件 */
+        char obj[1024];
+        snprintf(obj, sizeof obj, "%s.obj", input);
+        snprintf(cmd, sizeof cmd, "clang -c \"%s\" -o \"%s\" -Wno-override-module", ll, obj);
+        fprintf(stderr, "clasp: no main() in this package -- compiled to %s (library)\n", obj);
+        return system(cmd) == 0 ? 0 : 1;
+    }
+    snprintf(cmd, sizeof cmd, "clang \"%s\" -o \"%s\" -Wno-override-module", ll, output);
+    printf("%s\n", cmd);
+    int rc = system(cmd);
+    return rc == 0 ? 0 : 1;
+}
