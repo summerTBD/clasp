@@ -1397,6 +1397,10 @@ done:
 static void parse_top(void)
 {
     while (peek()->kind != TK_EOF) {
+        if (is_ident(peek(), "extern") &&
+            (is_ident(&toks[tok_i + 1], "func") || is_ident(&toks[tok_i + 1], "fn")))
+            die("'extern' already means 'declared elsewhere, no body', so drop 'func': "
+                "write  extern name(params) -> ret;  or  func name(params) -> ret { ... }");
         int vis = -1; /* -1 未声明(沿用原值),1 public,0 private */
         if (accept("public")) vis = 1;
         else if (accept("private")) vis = 0;
