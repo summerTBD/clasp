@@ -519,6 +519,7 @@ struct Func {
     bool   is_extern;
     bool   defined;
     bool   is_method;
+    bool   is_public;   /* 默认 private:不出包 */
     bool   as_wrapper; /* Type_as_Iface 这种手写生成的函数,跳过自动 emit */
     char  *cls;
     Node  *body;
@@ -1882,6 +1883,9 @@ done:
 static void parse_top(void)
 {
     while (peek()->kind != TK_EOF) {
+        int vis = -1; /* -1 未声明(沿用原值),1 public,0 private */
+        if (accept("public")) vis = 1;
+        else if (accept("private")) vis = 0;
         if (is_ident(peek(), "alias")) {
             next();
             char *alias = expect_ident();
@@ -1957,9 +1961,14 @@ static void parse_top(void)
             expect("->");
             f->ret = declspec();
             g_pfn = f;
+            if (accept(";")) {   /* 只有声明:不产生代码,只定下可见性 */
+                if (vis >= 0) f->is_public = (vis == 1);
+                continue;
+            }
             if (f->defined) die("redefinition of '%s'", f->name);
             f->defined = true;
             f->is_extern = false; /* 有函数体就是定义 */
+            if (vis >= 0) f->is_public = (vis == 1); /* 最后写的可见性说了算 */
             f->body   = stmt();
             f->locals = g_locals;
             check_body(f);
@@ -2065,6 +2074,7 @@ static void parse_top(void)
                     if (f->defined) die("redefinition of '%s'", f->name);
                     f->defined = true;
                     f->is_extern = false; /* 有函数体就是定义 */
+        if (vis >= 0) f->is_public = (vis == 1); /* 最后写的可见性说了算 */
                     f->body     = stmt();
                     f->locals   = g_locals;
                     check_body(f);
