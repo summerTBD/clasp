@@ -1,6 +1,6 @@
 #include "std/libc.clsp"
 
-extern void qsort(void *base, long n, long size, fn(void *, void *) -> int);
+extern void qsort(ref void base, long n, long size, fn(ref void, ref void) -> int);
 
 cmp_desc(a: ref int, b: ref int) -> int {
     return deref(b) - deref(a);

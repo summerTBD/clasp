@@ -1,4 +1,4 @@
-extern int greet(char *name);
+extern int greet(ref char name);
 main() -> int {
     greet("clasp");
     return 0;

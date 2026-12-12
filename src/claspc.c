@@ -744,7 +744,7 @@ static Type *declspec(void)
         Type **copy = xmalloc(sizeof(Type *) * (size_t)(np ? np : 1));
         for (int i = 0; i < np; i++) copy[i] = ps[i];
         Type *ft = func_type(rt, copy, np);
-        while (accept("*")) ft = ptr_to(ft);
+        
         return ft;
     }
     if (is_ident(peek(), "ref")) {
@@ -757,7 +757,7 @@ static Type *declspec(void)
         Node *e = expr();
         expect(")");
         ty = e->ty;
-        while (accept("*")) ty = ptr_to(ty);
+        /* 指针只用 ref 表示;* 只为乘法而生 */
         return ty;
     }
     while (is_ident(peek(), "unsigned") || is_ident(peek(), "signed")) {
@@ -783,7 +783,7 @@ static Type *declspec(void)
     else if (peek()->kind == TK_IDENT && find_alias(peek()->text)) ty = find_alias(next()->text); /* unsigned 单独出现 = unsigned int */
     else if (peek()->kind == TK_IDENT && find_class(peek()->text)) ty = find_class(next()->text);
     else die("expected a type, got '%s'", peek()->text);
-    while (accept("*")) ty = ptr_to(ty);
+    /* 指针只用 ref 表示;* 只为乘法而生 */
     if (uns) {
         ty = make_unsigned(ty);
         ty->is_char = false; /* unsigned char 不是 char */

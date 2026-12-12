@@ -1,7 +1,7 @@
-extern int printf(char *fmt, ...);
+extern int printf(ref char fmt, ...);
 
 interface Addable { int add(this, int x); };
-interface Named   { char *label(this); };
+interface Named   { ref char label(this); };
 
 class Counter {
     int n;
@@ -15,7 +15,7 @@ impl Addable for Counter {
 };
 
 impl Named for Counter {
-    char *label(this) { return "counter"; }
+    ref char label(this) { return "counter"; }
 };
 
 int main(void)

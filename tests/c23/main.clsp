@@ -1,9 +1,9 @@
-extern int printf(char *fmt, ...);
+extern int printf(ref char fmt, ...);
 
 int main(void)
 {
     printf("sizeof int=%d long=%d char=%d ptr=%d\n",
-           (int)sizeof(int), (int)sizeof(long), (int)sizeof(char), (int)sizeof(char *));
+           (int)sizeof(int), (int)sizeof(long), (int)sizeof(char), (int)sizeof(ref char));
 
     unsigned big = 3000000000;
     int cut = (int)big;

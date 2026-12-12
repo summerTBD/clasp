@@ -1,4 +1,4 @@
-extern int printf(char *fmt, ...);
+extern int printf(ref char fmt, ...);
 
 class Handle {
     int fd;
@@ -6,7 +6,7 @@ class Handle {
     void open(this, int fd);
 };
 
-void Handle_dtor(Handle *this)
+Handle_dtor(this: ref Handle) -> void
 {
     if (this->fd != 0) {
         printf("  close fd=%d\n", this->fd);

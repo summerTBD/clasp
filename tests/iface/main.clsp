@@ -1,8 +1,8 @@
-extern int printf(char *fmt, ...);
+extern int printf(ref char fmt, ...);
 
 interface Shape {
     int         area(this);
-    char       *name(this);
+    ref char name(this);
 };
 
 class Square {
@@ -26,12 +26,12 @@ void Rect::init(this, int w, int h)
 
 impl Shape for Square {
     int area(this) { return this->side * this->side; }
-    char *name(this) { return "square"; }
+    ref char name(this) { return "square"; }
 };
 
 impl Shape for Rect {
     int area(this) { return this->w * this->h; }
-    char *name(this) { return "rect"; }
+    ref char name(this) { return "rect"; }
 };
 
 int main(void)

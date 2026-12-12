@@ -1,6 +1,6 @@
 /* std/sort.clsp — 用 clasp 自己写的库(自举:不依赖 libc) */
 
-sort_ints(a: int *, n: int) -> void {
+sort_ints(a: ref int, n: int) -> void {
     i: int <- 1;
     while (i < n) {
         key: int <- a[i];
@@ -14,7 +14,7 @@ sort_ints(a: int *, n: int) -> void {
     }
 }
 
-bsearch_int(a: int *, n: int, key: int) -> int {
+bsearch_int(a: ref int, n: int, key: int) -> int {
     lo: int <- 0;
     hi: int <- n - 1;
     while (lo <= hi) {
