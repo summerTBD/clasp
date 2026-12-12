@@ -35,6 +35,23 @@ int main(int argc, char **argv)
                 }
             }
         }
+        /* 当前目录自己也可能就是那个包 */
+        if (!is_directory(input)) {
+            for (auto& f : std::filesystem::directory_iterator(".", ec)) {
+                if (f.path().extension() != ".clsp") continue;
+                char *txt2 = read_entire(f.path().string().c_str(), NULL);
+                if (!txt2) continue;
+                std::string s2(txt2);
+                size_t p2 = s2.find("package");
+                if (p2 == std::string::npos) continue;
+                size_t q2 = s2.find_first_not_of(" \t\r\n", p2 + 7);
+                size_t r2 = q2 == std::string::npos ? q2 : s2.find_first_of(" \t\r\n;", q2);
+                if (r2 != std::string::npos && s2.substr(q2, r2 - q2) == input) {
+                    input = ".";
+                    break;
+                }
+            }
+        }
     }
     /* ② 路径形式:clasp mypkg 等价于 clasp ./mypkg */
     /* 包名解析:clasp mypkg 等价于 clasp ./mypkg(和 go build 一致) */
