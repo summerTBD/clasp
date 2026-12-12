@@ -1,0 +1,20 @@
+#include "std/libc.clsp"
+
+main() -> int {
+    x: int <- 7;
+
+    p: ref int <- ref(x);          /* int *p      */
+    pp: ref ref int <- ref(p);     /* int **pp    */
+    printf("x=%d  deref(p)=%d  deref(deref(pp))=%d\n", x, deref(p), deref(deref(pp)));
+
+    deref(deref(pp)) <- 42;        /* **pp = 42   */
+    printf("after: x=%d\n", x);
+
+    v: ref void <- ref(x);         /* void *v     */
+    ip: ref int <- (ref int)v;     /* 转回 int*   */
+    printf("via void*: %d\n", deref(ip));
+
+    /* C 写法还能用吗 */
+    cp: int *;
+    return 0;
+}
