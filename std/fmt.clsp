@@ -1,0 +1,11 @@
+/* std/fmt.clsp —— 用 _Generic 做按类型分派。
+ * 这不是运行时反射:分支在编译期就选定了,生成的代码和手写 print_int(42) 完全一样。 */
+
+#include "std/libc.clsp"
+
+print_int(n: int)       -> void { printf("%d", n); }
+print_double(d: double) -> void { printf("%g", d); }
+print_str(s: ref char)  -> void { printf("%s", s); }
+
+#define print(x) _Generic((x), int: print_int, double: print_double, float: print_double, default: print_str)(x)
+#define println() printf("\n")

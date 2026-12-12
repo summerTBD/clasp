@@ -284,6 +284,46 @@ static Node *primary(void)
     if (t->kind == TK_IDENT) {
         next();
         char *name = t->text;
+        if (strcmp(name, "_Generic") == 0 && is_punct(peek(), "(")) {
+            next();
+            Node *ctrl = assign();
+            Type *ct = ctrl->ty;
+            if (ct->kind == TY_ARRAY) ct = ptr_to(ct->base);   /* 数组先退化成指针 */
+            Node *chosen = NULL;
+            bool  hasdef = false;
+            while (accept(",")) {
+                if (is_ident(peek(), "default")) {
+                    next();
+                    expect(":");
+                    Node *e = assign();
+                    if (!chosen) { chosen = e; hasdef = true; }
+                    continue;
+                }
+                Type *bt = declspec();
+                expect(":");
+                Node *e = assign();
+                if (!chosen && type_eq(bt, ct)) chosen = e;
+            }
+            expect(")");
+            if (!chosen)
+                die("_Generic on type %s has no matching branch and no default", type_name(ct));
+            (void)hasdef;
+            /* C 里 _Generic 选出的是函数designator,后面可以直接跟实参 */
+            if (is_punct(peek(), "(") && chosen->kind == ND_FPTR) {
+                next();
+                Node *call = new_node(ND_CALL, chosen->fn->ret);
+                call->name = chosen->fn->name;
+                call->fn   = chosen->fn;
+                if (!accept(")")) {
+                    do {
+                        call->args = push(call->args, assign());
+                    } while (accept(","));
+                    expect(")");
+                }
+                return call;
+            }
+            return chosen;
+        }
         EnumConst *ec = find_enum_const(name);
         if (ec) {
             Node *n = new_node(ND_NUM, ec->ty);

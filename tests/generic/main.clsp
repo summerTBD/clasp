@@ -1,0 +1,18 @@
+#include "std/fmt.clsp"
+
+main() -> int {
+    print(42);
+    print(" ");
+    print(3.5);
+    print(" ");
+    print("hello");
+    println();
+
+    x: double <- 2.25;
+    print(x);
+    print(" ");
+    n: int <- 100;
+    print(n);
+    println();
+    return 0;
+}
