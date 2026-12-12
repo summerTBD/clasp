@@ -1,13 +1,13 @@
 /* std/file.clsp —— 文件 I/O,同样只需要声明(ABI 相同) */
-extern ref void fopen(ref char path, ref char mode);
-extern int   fclose(ref void fp);
-extern long  fread(ref void buf, long size, long n, ref void fp);
-extern long  fwrite(ref void buf, long size, long n, ref void fp);
-extern ref char fgets(ref char buf, int n, ref void fp);
-extern int   fputs(ref char s, ref void fp);
-extern int   fprintf(ref void fp, ref char fmt, ...);
-extern int   fgetc(ref void fp);
-extern int   fputc(int c, ref void fp);
-extern int   fseek(ref void fp, long off, int whence);
-extern long  ftell(ref void fp);
-extern int   feof(ref void fp);
+fopen(path: ref char, mode: ref char) -> ref void;
+fclose(fp: ref void) -> int;
+fread(buf: ref void, size: long, n: long, fp: ref void) -> long;
+fwrite(buf: ref void, size: long, n: long, fp: ref void) -> long;
+fgets(buf: ref char, n: int, fp: ref void) -> ref char;
+fputs(s: ref char, fp: ref void) -> int;
+fprintf(fp: ref void, fmt: ref char, ...) -> int;
+fgetc(fp: ref void) -> int;
+fputc(c: int, fp: ref void) -> int;
+fseek(fp: ref void, off: long, whence: int) -> int;
+ftell(fp: ref void) -> long;
+feof(fp: ref void) -> int;

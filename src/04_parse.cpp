@@ -1517,6 +1517,9 @@ static void parse_top(void)
             toks[tok_i + 1].kind == TK_IDENT && is_punct(&toks[tok_i + 2], "(")) {
             next();
         }
+        bool ext_prefix = is_ident(peek(), "extern") && toks[tok_i + 1].kind == TK_IDENT &&
+                          is_punct(&toks[tok_i + 2], "(");
+        if (ext_prefix) next();
         if (peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], "(") &&
             strcmp(peek()->text, "class") != 0) {
             char *fn = expect_ident();
@@ -1529,7 +1532,8 @@ static void parse_top(void)
             expect("->");
             f->ret = declspec();
             g_pfn = f;
-            if (accept(";")) {   /* 只有声明:不产生代码,只定下可见性 */
+            if (accept(";")) {   /* 只有声明:不产生代码;链接时到 C 库找 */
+                f->is_extern = true;
                 if (vis >= 0) f->is_public = (vis == 1);
                 continue;
             }
