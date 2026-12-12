@@ -45,12 +45,12 @@ int main(int argc, char **argv)
     fprintf(out, "target triple = \"x86_64-pc-windows-msvc\"\n\n");
     for (size_t i = 0; i < g_classes.size(); i++) {
         Type *t = g_classes[i];
-        if (t->nfields == 0) {
+        if (t->fields.size() == 0) {
             fprintf(out, "%%%s = type { i8 }\n", t->name);
             continue;
         }
         fprintf(out, "%%%s = type { ", t->name);
-        for (int k = 0; k < t->nfields; k++)
+        for (int k = 0; k < t->fields.size(); k++)
             fprintf(out, "%s%s", k ? ", " : "", ir_type(t->fields[k].ty));
         fprintf(out, " }\n");
     }
@@ -80,8 +80,8 @@ int main(int argc, char **argv)
     for (ImplGen *g = g_impls; g; g = g->next) {
         Type *it = find_class(g->iface);
         if (!it) continue;
-        fprintf(out, "@%s = private constant [%d x ptr] [", g->vtbl_name, it->nimeths);
-        for (int i = 0; i < it->nimeths; i++) {
+        fprintf(out, "@%s = private constant [%d x ptr] [", g->vtbl_name, it->imeths.size());
+        for (int i = 0; i < it->imeths.size(); i++) {
             char *fn = fmt("%s_%s_%s", g->type, g->iface, it->imeths[i].name);
             if (!find_func(fn)) die("impl %s for %s is missing method %s", g->iface, g->type, it->imeths[i].name);
             fprintf(out, "%sptr @%s", i ? ", " : "", fn);
@@ -89,7 +89,7 @@ int main(int argc, char **argv)
         fprintf(out, "]\n");
         fprintf(out, "define %%%s @%s_as_%s(ptr %%p) {\n", g->iface, g->type, g->iface);
         fprintf(out, "  %%s0 = insertvalue %%%s poison, ptr %%p, 0\n", g->iface);
-        fprintf(out, "  %%vt = getelementptr [%d x ptr], ptr @%s, i64 0, i64 0\n", it->nimeths,
+        fprintf(out, "  %%vt = getelementptr [%d x ptr], ptr @%s, i64 0, i64 0\n", it->imeths.size(),
                 g->vtbl_name);
         fprintf(out, "  %%s1 = insertvalue %%%s %%s0, ptr %%vt, 1\n", g->iface);
         fprintf(out, "  ret %%%s %%s1\n}\n", g->iface);

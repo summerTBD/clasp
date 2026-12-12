@@ -370,7 +370,7 @@ static Node *primary(void)
         Local *l = find_local(name);
         if (!l && g_cur_class) {
             int idx = -1;
-            for (int i = 0; i < g_cur_class->nfields; i++)
+            for (int i = 0; i < g_cur_class->fields.size(); i++)
                 if (strcmp(g_cur_class->fields[i].name, name) == 0) idx = i;
             if (idx >= 0) {
                 Local *th = find_local("this");
@@ -430,13 +430,13 @@ static Node *postfix_tail(Node *n)
         Type *st  = arrow ? n->ty->base : n->ty;
         if (!st || st->kind != TY_STRUCT) die("'%s' is not a class type", n->name ? n->name : "?");
         int idx = -1;
-        for (int i = 0; i < st->nfields; i++)
+        for (int i = 0; i < st->fields.size(); i++)
             if (strcmp(st->fields[i].name, nm) == 0) idx = i;
 
         if (st->is_iface) {
             if (!is_punct(peek(), "(")) die("interface %s has no accessible fields", st->name);
             int mi = -1;
-            for (int i = 0; i < st->nimeths; i++)
+            for (int i = 0; i < st->imeths.size(); i++)
                 if (strcmp(st->imeths[i].name, nm) == 0) mi = i;
             if (mi < 0) die("interface %s has no method %s", st->name, nm);
             next();
@@ -1165,7 +1165,7 @@ static Node *decl_core(void)
                         char *fname = expect_ident();
                         Type *fty = NULL;
                         int   fidx = 0;
-                        for (int k = 0; k < ty->nfields; k++)
+                        for (int k = 0; k < ty->fields.size(); k++)
                             if (strcmp(ty->fields[k].name, fname) == 0) { fty = ty->fields[k].ty; fidx = k; break; }
                         if (!fty) die("%s has no field '%s'", type_name(ty), fname);
                         if (seen & (1 << 0)) { /* 占位:重复字段检查留到下一步 */ }
@@ -1438,15 +1438,15 @@ static void parse_top(void)
                 m.nparams = np;
                 m.params  = xmalloc((size_t)np * sizeof(Type *));
                 memcpy(m.params, ps, (size_t)np * sizeof(Type *));
-                st->imeths = xrealloc(st->imeths, sizeof(IfaceMethod) * (size_t)(st->nimeths + 1));
-                st->imeths[st->nimeths++] = m;
+
+                st->imeths.push_back(m);
             }
             expect(";");
             /* 布局就是 { void *self; const Vtbl *vt; } */
-            st->nfields = 2;
-            st->fields  = xmalloc(2 * sizeof(Field));
-            st->fields[0] = (Field){(char *)"self", ptr_to(&ty_void), 0};
-            st->fields[1] = (Field){(char *)"vt", ptr_to(&ty_void), 8};
+            st->fields.clear();
+
+            st->fields.push_back(Field{(char *)"self", ptr_to(&ty_void), 0});
+            st->fields.push_back(Field{(char *)"vt", ptr_to(&ty_void), 8});
             continue;
         }
         if (peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], "(") &&
@@ -1583,11 +1583,11 @@ static void parse_top(void)
                 }
                 /* 字段,可能一次声明多个:int a, b; */
                 for (;;) {
-                    st->fields = xrealloc(st->fields, sizeof(Field) * (size_t)(st->nfields + 1));
-                    Field *fld = &st->fields[st->nfields++];
-                    fld->name   = mn;
-                    fld->ty     = fty;
-                    fld->offset = 0;
+                    st->fields.push_back(Field{mn, fty, 0});
+
+
+
+
                     if (!accept(",")) break;
                     mn = expect_ident();
                 }
@@ -1595,7 +1595,7 @@ static void parse_top(void)
             }
             accept(";");
             int off = 0, align = 1;
-            for (int i = 0; i < st->nfields; i++) {
+            for (int i = 0; i < st->fields.size(); i++) {
                 int a = st->fields[i].ty->align;
                 if (a > align) align = a;
                 off = (off + a - 1) / a * a;

@@ -60,8 +60,8 @@ struct Type {
     int    align;
     char  *name;
     Type  *base;
-    Field *fields;
-    int    nfields;
+    std::vector<Field> fields;
+
     int    alen;      /* 数组长度 */
     Type  *ret;       /* TY_FUNC:返回类型 */
     Type **params;    /* TY_FUNC:参数类型 */
@@ -73,7 +73,7 @@ struct Type {
     bool   is_char;   /* char 是独立类型:不能和整数隐式互转 */
     bool   is_bool;   /* 4 字节,和 int 同 ABI;赋值时归一化成 0/1 */
     bool   is_iface;  /* interface:{ void *self; const Vtbl *vt; } */
-    struct IfaceMethod *imeths;
+    std::vector<struct IfaceMethod> imeths;
     int                 nimeths;
 };
 
