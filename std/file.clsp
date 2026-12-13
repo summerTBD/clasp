@@ -1,13 +1,13 @@
 /* std/file.clsp —— 文件 I/O,同样只需要声明(ABI 相同) */
-extern fopen(path: ref char, mode: ref char) -> ref void;
-extern fclose(fp: ref void) -> int;
-extern fread(buf: ref void, size: long, n: long, fp: ref void) -> long;
-extern fwrite(buf: ref void, size: long, n: long, fp: ref void) -> long;
-extern fgets(buf: ref char, n: int, fp: ref void) -> ref char;
-extern fputs(s: ref char, fp: ref void) -> int;
-extern fprintf(fp: ref void, fmt: ref char, ...) -> int;
-extern fgetc(fp: ref void) -> int;
-extern fputc(c: int, fp: ref void) -> int;
-extern fseek(fp: ref void, off: long, whence: int) -> int;
-extern ftell(fp: ref void) -> long;
-extern feof(fp: ref void) -> int;
+extern "C" fopen(path: ref char, mode: ref char) -> ref void;
+extern "C" fclose(fp: ref void) -> int;
+extern "C" fread(buf: ref void, size: long, n: long, fp: ref void) -> long;
+extern "C" fwrite(buf: ref void, size: long, n: long, fp: ref void) -> long;
+extern "C" fgets(buf: ref char, n: int, fp: ref void) -> ref char;
+extern "C" fputs(s: ref char, fp: ref void) -> int;
+extern "C" fprintf(fp: ref void, fmt: ref char, ...) -> int;
+extern "C" fgetc(fp: ref void) -> int;
+extern "C" fputc(c: int, fp: ref void) -> int;
+extern "C" fseek(fp: ref void, off: long, whence: int) -> int;
+extern "C" ftell(fp: ref void) -> long;
+extern "C" feof(fp: ref void) -> int;

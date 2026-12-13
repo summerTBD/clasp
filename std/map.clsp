@@ -2,9 +2,9 @@
  * namespace map:map::put / map::get / map::count
  * 表项:[next 8 字节][key ksz 字节][value vsz 字节] */
 
-extern malloc(n: long) -> ref void;
-extern free(p: ref void) -> void;
-extern memcpy(d: ref void, s: ref void, n: long) -> ref void;
+extern "C" malloc(n: long) -> ref void;
+extern "C" free(p: ref void) -> void;
+extern "C" memcpy(d: ref void, s: ref void, n: long) -> ref void;
 
 class Map {
     buckets: ref ref void;

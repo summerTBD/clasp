@@ -6,21 +6,21 @@
  * 字节顺序:r | g<<8 | b<<16 | a<<24
  */
 
-extern InitWindow(w: int, h: int, title: ref char) -> void;
-extern CloseWindow() -> void;
-extern WindowShouldClose() -> bool;
-extern SetTargetFPS(fps: int) -> void;
-extern GetTime() -> double;
-extern SetRandomSeed(seed: uint32) -> void;
-extern GetRandomValue(a: int, b: int) -> int;
+extern "C" InitWindow(w: int, h: int, title: ref char) -> void;
+extern "C" CloseWindow() -> void;
+extern "C" WindowShouldClose() -> bool;
+extern "C" SetTargetFPS(fps: int) -> void;
+extern "C" GetTime() -> double;
+extern "C" SetRandomSeed(seed: uint32) -> void;
+extern "C" GetRandomValue(a: int, b: int) -> int;
 
-extern BeginDrawing() -> void;
-extern EndDrawing() -> void;
-extern ClearBackground(c: uint32) -> void;
-extern DrawRectangle(x: int, y: int, w: int, h: int, c: uint32) -> void;
-extern DrawText(text: ref char, x: int, y: int, size: int, c: uint32) -> void;
-extern IsKeyPressed(key: int) -> bool;
-extern DrawFPS(x: int, y: int) -> void;
+extern "C" BeginDrawing() -> void;
+extern "C" EndDrawing() -> void;
+extern "C" ClearBackground(c: uint32) -> void;
+extern "C" DrawRectangle(x: int, y: int, w: int, h: int, c: uint32) -> void;
+extern "C" DrawText(text: ref char, x: int, y: int, size: int, c: uint32) -> void;
+extern "C" IsKeyPressed(key: int) -> bool;
+extern "C" DrawFPS(x: int, y: int) -> void;
 
 /* 颜色构造:rgb(255,255,255,255) 就是白色 */
 func rgb(r: uint32, g: uint32, b: uint32, a: uint32) -> uint32 {

@@ -1627,8 +1627,24 @@ _start:
             continue;
         }
         /* extern 允许新形状:extern name(params) -> ret;  —— 走数学形式 */
-        if ((is_ident(peek(), "extern") || is_ident(peek(), "declare")) &&
-            toks[tok_i + 1].kind == TK_IDENT &&
+        /* extern "C" name(...) -> ret;  —— 唯一的外部声明形式,只有它走 C ABI */
+        if (is_ident(peek(), "extern") && toks[tok_i + 1].kind == TK_STR &&
+            toks[tok_i + 2].kind == TK_IDENT && is_punct(&toks[tok_i + 3], "(")) {
+            next();          /* extern */
+            if (strcmp(toks[tok_i].str, "C") != 0)
+                die("only extern \"C\" is supported");
+            next();          /* "C" */
+            is_extern_prefix = true;
+            g_pending_c_abi  = true;
+            goto math_form;
+        }
+        /* 裸 extern 不再接受:ABI 必须写清楚 */
+        if (is_ident(peek(), "extern") && toks[tok_i + 1].kind == TK_IDENT &&
+            is_punct(&toks[tok_i + 2], "("))
+            die("write  extern \"C\" %s(...) -> ret;  -- the ABI must be spelled out",
+                toks[tok_i + 1].text);
+        /* declare name(...) -> ret;  —— 定义在本包后面,不需要 ABI 标记 */
+        if (is_ident(peek(), "declare") && toks[tok_i + 1].kind == TK_IDENT &&
             is_punct(&toks[tok_i + 2], "(")) {
             next();
             is_extern_prefix = true;

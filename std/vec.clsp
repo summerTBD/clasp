@@ -2,10 +2,10 @@
  * namespace vec:vec::push / vec::get / vec::len
  * 布局抄 C++ vector:begin/end/limit 三个指针,不冗余。 */
 
-extern malloc(n: long) -> ref void;
-extern realloc(p: ref void, n: long) -> ref void;
-extern free(p: ref void) -> void;
-extern memcpy(d: ref void, s: ref void, n: long) -> ref void;
+extern "C" malloc(n: long) -> ref void;
+extern "C" realloc(p: ref void, n: long) -> ref void;
+extern "C" free(p: ref void) -> void;
+extern "C" memcpy(d: ref void, s: ref void, n: long) -> ref void;
 
 class Vec {
     begin: ref byte;

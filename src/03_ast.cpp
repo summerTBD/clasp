@@ -57,6 +57,7 @@ struct Func {
     bool   defined;
     bool   is_method;
     bool   is_public;   /* 默认 private:不出包 */
+    bool   is_c_abi;    /* extern "C":按 C ABI 传参(结构体压成整数) */
     bool   as_wrapper; /* Type_as_Iface 这种手写生成的函数,跳过自动 emit */
     char  *cls;
     Node  *body;
@@ -256,6 +257,7 @@ static char *qualified(const char *n)
     return fmt("%s", s.c_str());
 }
 
+static bool g_pending_c_abi;   /* 解析 extern "C" 后,给下一个函数打标记 */
 static std::string g_exe_dir;   /* clasp.exe 所在目录:用来找自带的 std/ */
 static char *g_pkg_name;
 static const char *g_pkg_file;   /* 定义包名的文件,用于报错 */   /* package 声明;没有就用目录名 */
