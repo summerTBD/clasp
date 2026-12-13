@@ -125,17 +125,14 @@ static void gen_addr(Node *n)
 
 static void gen_call(Node *n)
 {
-    char *args[64];
-    Type *argt[64];
-    int   na = 0;
+    std::vector<char *> args;
+    std::vector<Type *> argt;
     for (NodeList *l = n->args; l; l = l->next) {
         gen_expr(l->node);
-        if (na < 64) {
-            args[na] = rv;
-            argt[na] = rty;
-            na++;
-        }
+        args.push_back(rv);
+        argt.push_back(rty);
     }
+    const int na = (int)args.size();
     /* 显式参数做一次类型对齐 */
     for (int i = 0; i < na && i < n->fn->nparams; i++) {
         rv  = args[i];
@@ -157,33 +154,30 @@ static void gen_call(Node *n)
     }
 
     /* 签名用被调函数的声明(固定参数 + 可选的 ...),不是实参表 */
-    char *sig = xmalloc(1024);
-    sig[0] = 0;
-    strcat(sig, "(");
+    std::string sig = "(";
     for (int i = 0; i < n->fn->nparams; i++) {
-        if (i) strcat(sig, ", ");
-        strcat(sig, ir_type(n->fn->params[i]));
+        if (i) sig += ", ";
+        sig += ir_type(n->fn->params[i]);
     }
-    if (n->fn->variadic) strcat(sig, n->fn->nparams ? ", ..." : "...");
-    strcat(sig, ")");
+    if (n->fn->variadic) sig += n->fn->nparams ? ", ..." : "...";
+    sig += ")";
 
-    char *argv = xmalloc(2048);
-    argv[0] = 0;
+    std::string argv;
     for (int i = 0; i < na; i++) {
-        if (i) strcat(argv, ", ");
-        strcat(argv, ir_type(argt[i]));
-        strcat(argv, " ");
-        strcat(argv, args[i]);
+        if (i) argv += ", ";
+        argv += ir_type(argt[i]);
+        argv += " ";
+        argv += args[i];
     }
 
     if (n->fn->ret->kind == TY_VOID) {
-        emit("  call void %s @%s(%s)", sig, n->fn->ir_name, argv);
+        emit("  call void %s @%s(%s)", sig.c_str(), n->fn->ir_name, argv.c_str());
         rv  = NULL;
         rty = &ty_void;
         return;
     }
     char *t = tmp();
-    emit("  %s = call %s %s @%s(%s)", t, ir_type(n->fn->ret), sig, n->fn->ir_name, argv);
+    emit("  %s = call %s %s @%s(%s)", t, ir_type(n->fn->ret), sig.c_str(), n->fn->ir_name, argv.c_str());
     rv  = t;
     rty = n->fn->ret;
     rv_is_addr = (n->fn->ret->kind != TY_STRUCT); /* 结构体返回值是聚合值,不是地址 */
