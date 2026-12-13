@@ -10,3 +10,4 @@ examples/**/package.ll
 tests/out/
 *.imp
 *.i
+work/

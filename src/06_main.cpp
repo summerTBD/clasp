@@ -97,7 +97,11 @@ int main(int argc, char **argv)
     out = fopen(ll.c_str(), "wb");
     if (!out) die("cannot write %s", ll.c_str());
 
-    emit_program_text();
+#ifdef CLASP_API
+    emit_program_api();      /* LLVM C++ API 后端 */
+#else
+    emit_program_text();     /* 文本 IR 后端 */
+#endif
 
     fclose(out);
 

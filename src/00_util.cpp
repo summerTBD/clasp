@@ -16,7 +16,15 @@
  * 接口/vtable、宏/预处理器。libc 通过 extern 声明使用。
  */
 #include <ctype.h>
+#ifdef _MSC_VER
+#include "compat_dirent.h"      /* MSVC 没有 dirent.h,用 Win32 垫片 */
+#else
 #include <dirent.h>
+#endif
+#if defined(_MSC_VER)
+#include <direct.h>
+#define getcwd _getcwd
+#endif
 #include <sys/stat.h>
 #include <stdarg.h>
 #include <stdbool.h>
