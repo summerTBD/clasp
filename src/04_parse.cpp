@@ -1153,9 +1153,21 @@ static Node *stmt(void)
         scope_enter();
         Node *n = new_node(ND_FOR, NULL);
         if (!is_punct(peek(), ";")) {
+            if (peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], ":=")) {
+                char *vn = expect_ident();
+                next(); /* := */
+                Node *r  = assign();
+                Local *lv = add_local(vn, r->ty);
+                Node  *d  = new_node(ND_DECL, r->ty);
+                d->name  = vn;
+                d->local = lv;
+                d->rhs   = r;
+                n->lhs   = d;
+            } else {
             int   save = tok_i;
             Type *ty   = (is_type_start(peek()) && !is_ident(peek(), "auto")) ? declspec() : NULL;
-            int   is_decl = (ty && peek()->kind == TK_IDENT);
+            int   is_decl = (ty && peek()->kind == TK_IDENT) ||
+                            (peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], ":"));
             tok_i = save;
             if (is_decl) {
                 n->lhs = decl_core();
@@ -1163,6 +1175,7 @@ static Node *stmt(void)
                 Node *s = new_node(ND_EXPR, NULL);
                 s->lhs = expr();
                 n->lhs = s;
+            }
             }
         }
         expect(";");
@@ -1514,19 +1527,39 @@ _start:
         if (peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], ":")) {
             char *gn = expect_ident();
             expect(":");
+            (void)accept("const");
             Type *gt = declspec();
+            /* 数组后缀:dx: int[4] —— 顶层数组要先知道长度才能分配存储 */
+            while (accept("[")) {
+                Node *len = expr();
+                long long lv = 0;
+                if (!eval_const(len, &lv)) die("global array length must be a constant");
+                expect("]");
+                gt = array_of(gt, (int)lv);
+            }
             long long gv = 0;
+            std::vector<long long> ginit;
             if (accept("<-") || accept("=")) {
-                Node *rhs = assign();
-                if (!eval_const(rhs, &gv))
-                    die("global '%s' must be initialised with a constant expression", gn);
+                if (gt->kind == TY_ARRAY && accept("{")) {
+                    while (!accept("}")) {
+                        Node *e = assign();
+                        long long ev = 0;
+                        if (!eval_const(e, &ev)) die("array initialiser must be constant");
+                        ginit.push_back(ev);
+                        if (!accept(",")) { expect("}"); break; }
+                    }
+                } else {
+                    Node *rhs = assign();
+                    if (!eval_const(rhs, &gv))
+                        die("global must be initialised with a constant expression");
+                }
             }
             expect(";");
             Local *gl = add_local(gn, gt);
             gl->is_static = true;
             gl->ir = fmt("@%s", gn);
             g_globals.push_back(gl);
-            g_global_defs.push_back(GlobalVar{gn, gt, gv, vis == 1});
+            g_global_defs.push_back(GlobalVar{gn, gt, gv, vis == 1, ginit});
             g_locals = gl->next;   /* 别让它留在函数作用域里 */
             continue;
         }

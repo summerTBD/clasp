@@ -106,9 +106,27 @@ int main(int argc, char **argv)
     fprintf(out, "\n");
     /* 字符串常量:[len+1 x i8],末尾补 0 */
     for (size_t i = 0; i < g_global_defs.size(); i++) {
-        fprintf(out, "@%s = %s global %s %lld\n", g_global_defs[i].name,
-                g_global_defs[i].is_public ? "external" : "internal",
-                ir_type(g_global_defs[i].ty), g_global_defs[i].init);
+        if (g_global_defs[i].ty->kind == TY_ARRAY) {
+            /* 数组全局:[N x T] [T v0, T v1, ...] —— 没写到的元素补 0 */
+            long long len = g_global_defs[i].ty->alen;
+            Type *el     = g_global_defs[i].ty->base;
+            std::string iv;
+            for (long long k = 0; k < len; k++) {
+                long long v = (size_t)k < g_global_defs[i].init_list.size()
+                                  ? g_global_defs[i].init_list[(size_t)k] : 0;
+                if (k) iv += ", ";
+                iv += ir_type(el);
+                iv += " ";
+                iv += std::to_string(v);
+            }
+            fprintf(out, "@%s = %s global %s [%s]\n", g_global_defs[i].name,
+                    g_global_defs[i].is_public ? "external" : "internal",
+                    ir_type(g_global_defs[i].ty), iv.c_str());
+        } else {
+            fprintf(out, "@%s = %s global %s %lld\n", g_global_defs[i].name,
+                    g_global_defs[i].is_public ? "external" : "internal",
+                    ir_type(g_global_defs[i].ty), g_global_defs[i].init);
+        }
     }
     for (size_t i = 0; i < g_statics.size(); i++) {
         fprintf(out, "%s = internal global %s %lld\n", g_statics[i].name,

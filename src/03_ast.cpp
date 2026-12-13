@@ -15,6 +15,7 @@ struct Node {
     int       line;
     Type     *ty;
     Node     *lhs, *rhs, *cond, *then, *els;
+    Node     *init, *step;   /* ND_FOR:初始化 和 步进 */
     NodeList *list, *args;
     long long ival;
     char     *str;
@@ -258,7 +259,7 @@ static char *qualified(const char *n)
 static char *g_pkg_name;
 static const char *g_pkg_file;   /* 定义包名的文件,用于报错 */   /* package 声明;没有就用目录名 */
 
-struct GlobalVar { char *name; Type *ty; long long init; bool is_public; };
+struct GlobalVar { char *name; Type *ty; long long init; bool is_public; std::vector<long long> init_list; };
 static std::vector<GlobalVar> g_global_defs;   /* 顶层全局变量 */
 static std::vector<Local *>   g_globals;        /* 同上的符号视图 */
 
