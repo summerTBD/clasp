@@ -1,0 +1,28 @@
+#include "std/libc.clsp"
+
+struct Vec2 { x: int; y: int; };                    /* 8 字节:走寄存器 */
+struct Big  { a: int; b: int; c: int; d: int; e: int; };  /* 20 字节:走内存(sret) */
+
+func mk2(x: int, y: int) -> Vec2 { v: Vec2; v.x = x; v.y = y; return v; }
+
+func mkbig(n: int) -> Big {
+    b: Big;
+    b.a = n;
+    b.b = n * 2;
+    b.c = n * 3;
+    b.d = n * 4;
+    b.e = n * 5;
+    return b;
+}
+
+func main() -> int {
+    v: Vec2 = mk2(7, 8);
+    printf("vec2 %d %d\n", v.x, v.y);
+
+    g: Big = mkbig(3);
+    printf("big %d %d %d %d %d\n", g.a, g.b, g.c, g.d, g.e);
+
+    h := mkbig(10);
+    printf("big2 %d %d\n", h.a, h.e);
+    return 0;
+}
