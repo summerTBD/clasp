@@ -198,6 +198,16 @@ static void register_builtin_types(void)
     add_alias((char *)"usize",  uver(&ty_i64));
 }
 
+/* 所有"编译器拼出来的符号名"都从这里出。
+ * SEP 是分隔符:它不在源码标识符的字母表里,所以用户永远写不出这个名字。 */
+#define SYM_SEP "$"
+
+static char *sym2(const char *a, const char *b) { return fmt("%s" SYM_SEP "%s", a, b); }
+static char *sym3(const char *a, const char *b, const char *c)
+{
+    return fmt("%s" SYM_SEP "%s" SYM_SEP "%s", a, b, c);
+}
+
 /* namespace 前缀栈:定义时把名字拼成 ns_name */
 static std::vector<std::string> g_ns_stack;
 

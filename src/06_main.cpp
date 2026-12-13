@@ -129,12 +129,12 @@ int main(int argc, char **argv)
         if (!it) continue;
         fprintf(out, "@%s = private constant [%d x ptr] [", g->vtbl_name, it->imeths.size());
         for (int i = 0; i < it->imeths.size(); i++) {
-            char *fn = fmt("%s_%s_%s", g->type, g->iface, it->imeths[i].name);
+            char *fn = sym3(g->type, g->iface, it->imeths[i].name);
             if (!find_func(fn)) die("impl %s for %s is missing method %s", g->iface, g->type, it->imeths[i].name);
             fprintf(out, "%sptr @%s", i ? ", " : "", fn);
         }
         fprintf(out, "]\n");
-        fprintf(out, "define %%%s @%s_as_%s(ptr %%p) {\n", g->iface, g->type, g->iface);
+    fprintf(out, "define %%%s @%s(ptr %%p) {\n", g->iface, fmt("%s_as_%s", g->type, g->iface));
         fprintf(out, "  %%s0 = insertvalue %%%s poison, ptr %%p, 0\n", g->iface);
         fprintf(out, "  %%vt = getelementptr [%d x ptr], ptr @%s, i64 0, i64 0\n", it->imeths.size(),
                 g->vtbl_name);

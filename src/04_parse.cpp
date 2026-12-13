@@ -288,7 +288,7 @@ static Node *primary(void)
         while (is_punct(peek(), "::") && toks[tok_i + 1].kind == TK_IDENT) {
             next();
             char *part = expect_ident();
-            name = fmt("%s$%s", name, part);
+            name = sym2(name, part);
         }
         if (strcmp(name, "_Generic") == 0 && is_punct(peek(), "(")) {
             next();
@@ -504,7 +504,7 @@ static Node *postfix_tail(Node *n)
         }
         if (is_punct(peek(), "(")) {
             if (idx >= 0) die("%s is a field, not a method", nm);
-            char *irn = fmt("%s_%s", st->name, nm);
+            char *irn = sym2(st->name, nm);
             Func *f = find_func(irn);
             if (!f) die("class %s has no method %s", st->name, nm);
             next();
@@ -1623,11 +1623,11 @@ _start:
             ig->iface   = iface;
             ig->type    = tynm;
             ig->methods = xmalloc(sizeof(char *) * 32);
-            ig->vtbl_name = fmt("%s_%s_vtbl", tynm, iface);
+            ig->vtbl_name = sym3(tynm, iface, "vtbl");
             while (!accept("}")) {
                 Type *ty = declspec();
                 char *mn = expect_ident();
-                Func *f  = add_func(fmt("%s_%s_%s", tynm, iface, mn));
+                Func *f  = add_func(sym3(tynm, iface, mn));
                 f->is_method = true;
                 f->cls       = tynm;
                 f->ret       = ty;
@@ -1641,7 +1641,7 @@ _start:
             }
             accept(";");
             {
-                Func *asf = find_func(fmt("%s_as_%s", tynm, iface));
+                Func *asf = find_func(fmt("%s_as_%s", tynm, iface));   /* 用户要写这个名字,必须可读 */
                 if (!asf) asf = add_func(fmt("%s_as_%s", tynm, iface));
                 asf->as_wrapper = true;
                 asf->ret     = it;
@@ -1698,7 +1698,7 @@ _start:
                 if (is_punct(peek(), "(")) {
                     /* 方法:声明或内联定义 */
                     if (!is_class) die("a struct cannot have methods");
-                    Func *f      = add_func(fmt("%s_%s", nm, mn));
+                    Func *f      = add_func(sym2(nm, mn));
                     f->is_method = true;
                     f->cls       = nm;
                     f->ret       = fty;
@@ -1756,7 +1756,7 @@ _start:
         char *nm = expect_ident();
         if (accept("::")) {
             char *mn = expect_ident();
-            char *irn = fmt("%s_%s", nm, mn);
+            char *irn = sym2(nm, mn);
             Func *f   = find_func(irn);
             if (!f) {
                 f = add_func(irn);
