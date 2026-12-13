@@ -152,6 +152,64 @@ static CirVal cir_expr(CirCtx &c, Node *n)
         return d;
     }
 
+    /* 短路求值:&& / || 按需算右边。结果放临时槽(没有 phi),两边各写 0/1 再 load。 */
+    case ND_LAND:
+    case ND_LOR: {
+        bool isAnd = n->kind == ND_LAND;
+        size_t idx = c.f->blocks.size();
+        std::string rhsL   = std::string("logic.rhs")   + std::to_string(idx);
+        std::string trueL  = std::string("logic.true")  + std::to_string(idx);
+        std::string falseL = std::string("logic.false") + std::to_string(idx);
+        std::string endL   = std::string("logic.end")   + std::to_string(idx);
+
+        CirSlot res = cir_newslot(*c.f, &ty_i32, "logic");
+        c.f->slots.push_back(res);
+
+        CirVal a = cir_expr(c, n->lhs);
+        c.b->term    = CirBlock::T_BRANCH;
+        c.b->cond    = a;
+        c.b->iftrue  = isAnd ? rhsL : trueL;
+        c.b->iffalse = isAnd ? falseL : rhsL;
+
+        CirBlock rb; rb.label = rhsL; c.f->blocks.push_back(rb);
+        c.b = &c.f->blocks.back();
+        CirVal b = cir_expr(c, n->rhs);
+        c.b->term    = CirBlock::T_BRANCH;
+        c.b->cond    = b;
+        c.b->iftrue  = trueL;
+        c.b->iffalse = falseL;
+
+        CirBlock tb; tb.label = trueL; c.f->blocks.push_back(tb);
+        c.b = &c.f->blocks.back();
+        {
+            CirVal one = cir_num(c, 1, &ty_i32);
+            CirInstr &st = cir_emit(*c.b, CI_STORE);
+            st.slot = res;
+            st.a    = one;
+        }
+        c.b->term = CirBlock::T_JUMP;
+        c.b->target = endL;
+
+        CirBlock fb; fb.label = falseL; c.f->blocks.push_back(fb);
+        c.b = &c.f->blocks.back();
+        {
+            CirVal zero = cir_num(c, 0, &ty_i32);
+            CirInstr &st = cir_emit(*c.b, CI_STORE);
+            st.slot = res;
+            st.a    = zero;
+        }
+        c.b->term = CirBlock::T_JUMP;
+        c.b->target = endL;
+
+        CirBlock eb; eb.label = endL; c.f->blocks.push_back(eb);
+        c.b = &c.f->blocks.back();
+        CirVal v = cir_newval(*c.f, &ty_i32);
+        CirInstr &ld = cir_emit(*c.b, CI_LOAD);
+        ld.dst  = v;
+        ld.slot = res;
+        return v;
+    }
+
     case ND_DECL: {
         Type *t = n->ty;
         CirSlot s = cir_newslot(*c.f, t, n->name);
@@ -368,6 +426,8 @@ static CirFunc *cir_build(Func *f)
     CirBlock entry;
     entry.label = "entry";
     cf.blocks.push_back(entry);
+    /* 块用 &back() 取指针,后面 push_back 会让它失效 —— 预留容量兜住 */
+    cf.blocks.reserve(512);
 
     CirCtx c;
     c.f = &cf;
