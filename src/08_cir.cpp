@@ -50,6 +50,14 @@ struct CirInstr {
     long long imm;      /* CI_CONST */
     int    bop;         /* 二元运算的种类(复用 Node kind) */
     const char *note;   /* 调试用:源码里的名字 */
+
+    /* --- 函数调用 --- */
+    std::vector<CirVal> args;      /* 实参(每个都带类型,C 兼容需要) */
+    const char *callee = nullptr;  /* 目标符号 */
+    Type  *callee_ret = nullptr;   /* 目标返回类型 */
+
+    /* --- 字符串常量 --- */
+    int    strid = -1;             /* CI_MOVE 且是字符串时:全局池下标 */
 };
 
 struct CirBlock {
@@ -82,6 +90,16 @@ struct CirProgram {
 };
 
 static CirProgram g_cir;
+
+/* 字符串常量池:同一个字面量只存一份 */
+static std::vector<std::string> g_cir_strings;
+static int cir_string_id(const char *s)
+{
+    for (size_t i = 0; i < g_cir_strings.size(); i++)
+        if (g_cir_strings[i] == s) return (int)i;
+    g_cir_strings.push_back(s);
+    return (int)g_cir_strings.size() - 1;
+}
 
 /* ---- 构建工具 ---- */
 static CirVal cir_newval(CirFunc &f, Type *t)
@@ -225,11 +243,22 @@ static void cir_print_into(FILE *o, const CirProgram &p)
                     cir_operand(o, consts, in.b);
                     fprintf(o, "\n");
                     break;
-                case CI_CALL:
-                    fprintf(o, "    %%t%d =%s call $%s()\n", in.dst.id, cir_ty(in.dst.ty),
-                            in.note ? in.note : "?");
+                case CI_CALL: {
+                    fprintf(o, "    %%t%d =%s call $%s(", in.dst.id, cir_ty(in.dst.ty),
+                            in.callee ? in.callee : "?");
+                    for (size_t k = 0; k < in.args.size(); k++) {
+                        if (k) fprintf(o, ", ");
+                        fprintf(o, "%s ", cir_ty(in.args[k].ty));
+                        cir_operand(o, consts, in.args[k]);
+                    }
+                    fprintf(o, ")\n");
                     break;
+                }
                 case CI_MOVE:
+                    if (in.strid >= 0) {
+                        fprintf(o, "    %%t%d =ptr str @s%d\n", in.dst.id, in.strid);
+                        break;
+                    }
                     fprintf(o, "    %%t%d =%s copy ", in.dst.id, cir_ty(in.dst.ty));
                     cir_operand(o, consts, in.a);
                     fprintf(o, "\n");

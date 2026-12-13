@@ -80,6 +80,29 @@ static CirVal cir_expr(CirCtx &c, Node *n)
         return d;
     }
 
+    /* 字符串常量:进全局池,得到一个 i8* */
+    case ND_STR: {
+        CirVal d = cir_newval(*c.f, ptr_to(&ty_i8));
+        CirInstr &in = cir_emit(*c.b, CI_MOVE);
+        in.dst   = d;
+        in.strid = cir_string_id(n->str);
+        return d;
+    }
+
+    /* 函数调用:先解析实参,再发射 call(否则 CirInstr 引用会失效) */
+    case ND_CALL: {
+        std::vector<CirVal> argv;
+        for (NodeList *l = n->args; l; l = l->next) argv.push_back(cir_expr(c, l->node));
+
+        CirVal d = cir_newval(*c.f, n->ty);
+        CirInstr &in = cir_emit(*c.b, CI_CALL);
+        in.dst        = d;
+        in.callee     = n->fn ? n->fn->ir_name : n->name;
+        in.callee_ret = n->ty;
+        in.args       = argv;
+        return d;
+    }
+
     case ND_ADD: case ND_SUB: case ND_MUL: case ND_DIV: case ND_MOD:
     case ND_AND: case ND_OR:  case ND_XOR: case ND_SHL: case ND_SHR: {
         CirVal a = cir_expr(c, n->lhs);
@@ -297,7 +320,14 @@ static void cir_lower(CirFunc &f, Func *src)
     std::vector<llvm::Type *> pt;
     for (size_t i = 0; i < f.params.size(); i++) pt.push_back(api_type(f.params[i].ty));
     auto *ftype = llvm::FunctionType::get(api_type(f.ret), pt, src ? src->variadic : false);
-    auto *fn = llvm::Function::Create(ftype, llvm::Function::ExternalLinkage, f.ir_name, g_mod.get());
+    /* 可能已有同名"声明"(之前某次调用先建了它),复用,不要再 Create */
+    llvm::Function *fn = f.ir_name ? g_mod->getFunction(f.ir_name) : nullptr;
+    if (fn) {
+        if (fn->getFunctionType() != ftype)
+            die("cir: %s declared with a different signature", f.ir_name);
+    } else {
+        fn = llvm::Function::Create(ftype, llvm::Function::ExternalLinkage, f.ir_name, g_mod.get());
+    }
     if (src) g_fnmap[src] = fn;
 
     /* 所有块先建出来,便于前向引用 */
@@ -332,13 +362,34 @@ static void cir_lower(CirFunc &f, Func *src)
         }
     }
 
+    /* 值是"函数作用域":CIR 里定义支配使用,跨块引用合法。
+     * 之前放在块里,跨块查不到就静默拿到 nullptr,CreateCall 直接崩。 */
+    std::map<int, llvm::Value *> vals;
+    auto getval = [&](CirVal v) -> llvm::Value * {
+        auto it2 = vals.find(v.id);
+        if (it2 == vals.end() || !it2->second)
+            die("cir: %%t%d used but never defined", v.id);
+        return it2->second;
+    };
+
+    /* 槽的 alloca:参数没有 CI_ALLOCA,所以这里惰性补上 */
+    auto getslot = [&](CirSlot s) -> llvm::AllocaInst * {
+        auto it2 = slotmap.find(s.id);
+        if (it2 != slotmap.end()) return it2->second;
+        llvm::BasicBlock *save = g_b->GetInsertBlock();
+        g_b->SetInsertPoint(entryBB, entryBB->begin());
+        auto *a = g_b->CreateAlloca(api_type(s.ty), nullptr, s.name ? s.name : "");
+        slotmap[s.id] = a;
+        g_b->SetInsertPoint(save);
+        return a;
+    };
+
     for (size_t bi = 0; bi < f.blocks.size(); bi++) {
         CirBlock &b = f.blocks[bi];
         if (b.dead) continue;
         llvm::BasicBlock *bb = bbs[b.label];
         g_b->SetInsertPoint(bb);
 
-        std::map<int, llvm::Value *> vals;
         for (size_t ii = 0; ii < b.instrs.size(); ii++) {
             CirInstr &in = b.instrs[ii];
             switch (in.op) {
@@ -346,12 +397,41 @@ static void cir_lower(CirFunc &f, Func *src)
                 vals[in.dst.id] = llvm::ConstantInt::get(api_type(in.dst.ty), (uint64_t)in.imm, true);
                 break;
             case CI_LOAD:
-                vals[in.dst.id] = g_b->CreateLoad(api_type(in.dst.ty), slotmap[in.slot.id],
+                vals[in.dst.id] = g_b->CreateLoad(api_type(in.dst.ty), getslot(in.slot),
                                                   in.slot.name ? in.slot.name : "");
                 break;
             case CI_STORE:
-                g_b->CreateStore(vals[in.a.id], slotmap[in.slot.id]);
+                g_b->CreateStore(getval(in.a), getslot(in.slot));
                 break;
+
+            /* 字符串常量:变成一个全局常量,用它的指针 */
+            case CI_MOVE:
+                if (in.strid >= 0) {
+                    llvm::GlobalVariable *gv = g_b->CreateGlobalString(
+                        g_cir_strings[(size_t)in.strid].c_str(), "str");
+                    vals[in.dst.id] = gv;
+                } else {
+                    vals[in.dst.id] = getval(in.a);
+                }
+                break;
+
+            /* 函数调用:目标还没定义就按实参类型现造一个声明 */
+            case CI_CALL: {
+                std::vector<llvm::Value *> av;
+                for (size_t k = 0; k < in.args.size(); k++) av.push_back(getval(in.args[k]));
+
+                llvm::Function *callee = in.callee ? g_mod->getFunction(in.callee) : nullptr;
+                if (!callee) {
+                    std::vector<llvm::Type *> at;
+                    for (size_t k = 0; k < av.size(); k++) at.push_back(av[k]->getType());
+                    auto *ft = llvm::FunctionType::get(api_type(in.callee_ret), at, false);
+                    callee = llvm::Function::Create(ft, llvm::Function::ExternalLinkage,
+                                                    in.callee ? in.callee : "", g_mod.get());
+                }
+                llvm::Value *r = g_b->CreateCall(callee, av);
+                if (in.dst.ty && in.dst.ty->kind != TY_VOID) vals[in.dst.id] = r;
+                break;
+            }
             case CI_BINOP: {
                 llvm::Value *x = vals[in.a.id], *y = vals[in.b.id];
                 llvm::Value *r = nullptr;
@@ -422,11 +502,11 @@ static void emit_program_api(void)
     g_cir.funcs.clear();
 
     /* 1) AST -> CIR */
-    std::vector<std::pair<CirFunc *, Func *>> order;
+    std::vector<std::pair<size_t, Func *>> order;   /* 存下标,不存指针 */
     for (Func *f = g_funcs; f; f = f->next) {
         if (!f->body) continue;
         CirFunc *cf = cir_build(f);
-        if (cf) order.push_back({cf, f});
+        if (cf) order.push_back({g_cir.funcs.size() - 1, f});
     }
 
     /* 2) 打印 CIR(给人看,失败也不影响) */
@@ -443,7 +523,7 @@ static void emit_program_api(void)
     g_mod = std::make_unique<llvm::Module>("clasp", *g_ctx);
     g_mod->setTargetTriple(llvm::Triple("x86_64-pc-windows-msvc"));
     g_b = new llvm::IRBuilder<>(*g_ctx);
-    for (size_t i = 0; i < order.size(); i++) cir_lower(*order[i].first, order[i].second);
+    for (size_t i = 0; i < order.size(); i++) cir_lower(g_cir.funcs[order[i].first], order[i].second);
 
     /* 4) 验证 */
     std::string err;
