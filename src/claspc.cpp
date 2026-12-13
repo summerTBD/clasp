@@ -17,5 +17,6 @@
 #include "03_ast.cpp"
 #include "04_parse.cpp"
 #include "05_gen.cpp"
+#include "08_cir.cpp"
 #include "07_api.cpp"
 #include "06_main.cpp"
