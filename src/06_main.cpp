@@ -128,6 +128,10 @@ int main(int argc, char **argv)
             fprintf(out, "@%s = %s global %s [%s]\n", g_global_defs[i].name,
                     g_global_defs[i].is_public ? "external" : "internal",
                     ir_type(g_global_defs[i].ty), iv.c_str());
+        } else if (g_global_defs[i].ty->kind == TY_STRUCT) {
+            fprintf(out, "@%s = %s global %s zeroinitializer\n", g_global_defs[i].name,
+                    g_global_defs[i].is_public ? "external" : "internal",
+                    ir_type(g_global_defs[i].ty));
         } else {
             fprintf(out, "@%s = %s global %s %lld\n", g_global_defs[i].name,
                     g_global_defs[i].is_public ? "external" : "internal",

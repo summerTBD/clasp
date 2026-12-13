@@ -1,0 +1,41 @@
+/* PCG32 —— 移植自 D:\_project\mirandom 的 C 实现
+ *
+ * state = state * 6364136223846793005 + inc
+ * xorshifted = ((state >> 18) ^ state) >> 27
+ * rot = state >> 59;  (xorshifted >> rot) | (xorshifted << ((-rot) & 31))
+ *
+ * 注意:类内方法必须先定义后使用,所以 next 写在 seed 前面。
+ */
+
+class Pcg {
+    state: uint64;
+    inc:   uint64;
+
+    /* 均匀分布 32 位随机数 */
+    func next(s: ref Pcg) -> uint32 {
+        oldstate: uint64 = s.state;
+        s.state = oldstate * 6364136223846793005 + s.inc;
+        xorshifted: uint32 = (uint32)(((oldstate >> 18) ^ oldstate) >> 27);
+        rot: uint32 = (uint32)(oldstate >> 59);
+        return (xorshifted >> rot) | (xorshifted << ((0 - rot) & 31));
+    }
+
+    /* 均匀分布 0 <= r < bound(拒绝采样,消除取模偏差) */
+    func bounded(s: ref Pcg, bound: uint32) -> uint32 {
+        threshold: uint32 = (0 - bound) % bound;
+        for (;;) {
+            r: uint32 = s.next();
+            if (r >= threshold) { return r % bound; }
+        }
+        return 0;   /* 不可达 */
+    }
+
+    /* 种子分两部分:initstate(状态) 和 initseq(流选择) */
+    func seed(s: ref Pcg, initstate: uint64, initseq: uint64) -> void {
+        s.state = 0;
+        s.inc   = (initseq << 1) | 1;
+        s.next();
+        s.state += initstate;
+        s.next();
+    }
+};
