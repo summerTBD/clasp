@@ -3,23 +3,20 @@
 
 func main() -> int {
     v: Vec;
-    iv_new(ref(v));
+    vec::new_int(ref(v));
     i: int = 0;
-    while (i < 20) {
-        iv_push(ref(v), i * i);
-        i = i + 1;
-    }
-    printf("len=%ld cap=%ld\n", vec_len(ref(v)), vec_cap(ref(v)));
+    while (i < 20) { vec::push_int(ref(v), i * i); i = i + 1; }
+    printf("len=%ld cap=%ld\n", vec::len(ref(v)), vec::cap(ref(v)));
     i = 0;
-    while (i < 20) { printf("%d ", iv_get(ref(v), i)); i = i + 1; }
+    while (i < 20) { printf("%d ", vec::get_int(ref(v), i)); i = i + 1; }
     printf("\n");
-    vec_free(ref(v));
+    vec::free_vec(ref(v));
 
     d: Vec;
-    dv_new(ref(d));
-    dv_push(ref(d), 1.5);
-    dv_push(ref(d), 2.5);
-    printf("d0=%g d1=%g len=%ld\n", dv_get(ref(d), 0), dv_get(ref(d), 1), vec_len(ref(d)));
-    vec_free(ref(d));
+    vec::new_double(ref(d));
+    vec::push_double(ref(d), 1.5);
+    vec::push_double(ref(d), 2.5);
+    printf("d0=%g d1=%g len=%ld\n", vec::get_double(ref(d), 0), vec::get_double(ref(d), 1), vec::len(ref(d)));
+    vec::free_vec(ref(d));
     return 0;
 }

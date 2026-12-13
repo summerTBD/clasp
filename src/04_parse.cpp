@@ -394,7 +394,8 @@ static Node *primary(void)
             next();
             Node *call = new_node(ND_CALL, NULL);
             call->name = name;
-            call->fn   = find_func(name);
+            call->fn   = find_func(qualified(name));
+            if (!call->fn) call->fn = find_func(name);
             if (!call->fn) die("undeclared function '%s'", name);
             if (!accept(")")) {
                 do {
@@ -407,7 +408,8 @@ static Node *primary(void)
             call->ty = call->fn->ret;
             return call;
         }
-        Func *pf = find_func(name);
+        Func *pf = find_func(qualified(name));
+        if (!pf) pf = find_func(name);
         if (pf) {
             Node *fp = new_node(ND_FPTR, func_type(pf->ret, pf->params, pf->nparams));
             fp->fn = pf;

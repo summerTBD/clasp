@@ -1,4 +1,5 @@
 /* std/map.clsp —— 哈希表(链式)
+ * namespace map:map::put / map::get / map::count
  * 表项:[next 8 字节][key ksz 字节][value vsz 字节] */
 
 extern malloc(n: long) -> ref void;
@@ -15,85 +16,84 @@ class Map {
     eq:      fn(ref void, ref void) -> int;
 };
 
-func map_new(m: ref Map, ksz: long, vsz: long, nb: long,
+namespace map {
+    func new(m: ref Map, ksz: long, vsz: long, nb: long,
              hash: fn(ref void) -> long, eq: fn(ref void, ref void) -> int) -> void {
-    if (nb < 8) { nb = 8; }
-    m->buckets = (ref ref void)malloc(nb * sizeof(long));
-    m->nb    = nb;
-    m->ksz   = ksz;
-    m->vsz   = vsz;
-    m->count = 0;
-    m->hash  = hash;
-    m->eq    = eq;
-    j: long = 0;
-    while (j < nb) { deref(m->buckets + j) = null; j = j + 1; }
-}
+        if (nb < 8) { nb = 8; }
+        m->buckets = (ref ref void)malloc(nb * sizeof(long));
+        m->nb    = nb;
+        m->ksz   = ksz;
+        m->vsz   = vsz;
+        m->count = 0;
+        m->hash  = hash;
+        m->eq    = eq;
+        j: long = 0;
+        while (j < nb) { deref(m->buckets + j) = null; j = j + 1; }
+    }
 
-func map_count(m: ref Map) -> long { return m->count; }
+    func count(m: ref Map) -> long { return m->count; }
 
-func key_of(e: ref byte) -> ref void { return e + 8; }
+    func key_of(e: ref byte) -> ref void { return e + 8; }
 
-func val_of(m: ref Map, e: ref byte) -> ref void { return e + 8 + m->ksz; }
+    func val_of(m: ref Map, e: ref byte) -> ref void { return e + 8 + m->ksz; }
 
-func map_put(m: ref Map, k: ref void, v: ref void) -> void {
-    hf := m->hash;
-    h: long = hf(k);
-    idx: long = h % m->nb;
-    if (idx < 0) { idx = 0 - idx; }
-    slot: ref ref void = m->buckets + idx;
-    e: ref byte = (ref byte)deref(slot);
-    ef := m->eq;
-    while (e != null) {
-        if (ef(k, key_of(e)) != 0) {
-            memcpy(val_of(m, e), v, m->vsz);
-            return;
+    func put(m: ref Map, k: ref void, v: ref void) -> void {
+        hf := m->hash;
+        h: long = hf(k);
+        idx: long = h % m->nb;
+        if (idx < 0) { idx = 0 - idx; }
+        slot: ref ref void = m->buckets + idx;
+        e: ref byte = (ref byte)deref(slot);
+        ef := m->eq;
+        while (e != null) {
+            if (ef(k, key_of(e)) != 0) {
+                memcpy(val_of(m, e), v, m->vsz);
+                return;
+            }
+            e = (ref byte)deref((ref ref void)e);
         }
-        e = (ref byte)deref((ref ref void)e);
+        ne: ref byte = (ref byte)malloc(8 + m->ksz + m->vsz);
+        deref((ref ref void)ne) = deref(slot);
+        memcpy(key_of(ne), k, m->ksz);
+        memcpy(val_of(m, ne), v, m->vsz);
+        deref(slot) = ne;
+        m->count = m->count + 1;
     }
-    ne: ref byte = (ref byte)malloc(8 + m->ksz + m->vsz);
-    deref((ref ref void)ne) = deref(slot);
-    memcpy(key_of(ne), k, m->ksz);
-    memcpy(val_of(m, ne), v, m->vsz);
-    deref(slot) = ne;
-    m->count = m->count + 1;
-}
 
-func map_get(m: ref Map, k: ref void) -> ref void {
-    hf := m->hash;
-    h: long = hf(k);
-    idx: long = h % m->nb;
-    if (idx < 0) { idx = 0 - idx; }
-    e: ref byte = (ref byte)deref(m->buckets + idx);
-    ef := m->eq;
-    while (e != null) {
-        if (ef(k, key_of(e)) != 0) { return val_of(m, e); }
-        e = (ref byte)deref((ref ref void)e);
+    func get(m: ref Map, k: ref void) -> ref void {
+        hf := m->hash;
+        h: long = hf(k);
+        idx: long = h % m->nb;
+        if (idx < 0) { idx = 0 - idx; }
+        e: ref byte = (ref byte)deref(m->buckets + idx);
+        ef := m->eq;
+        while (e != null) {
+            if (ef(k, key_of(e)) != 0) { return val_of(m, e); }
+            e = (ref byte)deref((ref ref void)e);
+        }
+        return null;
     }
-    return null;
-}
 
-/* ---------- int -> int 的薄包装 ---------- */
+    /* ---------- int -> int 的薄包装 ---------- */
+    func int_hash(k: ref void) -> long { return (long)deref((ref int)k); }
 
-func ihash(k: ref void) -> long { return (long)deref((ref int)k); }
+    func int_eq(a: ref void, b: ref void) -> int {
+        if (deref((ref int)a) == deref((ref int)b)) { return 1; }
+        return 0;
+    }
 
-func ieq(a: ref void, b: ref void) -> int {
-    if (deref((ref int)a) == deref((ref int)b)) { return 1; }
-    return 0;
-}
+    func int_new(m: ref Map) -> void { new(m, sizeof(int), sizeof(int), 16, int_hash, int_eq); }
 
-func imap_new(m: ref Map) -> void {
-    map_new(m, sizeof(int), sizeof(int), 16, ihash, ieq);
-}
+    func int_put(m: ref Map, k: int, v: int) -> void { put(m, ref(k), ref(v)); }
 
-func imap_put(m: ref Map, k: int, v: int) -> void { map_put(m, ref(k), ref(v)); }
+    func int_has(m: ref Map, k: int) -> bool {
+        if (get(m, ref(k)) != null) { return true; }
+        return false;
+    }
 
-func imap_has(m: ref Map, k: int) -> bool {
-    if (map_get(m, ref(k)) != null) { return true; }
-    return false;
-}
-
-func imap_get(m: ref Map, k: int) -> int {
-    p: ref void = map_get(m, ref(k));
-    if (p == null) { return -1; }
-    return deref((ref int)p);
+    func int_get(m: ref Map, k: int) -> int {
+        p: ref void = get(m, ref(k));
+        if (p == null) { return -1; }
+        return deref((ref int)p);
+    }
 }

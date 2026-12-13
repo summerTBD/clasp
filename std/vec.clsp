@@ -1,8 +1,6 @@
 /* std/vec.clsp —— 动态数组
- * 布局抄 C++ 的 vector:三个指针,不冗余。
- *   begin .. end   已用
- *   end .. limit   空闲
- * 元素大小 esz 由调用者给一次 —— 没有泛型,这是唯一的代价。 */
+ * namespace vec:vec::push / vec::get / vec::len
+ * 布局抄 C++ vector:begin/end/limit 三个指针,不冗余。 */
 
 extern malloc(n: long) -> ref void;
 extern realloc(p: ref void, n: long) -> ref void;
@@ -16,55 +14,50 @@ class Vec {
     esz:   long;
 };
 
-func vec_new(v: ref Vec, esz: long, cap: long) -> void {
-    if (cap < 4) { cap = 4; }
-    n: long = cap * esz;
-    v->begin = (ref byte)malloc(n);
-    v->end   = v->begin;
-    v->limit = v->begin + n;
-    v->esz   = esz;
-}
-
-func vec_len(v: ref Vec) -> long {
-    return (v->end - v->begin) / v->esz;
-}
-
-func vec_cap(v: ref Vec) -> long {
-    return (v->limit - v->begin) / v->esz;
-}
-
-/* 元素大小未知,所以按字节复制 —— 调用者的类型信息在这里丢掉 */
-func vec_push(v: ref Vec, p: ref void) -> void {
-    if (v->end == v->limit) {
-        cap: long  = vec_cap(v);
-        ncap: long = cap * 2;
-        used: long = v->end - v->begin;
-        nb: ref byte = (ref byte)realloc(v->begin, ncap * v->esz);
-        v->begin = nb;
-        v->end   = nb + used;
-        v->limit = nb + ncap * v->esz;
+namespace vec {
+    func new(v: ref Vec, esz: long, cap: long) -> void {
+        if (cap < 4) { cap = 4; }
+        n: long = cap * esz;
+        v->begin = (ref byte)malloc(n);
+        v->end   = v->begin;
+        v->limit = v->begin + n;
+        v->esz   = esz;
     }
-    memcpy(v->end, p, v->esz);
-    v->end = v->end + v->esz;
+
+    func len(v: ref Vec) -> long { return (v->end - v->begin) / v->esz; }
+
+    func cap(v: ref Vec) -> long { return (v->limit - v->begin) / v->esz; }
+
+    /* 元素大小未知,所以按字节复制 —— 这是类型擦除容器的唯一实现方式 */
+    func push(v: ref Vec, p: ref void) -> void {
+        if (v->end == v->limit) {
+            c: long    = cap(v);
+            nc: long   = c * 2;
+            used: long = v->end - v->begin;
+            nb: ref byte = (ref byte)realloc(v->begin, nc * v->esz);
+            v->begin = nb;
+            v->end   = nb + used;
+            v->limit = nb + nc * v->esz;
+        }
+        memcpy(v->end, p, v->esz);
+        v->end = v->end + v->esz;
+    }
+
+    func get(v: ref Vec, i: long) -> ref void { return v->begin + i * v->esz; }
+
+    func free_vec(v: ref Vec) -> void {
+        free(v->begin);
+        v->begin = null;
+        v->end   = null;
+        v->limit = null;
+    }
+
+    /* ---------- 类型安全的薄包装 ---------- */
+    func new_int(v: ref Vec) -> void { new(v, sizeof(int), 4); }
+    func push_int(v: ref Vec, x: int) -> void { push(v, ref(x)); }
+    func get_int(v: ref Vec, i: long) -> int { return deref((ref int)get(v, i)); }
+
+    func new_double(v: ref Vec) -> void { new(v, sizeof(double), 4); }
+    func push_double(v: ref Vec, x: double) -> void { push(v, ref(x)); }
+    func get_double(v: ref Vec, i: long) -> double { return deref((ref double)get(v, i)); }
 }
-
-func vec_get(v: ref Vec, i: long) -> ref void {
-    return v->begin + i * v->esz;
-}
-
-func vec_free(v: ref Vec) -> void {
-    free(v->begin);
-    v->begin = null;
-    v->end   = null;
-    v->limit = null;
-}
-
-/* ---------- 类型安全的薄包装:调用者看不到 esz,也不会传错类型 ---------- */
-
-func iv_new(v: ref Vec) -> void { vec_new(v, sizeof(int), 4); }
-func iv_push(v: ref Vec, x: int) -> void { vec_push(v, ref(x)); }
-func iv_get(v: ref Vec, i: long) -> int { return deref((ref int)vec_get(v, i)); }
-
-func dv_new(v: ref Vec) -> void { vec_new(v, sizeof(double), 4); }
-func dv_push(v: ref Vec, x: double) -> void { vec_push(v, ref(x)); }
-func dv_get(v: ref Vec, i: long) -> double { return deref((ref double)vec_get(v, i)); }
