@@ -15,6 +15,7 @@
  */
 #ifdef CLASP_API
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -121,73 +122,133 @@ static const char *cir_binop_name(int k)
     }
 }
 
-static const char *cir_cmp_name(int k)
+/* 比较指令名带上符号性,和 QBE 一样:eq/ne/slt/sle/sgt/sge/ult/… */
+static const char *cir_cmp_name(int k, bool un)
 {
     switch (k) {
     case ND_EQ: return "eq";
     case ND_NE: return "ne";
-    case ND_LT: return "lt";
-    case ND_LE: return "le";
-    case ND_GT: return "gt";
-    case ND_GE: return "ge";
+    case ND_LT: return un ? "ult" : "slt";
+    case ND_LE: return un ? "ule" : "sle";
+    case ND_GT: return un ? "ugt" : "sgt";
+    case ND_GE: return un ? "uge" : "sge";
     default:    return "?";
     }
+}
+
+/* 短类型名,写在结果后面当后缀:%=i32 add … */
+static const char *cir_ty(Type *t)
+{
+    if (!t) return "void";
+    switch (t->kind) {
+    case TY_VOID:   return "void";
+    case TY_I8:     return "i8";
+    case TY_I16:    return "i16";
+    case TY_I32:    return "i32";
+    case TY_I64:    return "i64";
+    case TY_F32:    return "f32";
+    case TY_F64:    return "f64";
+    case TY_PTR:    return "ptr";
+    case TY_STRUCT: return fmt(":%s", t->name);
+    case TY_ARRAY:  return fmt("[%d x %s]", t->alen, cir_ty(t->base));
+    default:        return "?";
+    }
+}
+
+/* 操作数:常量直接内联(和 QBE 一样),临时量写成 %tN */
+static void cir_operand(FILE *o, const std::map<int, long long> &consts, CirVal v)
+{
+    auto it = consts.find(v.id);
+    if (it != consts.end()) fprintf(o, "%lld", it->second);
+    else                    fprintf(o, "%%t%d", v.id);
 }
 
 static void cir_print_into(FILE *o, const CirProgram &p)
 {
     for (size_t fi = 0; fi < p.funcs.size(); fi++) {
         const CirFunc &f = p.funcs[fi];
-        fprintf(o, "func %s(", f.name);
+        fprintf(o, "function %s $%s(", cir_ty(f.ret), f.name);
         for (size_t i = 0; i < f.params.size(); i++) {
             if (i) fprintf(o, ", ");
-            fprintf(o, "%s: %s", f.params[i].name ? f.params[i].name : "?",
-                    type_name(f.params[i].ty));
+            fprintf(o, "%s %%%s", cir_ty(f.params[i].ty),
+                    f.params[i].name ? f.params[i].name : "p");
         }
-        fprintf(o, ") -> %s {\n", type_name(f.ret));
+        fprintf(o, ") {\n");
 
-        for (size_t si = 0; si < f.slots.size(); si++)
-            fprintf(o, "  slot %s : %s\n", f.slots[si].name ? f.slots[si].name : "?", type_name(f.slots[si].ty));
+        /* 非参数槽:栈上分配 */
+        for (size_t si = 0; si < f.slots.size(); si++) {
+            const CirSlot &s = f.slots[si];
+            bool is_param = false;
+            for (size_t k = 0; k < f.params.size(); k++)
+                if (f.params[k].id == s.id) is_param = true;
+            if (is_param) continue;
+            fprintf(o, "    %%%s =%s alloc4 %d\n", s.name ? s.name : "?",
+                    cir_ty(s.ty), s.ty ? (int)s.ty->size : 0);
+        }
+
         for (size_t bi = 0; bi < f.blocks.size(); bi++) {
             const CirBlock &b = f.blocks[bi];
             if (b.dead) continue;
-            fprintf(o, "%s:\n", b.label.c_str());
+            fprintf(o, "@%s\n", b.label.c_str());
+
+            std::map<int, long long> consts;
+            for (size_t ii = 0; ii < b.instrs.size(); ii++)
+                if (b.instrs[ii].op == CI_CONST) consts[b.instrs[ii].dst.id] = b.instrs[ii].imm;
+
             for (size_t ii = 0; ii < b.instrs.size(); ii++) {
                 const CirInstr &in = b.instrs[ii];
-                fprintf(o, "    ");
                 switch (in.op) {
                 case CI_CONST:
-                    fprintf(o, "t%d = const %lld", in.dst.id, in.imm);
-                    break;
+                    continue;                       /* 常量内联,不占一行 */
                 case CI_LOAD:
-                    fprintf(o, "t%d = load %s", in.dst.id, in.slot.name ? in.slot.name : "?");
+                    fprintf(o, "    %%t%d =%s load %%%s\n", in.dst.id, cir_ty(in.dst.ty),
+                            in.slot.name ? in.slot.name : "?");
                     break;
                 case CI_STORE:
-                    fprintf(o, "set %s, t%d", in.slot.name ? in.slot.name : "?", in.a.id);
+                    fprintf(o, "    store ");
+                    cir_operand(o, consts, in.a);
+                    fprintf(o, ", %%%s\n", in.slot.name ? in.slot.name : "?");
                     break;
                 case CI_BINOP:
-                    fprintf(o, "t%d = %s t%d, t%d", in.dst.id, cir_binop_name(in.bop), in.a.id, in.b.id);
+                    fprintf(o, "    %%t%d =%s %s ", in.dst.id, cir_ty(in.dst.ty),
+                            cir_binop_name(in.bop));
+                    cir_operand(o, consts, in.a);
+                    fprintf(o, ", ");
+                    cir_operand(o, consts, in.b);
+                    fprintf(o, "\n");
                     break;
                 case CI_CMP:
-                    fprintf(o, "t%d = %s t%d, t%d", in.dst.id, cir_cmp_name(in.bop), in.a.id, in.b.id);
+                    fprintf(o, "    %%t%d =%s %s ", in.dst.id, cir_ty(in.dst.ty),
+                            cir_cmp_name(in.bop, type_is_unsigned(in.a.ty)));
+                    cir_operand(o, consts, in.a);
+                    fprintf(o, ", ");
+                    cir_operand(o, consts, in.b);
+                    fprintf(o, "\n");
                     break;
                 case CI_CALL:
-                    fprintf(o, "t%d = call %s(", in.dst.id, in.note ? in.note : "?");
-                    fprintf(o, ")");
+                    fprintf(o, "    %%t%d =%s call $%s()\n", in.dst.id, cir_ty(in.dst.ty),
+                            in.note ? in.note : "?");
                     break;
                 case CI_MOVE:
-                    fprintf(o, "t%d = move t%d", in.dst.id, in.a.id);
+                    fprintf(o, "    %%t%d =%s copy ", in.dst.id, cir_ty(in.dst.ty));
+                    cir_operand(o, consts, in.a);
+                    fprintf(o, "\n");
                     break;
                 }
-                fprintf(o, "\n");
             }
+
             switch (b.term) {
-            case CirBlock::T_RET:      fprintf(o, "    ret t%d\n", b.retv.id); break;
+            case CirBlock::T_RET:
+                fprintf(o, "    ret ");
+                cir_operand(o, consts, b.retv);
+                fprintf(o, "\n");
+                break;
             case CirBlock::T_RET_VOID: fprintf(o, "    ret\n"); break;
-            case CirBlock::T_JUMP:     fprintf(o, "    jump %s\n", b.target.c_str()); break;
+            case CirBlock::T_JUMP:     fprintf(o, "    jmp @%s\n", b.target.c_str()); break;
             case CirBlock::T_BRANCH:
-                fprintf(o, "    jump_if t%d, %s, %s\n", b.cond.id,
-                        b.iftrue.c_str(), b.iffalse.c_str());
+                fprintf(o, "    jnz ");
+                cir_operand(o, consts, b.cond);
+                fprintf(o, ", @%s, @%s\n", b.iftrue.c_str(), b.iffalse.c_str());
                 break;
             default: break;
             }
