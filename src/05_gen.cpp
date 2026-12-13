@@ -1010,6 +1010,17 @@ static char *load_package(const char *dir, bool no_pp)
     }
     if (n == 0) die("package %s contains no .clsp files", dir);
     qsort(names, (size_t)n, sizeof(char *), cmp_str);
+    /* main.clsp 优先:它的 package 就是整个包的包名,其它文件必须一致 */
+    for (int i = 1; i < n; i++) {
+        const char *b = strrchr(names[i], '/');
+        b = b ? b + 1 : names[i];
+        if (strncmp(b, "main.clsp", 9) == 0) {
+            char *tmp = names[0];
+            names[0] = names[i];
+            names[i] = tmp;
+            break;
+        }
+    }
 
     size_t total = 0;
     char **parts = xmalloc(sizeof(char *) * (size_t)n);

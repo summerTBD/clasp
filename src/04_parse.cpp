@@ -1529,7 +1529,7 @@ _start:
             expect(";");
             if (!g_pkg_name) g_pkg_name = pn;
             else if (strcmp(g_pkg_name, pn) != 0)
-                die("this package is called '%s' here but '%s' in another file", g_pkg_name, pn);
+                die("file declares 'package %s;' but this package is '%s' (that name comes from main.clsp)", pn, g_pkg_name);
             continue;
         }
         if (is_ident(peek(), "enum")) {
