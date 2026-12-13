@@ -198,6 +198,18 @@ static void register_builtin_types(void)
     add_alias((char *)"usize",  uver(&ty_i64));
 }
 
+/* namespace 前缀栈:定义时把名字拼成 ns_name */
+static std::vector<std::string> g_ns_stack;
+
+static char *qualified(const char *n)
+{
+    if (g_ns_stack.empty()) return (char *)n;
+    std::string s;
+    for (size_t i = 0; i < g_ns_stack.size(); i++) { s += g_ns_stack[i]; s += "_"; }
+    s += n;
+    return fmt("%s", s.c_str());
+}
+
 static char *g_pkg_name;   /* package 声明;没有就用目录名 */
 
 struct GlobalVar { char *name; Type *ty; long long init; bool is_public; };

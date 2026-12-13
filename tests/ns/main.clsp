@@ -1,0 +1,20 @@
+#include "std/libc.clsp"
+
+namespace math {
+    func abs(x: int) -> int {
+        if (x < 0) { return 0 - x; }
+        return x;
+    }
+    func max(a: int, b: int) -> int {
+        if (a > b) { return a; }
+        return b;
+    }
+    namespace bits {
+        func low(x: int) -> int { return x & 15; }
+    }
+}
+
+func main() -> int {
+    printf("%d %d %d\n", math::abs(-7), math::max(3, 9), math::bits::low(0x1F));
+    return 0;
+}

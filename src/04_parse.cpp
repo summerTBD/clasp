@@ -284,6 +284,12 @@ static Node *primary(void)
     if (t->kind == TK_IDENT) {
         next();
         char *name = t->text;
+        /* a::b::c -> a_b_c —— 编译期解析,不经过符号表的隐式规则 */
+        while (is_punct(peek(), "::") && toks[tok_i + 1].kind == TK_IDENT) {
+            next();
+            char *part = expect_ident();
+            name = fmt("%s_%s", name, part);
+        }
         if (strcmp(name, "_Generic") == 0 && is_punct(peek(), "(")) {
             next();
             Node *ctrl = assign();
@@ -1418,6 +1424,18 @@ math_form:
     is_extern_prefix = true;
 _start:
     while (peek()->kind != TK_EOF) {
+        if (is_punct(peek(), "}") && !g_ns_stack.empty()) {
+            next();
+            g_ns_stack.pop_back();
+            continue;
+        }
+        if (is_ident(peek(), "namespace")) {
+            next();
+            char *ns = expect_ident();
+            expect("{");
+            g_ns_stack.push_back(ns);
+            continue;
+        }
         if (is_ident(peek(), "extern") &&
             (is_ident(&toks[tok_i + 1], "func") || is_ident(&toks[tok_i + 1], "fn")))
             die("'extern' already means 'declared elsewhere, no body', so drop 'func': "
@@ -1558,7 +1576,7 @@ _start:
         if (ext_prefix) next();
         if (peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], "(") &&
             strcmp(peek()->text, "class") != 0) {
-            char *fn = expect_ident();
+            char *fn = qualified(expect_ident());
             Func *f  = find_func(fn);
             if (!f) f = add_func(fn);
             g_locals    = NULL;
