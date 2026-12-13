@@ -1472,6 +1472,29 @@ static bool is_main_file(const char *p)
     /* 预处理后会经手临时文件(main.clsp.imp / .i),按前缀判断 */
     return strncmp(b, "main.clsp", 9) == 0;
 }
+/* 跳过从当前 '{' 到匹配 '}' 的整段 —— 用于推迟类内方法的函数体 */
+static void skip_braces(void)
+{
+    int depth = 0;
+    while (tok_i < ntok) {
+        if (is_punct(peek(), "{")) depth++;
+        else if (is_punct(peek(), "}")) {
+            depth--;
+            if (depth == 0) { next(); return; }
+        }
+        next();
+    }
+}
+
+/* 类内方法的函数体:等整个类解析完再回来解析(g++ 也是这么做的) */
+struct DeferredBody {
+    Func *f;
+    int   tok;          /* 函数体 '{' 的位置 */
+    Local *locals;      /* 参数所在的局部作用域 */
+    int   sdepth;
+    Type *cur_class;
+};
+
 static void parse_top(void)
 {
     bool is_extern_prefix = false;
@@ -1787,6 +1810,7 @@ _start:
         g_ns_names.push_back(nm);
             g_ns_names.push_back(nm);   /* class 也能当 namespace */
             expect("{");
+            std::vector<DeferredBody> pending;   /* 推迟解析的方法体 */
             while (!accept("}")) {
                 if (is_class && accept("~")) {
                     char *dn = expect_ident();
@@ -1845,9 +1869,8 @@ _start:
                     f->defined = true;
                     f->is_extern = false; /* 有函数体就是定义 */
         if (vis >= 0) f->is_public = (vis == 1); /* 最后写的可见性说了算 */
-                    f->body     = stmt();
-                    f->locals   = g_locals;
-                    check_body(f);
+                    pending.push_back(DeferredBody{f, tok_i, g_locals, g_sdepth, st});
+                    skip_braces();          /* 只跳过,等类闭合后再解析 */
                     g_cur_class = NULL;
                     continue;
                 }
@@ -1864,6 +1887,21 @@ _start:
                 expect(";");
             }
             accept(";");
+            int after_class = tok_i;   /* 重放会移动 tok_i,先存好 */
+            /* 类已完整:现在才解析各个函数体,于是方法之间可以任意互相调用 */
+            for (size_t k = 0; k < pending.size(); k++) {
+                tok_i       = pending[k].tok;
+                g_locals    = pending[k].locals;
+                g_sdepth    = pending[k].sdepth;
+                g_cur_class = pending[k].cur_class;
+                g_pfn       = pending[k].f;
+                pending[k].f->body   = stmt();
+                pending[k].f->locals = g_locals;
+                check_body(pending[k].f);
+            }
+            tok_i = after_class;
+            g_cur_class = NULL;
+            g_pfn       = NULL;
             int off = 0, align = 1;
             for (int i = 0; i < st->fields.size(); i++) {
                 int a = st->fields[i].ty->align;
