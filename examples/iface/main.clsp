@@ -1,8 +1,8 @@
 #include "std/libc.clsp"
 
 interface Shape {
-    int      area(this);
-    ref char name(this);
+    func area(this: ref Shape) -> int;
+    func name(this: ref Shape) -> ref char;
 };
 
 class Square {
@@ -17,13 +17,13 @@ class Rect {
 };
 
 impl Shape for Square {
-    int area(this) { return this->side * this->side; }
-    ref char name(this) { return "square"; }
+    func area(this: ref Square) -> int { return this->side * this->side; }
+    func name(this: ref Square) -> ref char { return "square"; }
 };
 
 impl Shape for Rect {
-    int area(this) { return this->w * this->h; }
-    ref char name(this) { return "rect"; }
+    func area(this: ref Rect) -> int { return this->w * this->h; }
+    func name(this: ref Rect) -> ref char { return "rect"; }
 };
 
 func main() -> int {

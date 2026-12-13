@@ -1538,23 +1538,34 @@ _start:
             st->align    = 8;
             expect("{");
             while (!accept("}")) {
-                Type *ty = declspec();
+                bool math = is_ident(peek(), "func") || is_ident(peek(), "fn");
+                if (math) next();
+                Type *ty = math ? NULL : declspec();
                 char *mn = expect_ident();
                 expect("(");
                 if (!is_ident(peek(), "this"))
-                    die("first parameter of an interface method must be 'this'");
+                    die("first parameter of an interface method must be this");
                 next();
+                if (math && accept(":")) (void)declspec();   /* this: ref T —— 类型只是占位 */
                 Type *ps[16];
                 int   np = 0;
                 if (accept(",")) {
                     for (;;) {
-                        Type *pt = declspec();
-                        if (peek()->kind == TK_IDENT) expect_ident();
+                        Type *pt;
+                        if (math) {
+                            (void)expect_ident();
+                            expect(":");
+                            pt = declspec();
+                        } else {
+                            pt = declspec();
+                            if (peek()->kind == TK_IDENT) expect_ident();
+                        }
                         if (np < 16) ps[np++] = pt;
                         if (!accept(",")) break;
                     }
                 }
                 expect(")");
+                if (math) { expect("->"); ty = declspec(); }
                 expect(";");
                 IfaceMethod m = {0};
                 m.name    = mn;
@@ -1641,14 +1652,17 @@ _start:
             ig->methods = xmalloc(sizeof(char *) * 32);
             ig->vtbl_name = sym3(tynm, iface, "vtbl");
             while (!accept("}")) {
-                Type *ty = declspec();
+                bool math = is_ident(peek(), "func") || is_ident(peek(), "fn");
+                if (math) next();
+                Type *ty = math ? NULL : declspec();
                 char *mn = expect_ident();
                 Func *f  = add_func(sym3(tynm, iface, mn));
                 f->is_method = true;
                 f->cls       = tynm;
-                f->ret       = ty;
+                f->ret       = math ? NULL : ty;
                 g_locals     = NULL;
                 parse_params(f, st);
+                if (math) { expect("->"); f->ret = declspec(); }
                 g_pfn        = f;
                 f->body   = stmt();
                 f->locals = g_locals;
