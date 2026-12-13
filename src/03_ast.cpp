@@ -205,7 +205,8 @@ static char *qualified(const char *n)
 {
     if (g_ns_stack.empty()) return (char *)n;
     std::string s;
-    for (size_t i = 0; i < g_ns_stack.size(); i++) { s += g_ns_stack[i]; s += "_"; }
+    /* $ 不在源码标识符字母表里,所以用户永远写不出这个符号 —— 冲突在构造上不可能 */
+    for (size_t i = 0; i < g_ns_stack.size(); i++) { s += g_ns_stack[i]; s += "$"; }
     s += n;
     return fmt("%s", s.c_str());
 }

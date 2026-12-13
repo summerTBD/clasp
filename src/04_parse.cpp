@@ -288,7 +288,7 @@ static Node *primary(void)
         while (is_punct(peek(), "::") && toks[tok_i + 1].kind == TK_IDENT) {
             next();
             char *part = expect_ident();
-            name = fmt("%s_%s", name, part);
+            name = fmt("%s$%s", name, part);
         }
         if (strcmp(name, "_Generic") == 0 && is_punct(peek(), "(")) {
             next();
