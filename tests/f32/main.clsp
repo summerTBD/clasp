@@ -1,3 +1,5 @@
+package f32;
+
 #include "std/libc.clsp"
 
 func main() -> int {

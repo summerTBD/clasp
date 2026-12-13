@@ -1,3 +1,5 @@
+package mutual;
+
 #include "std/libc.clsp"
 
 /* declare = 声明(定义在本包后面);extern = 声明(定义在别处,比如 C 库) */

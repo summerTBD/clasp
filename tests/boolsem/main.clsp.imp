@@ -1,3 +1,5 @@
+package boolsem;
+
 #include "std/libc.clsp"
 
 flag(b: bool) -> bool { return b; }

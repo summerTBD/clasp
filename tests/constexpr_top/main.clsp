@@ -1,3 +1,5 @@
+package constexpr_top;
+
 #include "std/libc.clsp"
 
 constexpr GRID = 20;

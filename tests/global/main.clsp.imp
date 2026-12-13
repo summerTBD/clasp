@@ -1,3 +1,5 @@
+package global;
+
 #include "std/libc.clsp"
 
 count: int = 5;

@@ -1,3 +1,5 @@
+package iface;
+
 #include "std/libc.clsp"
 
 interface Shape {

@@ -1,3 +1,5 @@
+package sugar;
+
 #include "std/libc.clsp"
 
 func main() -> int {

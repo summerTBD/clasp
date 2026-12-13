@@ -1,3 +1,5 @@
+package hello;
+
 extern int printf(ref char fmt, ...);
 
 int main(void)

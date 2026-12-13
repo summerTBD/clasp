@@ -1,3 +1,5 @@
+package dtor;
+
 /* Destructors are NEVER called implicitly. You call them yourself. */
 extern printf(fmt: ref char, ...) -> int;
 

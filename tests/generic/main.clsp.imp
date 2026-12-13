@@ -1,3 +1,5 @@
+package generic;
+
 #include "std/fmt.clsp"
 
 func main() -> int {

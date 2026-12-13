@@ -1,3 +1,5 @@
+package oop;
+
 extern printf(fmt: ref char, ...) -> int;
 
 struct pair { a: int; b: int; };

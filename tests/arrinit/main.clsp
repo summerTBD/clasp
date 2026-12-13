@@ -1,3 +1,5 @@
+package arrinit;
+
 #include "std/libc.clsp"
 
 func main() -> int {

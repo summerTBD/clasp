@@ -998,6 +998,16 @@ static char *load_package(const char *dir, bool no_pp)
         }
     }
     if (nk > 0) { names = keep; n = nk; }
+    /* package 必须写在每个成员文件里 —— 否则编译单元就退回成 C 的文件模型 */
+    for (int i = 0; i < n; i++) {
+        char *txt = read_entire(names[i], NULL);
+        if (!txt || !strstr(txt, "package ")) {
+            const char *base = strrchr(names[i], '/');
+            die("%s must start with 'package <name>;' -- every file belongs to a package",
+                base ? base + 1 : names[i]);
+        }
+        free(txt);
+    }
     if (n == 0) die("package %s contains no .clsp files", dir);
     qsort(names, (size_t)n, sizeof(char *), cmp_str);
 

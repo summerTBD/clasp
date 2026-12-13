@@ -1,3 +1,5 @@
+package structinit;
+
 #include "std/libc.clsp"
 
 class Point { x: int; y: int; };

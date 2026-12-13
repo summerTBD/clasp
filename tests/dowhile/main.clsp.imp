@@ -1,3 +1,5 @@
+package dowhile;
+
 #include "std/libc.clsp"
 
 func main() -> int {

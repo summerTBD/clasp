@@ -1,3 +1,5 @@
+package funcword;
+
 #include "std/libc.clsp"
 
 func add(a: int, b: int) -> int {

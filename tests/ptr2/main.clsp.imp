@@ -1,3 +1,5 @@
+package ptr2;
+
 #include "std/libc.clsp"
 
 class node {

@@ -1,3 +1,5 @@
+package map;
+
 #include "std/libc.clsp"
 #include "std/map.clsp"
 

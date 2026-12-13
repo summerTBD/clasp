@@ -1,3 +1,5 @@
+package constexpr;
+
 #include "std/libc.clsp"
 
 func main() -> int {

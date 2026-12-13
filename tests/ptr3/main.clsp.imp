@@ -1,3 +1,5 @@
+package ptr3;
+
 #include "std/libc.clsp"
 
 func main() -> int {

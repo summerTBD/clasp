@@ -1,3 +1,5 @@
+package stdlib_test;
+
 #include "std/libc.clsp"
 #include "std/sort.clsp"
 #include "std/str.clsp"

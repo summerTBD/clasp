@@ -1,3 +1,5 @@
+package structret;
+
 #include "std/libc.clsp"
 
 struct Vec2 { x: int; y: int; };                    /* 8 字节:走寄存器 */

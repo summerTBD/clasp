@@ -1,3 +1,5 @@
+package snake;
+
 /* 贪吃蛇 —— raylib + clasp
  * 编译:clasp . -o snake.exe --link "-L<raylib目录> -lraylib -lwinmm -lgdi32 -lopengl32 -lshell32" */
 

@@ -1,3 +1,5 @@
+package point;
+
 extern int printf(ref char fmt, ...);
 
 class Point {

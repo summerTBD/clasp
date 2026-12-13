@@ -1,3 +1,5 @@
+package switch;
+
 #include "std/libc.clsp"
 
 func classify(x: int) -> ref char {

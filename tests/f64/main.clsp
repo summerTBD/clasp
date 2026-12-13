@@ -1,3 +1,5 @@
+package f64;
+
 #include "std/libc.clsp"
 
 func area(r: double) -> double {

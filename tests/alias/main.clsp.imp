@@ -1,3 +1,5 @@
+package alias;
+
 #include "std/libc.clsp"
 
 alias Int = int;

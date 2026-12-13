@@ -1,3 +1,5 @@
+package hello_pkg;
+
 extern int greet(ref char name);
 func main() -> int {
     greet("clasp");

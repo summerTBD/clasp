@@ -1,3 +1,5 @@
+package vec;
+
 #include "std/libc.clsp"
 #include "std/vec.clsp"
 

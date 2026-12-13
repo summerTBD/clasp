@@ -1,3 +1,5 @@
+package nulltest;
+
 #include "std/libc.clsp"
 
 func find(a: ref int, n: int, key: int) -> ref int {

@@ -1,3 +1,5 @@
+package ptr;
+
 #include "std/libc.clsp"
 
 class pair {

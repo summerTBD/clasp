@@ -1,3 +1,5 @@
+package enum;
+
 #include "std/libc.clsp"
 
 alias byte = unsigned char;

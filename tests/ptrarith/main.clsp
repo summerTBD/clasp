@@ -1,3 +1,5 @@
+package ptrarith;
+
 #include "std/libc.clsp"
 
 func my_strlen(s: ref char) -> int {

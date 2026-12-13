@@ -18,6 +18,18 @@ static bool eval_const(Node *n, long long *out)
         if (l && l->is_constexpr) { *out = l->cval; return true; }
         return false;
     }
+    case ND_SHL: case ND_SHR: case ND_AND: case ND_OR: case ND_XOR: {
+        long long a, b;
+        if (!eval_const(n->lhs, &a) || !eval_const(n->rhs, &b)) return false;
+        switch (n->kind) {
+        case ND_SHL: *out = a << b; break;
+        case ND_SHR: *out = a >> b; break;
+        case ND_AND: *out = a & b;  break;
+        case ND_OR:  *out = a | b;  break;
+        default:     *out = a ^ b;  break;
+        }
+        return true;
+    }
     case ND_ADD: case ND_SUB: case ND_MUL: case ND_DIV: case ND_MOD: {
         long long a, b;
         if (!eval_const(n->lhs, &a) || !eval_const(n->rhs, &b)) return false;
@@ -1193,20 +1205,15 @@ static Node *decl_core(void)
         expect(":");
         Type *ty = declspec();
         while (accept("[")) {
-            int an = 0;
-            if (peek()->kind == TK_NUM) {
-                an = (int)next()->ival;
-            } else if (peek()->kind == TK_IDENT) {
-                Local *cl = find_local(peek()->text);
-                if (!cl || !cl->is_constexpr)
-                    die("array length must be a constant (declare it with constexpr)");
-                an = (int)cl->cval;
-                next();
-            } else {
-                die("array length must be a constant");
+            {   /* 长度可以是任意编译期常量表达式 */
+                Node *len = expr();
+                long long lv = 0;
+                if (!eval_const(len, &lv))
+                    die("array length must be a compile-time constant");
+                if (lv <= 0) die("array length must be positive, got %lld", lv);
+                expect("]");
+                ty = array_of(ty, (int)lv);
             }
-            expect("]");
-            ty = array_of(ty, an);
         }
         if (cst2) {
             Type *c = xmalloc(sizeof(Type));
@@ -1299,20 +1306,15 @@ static Node *decl_core(void)
     if (peek()->kind != TK_IDENT) die("expected a variable name");
     char *nm = expect_ident();
     while (!is_auto && accept("[")) {
-        int n = 0;
-        if (peek()->kind == TK_NUM) {
-            n = (int)next()->ival;
-        } else if (peek()->kind == TK_IDENT) {
-            Local *cl = find_local(peek()->text);
-            if (!cl || !cl->is_constexpr)
-                die("array length must be a constant (declare it with constexpr)");
-            n = (int)cl->cval;
-            next();
-        } else {
-            die("array length must be a constant");
+        {   /* 长度可以是任意编译期常量表达式 */
+            Node *len = expr();
+            long long lv = 0;
+            if (!eval_const(len, &lv))
+                die("array length must be a compile-time constant");
+            if (lv <= 0) die("array length must be positive, got %lld", lv);
+            expect("]");
+            ty = array_of(ty, (int)lv);
         }
-        expect("]");
-        ty = array_of(ty, n);
     }
     if (find_local(nm)) type_err(peek()->line, "redeclaration of '%s'", nm);
     if (is_auto) {

@@ -1,3 +1,5 @@
+package thisparam;
+
 #include "std/libc.clsp"
 
 class Square {

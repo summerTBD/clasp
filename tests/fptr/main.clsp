@@ -1,3 +1,5 @@
+package fptr;
+
 #include "std/libc.clsp"
 
 extern void qsort(ref void base, long n, long size, fn(ref void, ref void) -> int);

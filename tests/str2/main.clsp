@@ -1,3 +1,5 @@
+package str2;
+
 #include "std/libc.clsp"
 #include "std/str2.clsp"
 

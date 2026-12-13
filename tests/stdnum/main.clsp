@@ -1,3 +1,5 @@
+package stdnum;
+
 #include "std/libc.clsp"
 #include "std/num.clsp"
 

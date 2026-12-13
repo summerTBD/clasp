@@ -1,3 +1,5 @@
+package counter;
+
 #include "std/libc.clsp"
 
 class Counter {

@@ -1,3 +1,5 @@
+package control;
+
 extern int printf(ref char fmt, ...);
 
 int main(void)

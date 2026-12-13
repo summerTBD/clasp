@@ -1,3 +1,5 @@
+package structval;
+
 #include "std/libc.clsp"
 
 struct Color { r: byte; g: byte; b: byte; a: byte; };
