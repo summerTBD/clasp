@@ -1286,7 +1286,7 @@ static Node *decl_core(void)
             }
             n->rhs  = assign();
             Type *rt = n->rhs->ty;
-            if (ty->kind != TY_STRUCT && ty->kind != TY_ARRAY && !type_eq(ty, rt) && !(ty->kind == TY_PTR && ty->base->kind == TY_VOID && (rt->kind == TY_PTR || rt->kind == TY_ARRAY)) &&
+            if (!(ty->kind == TY_STRUCT && type_eq(ty, rt)) && ty->kind != TY_ARRAY && !type_eq(ty, rt) && !(ty->kind == TY_PTR && ty->base->kind == TY_VOID && (rt->kind == TY_PTR || rt->kind == TY_ARRAY)) &&
                 !(ty->kind == TY_PTR && rt->kind == TY_PTR && rt->base->kind == TY_VOID) &&
                 !(is_int(ty) && is_int(rt)))
                 type_err(n->line, "cannot initialise %s with %s", type_name(ty), type_name(rt));
@@ -1333,7 +1333,7 @@ static Node *decl_core(void)
     if (accept("=")) {
         n->rhs = assign();
         Type *rt = n->rhs->ty;
-        if (ty->kind != TY_STRUCT && ty->kind != TY_ARRAY && !type_eq(ty, rt) && !(ty->kind == TY_PTR && ty->base->kind == TY_VOID && (rt->kind == TY_PTR || rt->kind == TY_ARRAY)) &&
+        if (!(ty->kind == TY_STRUCT && type_eq(ty, rt)) && ty->kind != TY_ARRAY && !type_eq(ty, rt) && !(ty->kind == TY_PTR && ty->base->kind == TY_VOID && (rt->kind == TY_PTR || rt->kind == TY_ARRAY)) &&
                 !(ty->kind == TY_PTR && rt->kind == TY_PTR && rt->base->kind == TY_VOID) &&
             !(is_int(ty) && is_int(rt)))
             type_err(n->line, "cannot initialise %s with %s", type_name(ty), type_name(rt));
