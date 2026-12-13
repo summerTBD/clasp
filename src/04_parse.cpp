@@ -1573,7 +1573,8 @@ _start:
         }
         /* func name(...) -> ret  /  fn name(...) -> ret —— 函数定义的关键字形式 */
         if ((is_ident(peek(), "func") || is_ident(peek(), "fn")) &&
-            toks[tok_i + 1].kind == TK_IDENT && is_punct(&toks[tok_i + 2], "(")) {
+            toks[tok_i + 1].kind == TK_IDENT &&
+            (is_punct(&toks[tok_i + 2], "(") || is_punct(&toks[tok_i + 2], "::"))) {
             next();
         }
         if (is_ident(peek(), "extern") &&
@@ -1583,9 +1584,15 @@ _start:
         bool ext_prefix = is_ident(peek(), "extern") && toks[tok_i + 1].kind == TK_IDENT &&
                           is_punct(&toks[tok_i + 2], "(");
         if (ext_prefix) next();
-        if (peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], "(") &&
+        if (peek()->kind == TK_IDENT &&
+            (is_punct(&toks[tok_i + 1], "(") || is_punct(&toks[tok_i + 1], "::")) &&
             strcmp(peek()->text, "class") != 0) {
             char *fn = qualified(expect_ident());
+            /* func a::b::f —— 名字本身就是限定路径(和 namespace 块前缀叠加) */
+            while (is_punct(peek(), "::") && toks[tok_i + 1].kind == TK_IDENT) {
+                next();
+                fn = sym2(fn, expect_ident());
+            }
             Func *f  = find_func(fn);
             if (!f) f = add_func(fn);
             g_locals    = NULL;
