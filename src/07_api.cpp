@@ -187,7 +187,37 @@ static CirVal cir_expr(CirCtx &c, Node *n)
     /* 函数调用:先解析实参,再发射 call(否则 CirInstr 引用会失效) */
     case ND_CALL: {
         std::vector<CirVal> argv;
-        for (NodeList *l = n->args; l; l = l->next) argv.push_back(cir_expr(c, l->node));
+        int ai = 0;
+        for (NodeList *l = n->args; l; l = l->next, ai++) {
+            CirVal v = cir_expr(c, l->node);
+            /* 实参类型和形参不一致 -> 插一次转换(缺失就会产生非法 IR) */
+            Type *want = (n->fn && ai < n->fn->nparams) ? n->fn->params[ai] : nullptr;
+            if (want && want != l->node->ty) {
+                bool wf = want->kind == TY_F32 || want->kind == TY_F64;
+                bool af = l->node->ty->kind == TY_F32 || l->node->ty->kind == TY_F64;
+                bool wp = want->kind == TY_PTR, ap = l->node->ty->kind == TY_PTR;
+                int  kind = -1;
+                if (wf && af)                    kind = (want->size >= l->node->ty->size) ? CV_FPEXT : CV_FPTRUNC;
+                else if (af && !wf)              kind = CV_FPTOSI;
+                else if (!af && wf)              kind = CV_SITOFp;
+                else if (ap && !wp)              kind = CV_PTRTOINT;
+                else if (!ap && wp)              kind = CV_INTTOPTR;
+                else if (wp && wp)               kind = -1;   /* 指针互转,IR 里不用指令 */
+                else if (want->size < l->node->ty->size) kind = CV_TRUNC;
+                else if (want->size > l->node->ty->size)
+                    kind = type_is_unsigned(l->node->ty) ? CV_ZEXT : CV_SEXT;
+                else                             kind = CV_BITCAST;
+                if (kind >= 0 && want->kind != TY_STRUCT) {
+                    CirVal d2 = cir_newval(*c.f, want);
+                    CirInstr &cv = cir_emit(*c.b, CI_CAST);
+                    cv.dst  = d2;
+                    cv.a    = v;
+                    cv.cast = kind;
+                    v = d2;
+                }
+            }
+            argv.push_back(v);
+        }
 
         CirVal d = cir_newval(*c.f, n->ty);
         CirInstr &in = cir_emit(*c.b, CI_CALL);
@@ -479,7 +509,14 @@ static void cir_lower(CirFunc &f, Func *src)
         if (it2 != slotmap.end()) return it2->second;
         llvm::BasicBlock *save = g_b->GetInsertBlock();
         g_b->SetInsertPoint(entryBB, entryBB->begin());
-        auto *a = g_b->CreateAlloca(api_type(s.ty), nullptr, s.name ? s.name : "");
+        /* 类型缺失(比如还没解析到)时兜底成 i32,不要生成 alloca void */
+        llvm::Type *st = api_type(s.ty);
+        if (!st || !st->isSized()) {
+            fprintf(stderr, "clasp: warning: slot '%s' has no usable type, using i32\n",
+                    s.name ? s.name : "?");
+            st = g_b->getInt32Ty();
+        }
+        auto *a = g_b->CreateAlloca(st, nullptr, s.name ? s.name : "");
         slotmap[s.id] = a;
         g_b->SetInsertPoint(save);
         return a;
@@ -541,9 +578,20 @@ static void cir_lower(CirFunc &f, Func *src)
                 break;
             }
             case CI_BINOP: {
-                llvm::Value *x = vals[in.a.id], *y = vals[in.b.id];
+                llvm::Value *x = getval(in.a), *y = getval(in.b);
                 llvm::Value *r = nullptr;
                 bool un = type_is_unsigned(in.dst.ty);
+                /* 浮点用 fadd/fsub/fmul/fdiv,整数才用 add/sub/mul/sdiv… */
+                if (in.dst.ty->kind == TY_F32 || in.dst.ty->kind == TY_F64) {
+                    switch (in.bop) {
+                    case ND_ADD: r = g_b->CreateFAdd(x, y, "fadd"); break;
+                    case ND_SUB: r = g_b->CreateFSub(x, y, "fsub"); break;
+                    case ND_MUL: r = g_b->CreateFMul(x, y, "fmul"); break;
+                    default:     r = g_b->CreateFDiv(x, y, "fdiv"); break;
+                    }
+                    vals[in.dst.id] = r;
+                    break;
+                }
                 switch (in.bop) {
                 case ND_ADD: r = g_b->CreateAdd(x, y, "add"); break;
                 case ND_SUB: r = g_b->CreateSub(x, y, "sub"); break;
