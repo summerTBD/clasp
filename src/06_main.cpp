@@ -60,6 +60,7 @@ int main(int argc, char **argv)
         snprintf(alt, sizeof alt, "./%s", input);
         if (is_directory(alt)) input = alt;
     }
+    register_builtin_types();
     bool is_pkg = is_directory(input);
     if (!is_pkg) {
         /* 编译单元是 package:单文件不能直接编,要编它所在的目录 */

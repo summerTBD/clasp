@@ -175,6 +175,29 @@ static EnumConst *find_enum_const(const char *n)
     return NULL;
 }
 
+static Type *uver(Type *t)
+{
+    Type *c = xmalloc(sizeof(Type));
+    *c = *t;
+    c->is_unsigned = true;
+    c->name = (char *)"unsigned";
+    return c;
+}
+
+static void register_builtin_types(void)
+{
+    add_alias((char *)"int8",   &ty_i8);
+    add_alias((char *)"int16",  &ty_i16);
+    add_alias((char *)"int32",  &ty_i32);
+    add_alias((char *)"int64",  &ty_i64);
+    add_alias((char *)"uint8",  uver(&ty_i8));
+    add_alias((char *)"uint16", uver(&ty_i16));
+    add_alias((char *)"uint32", uver(&ty_i32));
+    add_alias((char *)"uint64", uver(&ty_i64));
+    add_alias((char *)"byte",   uver(&ty_i8));
+    add_alias((char *)"usize",  uver(&ty_i64));
+}
+
 static char *g_pkg_name;   /* package 声明;没有就用目录名 */
 
 struct GlobalVar { char *name; Type *ty; long long init; bool is_public; };

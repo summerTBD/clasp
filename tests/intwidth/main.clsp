@@ -1,0 +1,18 @@
+#include "std/libc.clsp"
+
+func main() -> int {
+    a: int8  = -128;
+    b: uint8 = 255;
+    c: int16 = -32768;
+    d: uint16 = 65535;
+    e: int32 = 2147483647;
+    f: int64 = 9223372036854775807;
+    g: uint64 = 18446744073709551615;
+
+    printf("sizeof: i8=%d u8=%d i16=%d u16=%d i32=%d i64=%d u64=%d\n",
+           (int)sizeof(int8), (int)sizeof(uint8), (int)sizeof(int16),
+           (int)sizeof(uint16), (int)sizeof(int32), (int)sizeof(int64), (int)sizeof(uint64));
+    printf("values: %d %d %d %d %d\n", a, b, c, d, e);
+    printf("byte is uint8: sizeof(byte)=%d\n", (int)sizeof(byte));
+    return 0;
+}

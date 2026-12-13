@@ -1556,6 +1556,12 @@ _start:
             f->ret = declspec();
             g_pfn = f;
             if (accept(";")) {   /* 只有声明:不产生代码;链接时到 C 库找 */
+                bool is_ext = ext_prefix || is_extern_prefix;
+                is_extern_prefix = false;
+                if (!is_ext)
+                    die("'%s' has no body, so it is a declaration: write  extern %s(...) -> ret;"
+                        "   or give it a body with func %s(...) -> ret { ... }",
+                        f->name, f->name, f->name);
                 f->is_extern = true;
                 if (vis >= 0) f->is_public = (vis == 1);
                 continue;
