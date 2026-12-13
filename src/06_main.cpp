@@ -3,13 +3,15 @@ int main(int argc, char **argv)
     const char *input = NULL;
     const char *output = NULL;
     bool        no_pp = false;
+    const char *link_flags = "";
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) output = argv[++i];
         else if (strcmp(argv[i], "--no-pp") == 0) no_pp = true;
+        else if (strcmp(argv[i], "--link") == 0 && i + 1 < argc) link_flags = argv[++i];
         else if (!input) input = argv[i];
     }
     if (!input) {
-        fprintf(stderr, "usage: clasp <file.clsp> [-o out.exe] [--no-pp]\n");
+        fprintf(stderr, "usage: clasp <dir> [-o out.exe] [--no-pp] [--link FLAGS]\n");
         return 2;
     }
 
@@ -192,7 +194,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "clasp: no main() in this package -- compiled to %s (library)\n", obj.c_str());
         return system(cmd.c_str()) == 0 ? 0 : 1;
     }
-    cmd = "clang \"" + ll + "\" -o \"" + output + "\" -Wno-override-module";
+    cmd = "clang \"" + ll + "\" -o \"" + output + "\" -Wno-override-module " + std::string(link_flags);
     printf("%s\n", cmd.c_str());
     int rc = system(cmd.c_str());
     return rc == 0 ? 0 : 1;
