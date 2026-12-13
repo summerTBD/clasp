@@ -1399,6 +1399,11 @@ done:
 
 static void parse_top(void)
 {
+    bool is_extern_prefix = false;
+    goto _start;
+math_form:
+    is_extern_prefix = true;
+_start:
     while (peek()->kind != TK_EOF) {
         if (is_ident(peek(), "extern") &&
             (is_ident(&toks[tok_i + 1], "func") || is_ident(&toks[tok_i + 1], "fn")))
@@ -1464,6 +1469,13 @@ static void parse_top(void)
             expect(";");
             add_alias(alias, ty);
             continue;
+        }
+        /* extern 允许新形状:extern name(params) -> ret;  —— 走数学形式 */
+        if (is_ident(peek(), "extern") && toks[tok_i + 1].kind == TK_IDENT &&
+            is_punct(&toks[tok_i + 2], "(")) {
+            next();
+            is_extern_prefix = true;
+            goto math_form;
         }
         if (accept("extern")) {
             Type *ty = declspec();
