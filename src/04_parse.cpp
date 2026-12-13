@@ -1836,10 +1836,13 @@ _start:
                     mn = expect_ident();
                     next(); /* ':' */
                     fty = declspec();
-                    while (accept("[")) {   /* 数组字段:int arr[10] */
-                        int an = (int)next()->ival;
+                    while (accept("[")) {   /* 数组字段:int arr[MAXLEN] */
+                        Node *len = expr();
+                        long long lv = 0;
+                        if (!eval_const(len, &lv)) die("array length must be a compile-time constant");
+                        if (lv <= 0) die("array length must be positive, got %lld", lv);
                         expect("]");
-                        fty = array_of(fty, an);
+                        fty = array_of(fty, (int)lv);
                     }
                 } else {
                     fty = declspec();
