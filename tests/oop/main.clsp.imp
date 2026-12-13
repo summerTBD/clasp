@@ -9,12 +9,12 @@ class acc {
     count: int;
 
     func add(this: ref acc, v: int) -> void {
-        this->total = this->total + v;
-        this->count = this->count + 1;
+        this.total = this.total + v;
+        this.count = this.count + 1;
     }
 
     func avg(this: ref acc) -> int {
-        return this->total / this->count;
+        return this.total / this.count;
     }
 };
 

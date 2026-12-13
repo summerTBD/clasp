@@ -18,38 +18,38 @@ namespace vec {
     func new(v: ref Vec, esz: long, cap: long) -> void {
         if (cap < 4) { cap = 4; }
         n: long = cap * esz;
-        v->begin = (ref byte)malloc(n);
-        v->end   = v->begin;
-        v->limit = v->begin + n;
-        v->esz   = esz;
+        v.begin = (ref byte)malloc(n);
+        v.end   = v.begin;
+        v.limit = v.begin + n;
+        v.esz   = esz;
     }
 
-    func len(v: ref Vec) -> long { return (v->end - v->begin) / v->esz; }
+    func len(v: ref Vec) -> long { return (v.end - v.begin) / v.esz; }
 
-    func cap(v: ref Vec) -> long { return (v->limit - v->begin) / v->esz; }
+    func cap(v: ref Vec) -> long { return (v.limit - v.begin) / v.esz; }
 
     /* 元素大小未知,所以按字节复制 —— 这是类型擦除容器的唯一实现方式 */
     func push(v: ref Vec, p: ref void) -> void {
-        if (v->end == v->limit) {
+        if (v.end == v.limit) {
             c: long    = cap(v);
             nc: long   = c * 2;
-            used: long = v->end - v->begin;
-            nb: ref byte = (ref byte)realloc(v->begin, nc * v->esz);
-            v->begin = nb;
-            v->end   = nb + used;
-            v->limit = nb + nc * v->esz;
+            used: long = v.end - v.begin;
+            nb: ref byte = (ref byte)realloc(v.begin, nc * v.esz);
+            v.begin = nb;
+            v.end   = nb + used;
+            v.limit = nb + nc * v.esz;
         }
-        memcpy(v->end, p, v->esz);
-        v->end = v->end + v->esz;
+        memcpy(v.end, p, v.esz);
+        v.end = v.end + v.esz;
     }
 
-    func get(v: ref Vec, i: long) -> ref void { return v->begin + i * v->esz; }
+    func get(v: ref Vec, i: long) -> ref void { return v.begin + i * v.esz; }
 
     func free_vec(v: ref Vec) -> void {
-        free(v->begin);
-        v->begin = null;
-        v->end   = null;
-        v->limit = null;
+        free(v.begin);
+        v.begin = null;
+        v.end   = null;
+        v.limit = null;
     }
 
     /* ---------- 类型安全的薄包装 ---------- */

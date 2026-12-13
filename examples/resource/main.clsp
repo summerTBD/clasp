@@ -11,14 +11,14 @@ class Handle {
 
 void Handle_dtor(Handle *this)
 {
-    if (this->fd != 0) {
-        printf("  close fd=%d\n", this->fd);
-        this->fd = 0;
+    if (this.fd != 0) {
+        printf("  close fd=%d\n", this.fd);
+        this.fd = 0;
     }
 }
 
-void Handle::open(this, int fd) { this->fd = fd; }
-int  Handle::get(this) { return this->fd; }
+void Handle::open(this, int fd) { this.fd = fd; }
+int  Handle::get(this) { return this.fd; }
 
 void scope_demo(void)
 {

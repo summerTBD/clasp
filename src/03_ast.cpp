@@ -256,6 +256,7 @@ static char *qualified(const char *n)
     return fmt("%s", s.c_str());
 }
 
+static std::string g_exe_dir;   /* clasp.exe 所在目录:用来找自带的 std/ */
 static char *g_pkg_name;
 static const char *g_pkg_file;   /* 定义包名的文件,用于报错 */   /* package 声明;没有就用目录名 */
 

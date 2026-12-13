@@ -10,10 +10,10 @@ class Counter {
     void init(this, int start);
 };
 
-void Counter::init(this, int start) { this->n = start; }
+void Counter::init(this, int start) { this.n = start; }
 
 impl Addable for Counter {
-    int add(this, int x) { this->n = this->n + x; return this->n; }
+    int add(this, int x) { this.n = this.n + x; return this.n; }
 };
 
 impl Named for Counter {

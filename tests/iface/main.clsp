@@ -12,7 +12,7 @@ class Square {
     void init(this, int s);
 };
 
-void Square::init(this, int s) { this->side = s; }
+void Square::init(this, int s) { this.side = s; }
 
 class Rect {
     int w;
@@ -22,17 +22,17 @@ class Rect {
 
 void Rect::init(this, int w, int h)
 {
-    this->w = w;
-    this->h = h;
+    this.w = w;
+    this.h = h;
 }
 
 impl Shape for Square {
-    int area(this) { return this->side * this->side; }
+    int area(this) { return this.side * this.side; }
     ref char name(this) { return "square"; }
 };
 
 impl Shape for Rect {
-    int area(this) { return this->w * this->h; }
+    int area(this) { return this.w * this.h; }
     ref char name(this) { return "rect"; }
 };
 

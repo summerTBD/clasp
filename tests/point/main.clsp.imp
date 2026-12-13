@@ -12,19 +12,19 @@ class Point {
 
 void Point::init(this, int x, int y)
 {
-    this->x = x;
-    this->y = y;
+    this.x = x;
+    this.y = y;
 }
 
 int Point::sum(this)
 {
-    return this->x + this->y;
+    return this.x + this.y;
 }
 
 void Point::scale(this, int k)
 {
-    this->x = this->x * k;
-    this->y = this->y * k;
+    this.x = this.x * k;
+    this.y = this.y * k;
 }
 
 int main(void)

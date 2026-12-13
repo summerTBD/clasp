@@ -8,14 +8,14 @@ class Handle {
 
     ~Handle();
 
-    func open(this: ref Handle, n: int) -> void { this->fd = n; }
-    func get(this: ref Handle) -> int { return this->fd; }
+    func open(this: ref Handle, n: int) -> void { this.fd = n; }
+    func get(this: ref Handle) -> int { return this.fd; }
 };
 
 func Handle_dtor(this: ref Handle) -> void {
-    if (this->fd != 0) {
-        printf("close %d\n", this->fd);
-        this->fd = 0;
+    if (this.fd != 0) {
+        printf("close %d\n", this.fd);
+        this.fd = 0;
     }
 }
 

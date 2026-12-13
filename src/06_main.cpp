@@ -4,6 +4,12 @@ int main(int argc, char **argv)
     const char *output = NULL;
     bool        no_pp = false;
     const char *link_flags = "";
+    /* 编译器自带 std/ 的定位:argv[0] 的目录 */
+    {
+        std::string self = argv[0];
+        size_t slash = self.find_last_of("/\\");
+        g_exe_dir = (slash == std::string::npos) ? std::string(".") : self.substr(0, slash);
+    }
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) output = argv[++i];
         else if (strcmp(argv[i], "--no-pp") == 0) no_pp = true;

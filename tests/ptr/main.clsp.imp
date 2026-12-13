@@ -27,8 +27,8 @@ func main() -> int {
 
     q: pair;
     r: ref pair = &q;
-    r->a = 7;
-    r->b = 9;
+    r.a = 7;
+    r.b = 9;
     printf("pair %d+%d=%d\n", q.a, q.b, q.a + q.b);
     return 0;
 }

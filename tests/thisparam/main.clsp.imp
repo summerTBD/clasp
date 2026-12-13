@@ -7,16 +7,16 @@ class Square {
 
     /* 显式 this —— 就是一个普通参数 */
     func area(this: ref Square) -> int {
-        return this->side * this->side;
+        return this.side * this.side;
     }
 
     func grow(this: ref Square, k: int) -> void {
-        this->side += k;
+        this.side += k;
     }
 
     /* 换个名字也一样,因为它是普通参数 */
     func perimeter(self: ref Square) -> int {
-        return self->side * 4;
+        return self.side * 4;
     }
 
     /* 旧的隐式形式仍然可用 */

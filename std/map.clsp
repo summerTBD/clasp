@@ -20,53 +20,53 @@ namespace map {
     func new(m: ref Map, ksz: long, vsz: long, nb: long,
              hash: fn(ref void) -> long, eq: fn(ref void, ref void) -> int) -> void {
         if (nb < 8) { nb = 8; }
-        m->buckets = (ref ref void)malloc(nb * sizeof(long));
-        m->nb    = nb;
-        m->ksz   = ksz;
-        m->vsz   = vsz;
-        m->count = 0;
-        m->hash  = hash;
-        m->eq    = eq;
+        m.buckets = (ref ref void)malloc(nb * sizeof(long));
+        m.nb    = nb;
+        m.ksz   = ksz;
+        m.vsz   = vsz;
+        m.count = 0;
+        m.hash  = hash;
+        m.eq    = eq;
         j: long = 0;
-        while (j < nb) { deref(m->buckets + j) = null; j = j + 1; }
+        while (j < nb) { deref(m.buckets + j) = null; j = j + 1; }
     }
 
-    func count(m: ref Map) -> long { return m->count; }
+    func count(m: ref Map) -> long { return m.count; }
 
     func key_of(e: ref byte) -> ref void { return e + 8; }
 
-    func val_of(m: ref Map, e: ref byte) -> ref void { return e + 8 + m->ksz; }
+    func val_of(m: ref Map, e: ref byte) -> ref void { return e + 8 + m.ksz; }
 
     func put(m: ref Map, k: ref void, v: ref void) -> void {
-        hf := m->hash;
+        hf := m.hash;
         h: long = hf(k);
-        idx: long = h % m->nb;
+        idx: long = h % m.nb;
         if (idx < 0) { idx = 0 - idx; }
-        slot: ref ref void = m->buckets + idx;
+        slot: ref ref void = m.buckets + idx;
         e: ref byte = (ref byte)deref(slot);
-        ef := m->eq;
+        ef := m.eq;
         while (e != null) {
             if (ef(k, key_of(e)) != 0) {
-                memcpy(val_of(m, e), v, m->vsz);
+                memcpy(val_of(m, e), v, m.vsz);
                 return;
             }
             e = (ref byte)deref((ref ref void)e);
         }
-        ne: ref byte = (ref byte)malloc(8 + m->ksz + m->vsz);
+        ne: ref byte = (ref byte)malloc(8 + m.ksz + m.vsz);
         deref((ref ref void)ne) = deref(slot);
-        memcpy(key_of(ne), k, m->ksz);
-        memcpy(val_of(m, ne), v, m->vsz);
+        memcpy(key_of(ne), k, m.ksz);
+        memcpy(val_of(m, ne), v, m.vsz);
         deref(slot) = ne;
-        m->count = m->count + 1;
+        m.count = m.count + 1;
     }
 
     func get(m: ref Map, k: ref void) -> ref void {
-        hf := m->hash;
+        hf := m.hash;
         h: long = hf(k);
-        idx: long = h % m->nb;
+        idx: long = h % m.nb;
         if (idx < 0) { idx = 0 - idx; }
-        e: ref byte = (ref byte)deref(m->buckets + idx);
-        ef := m->eq;
+        e: ref byte = (ref byte)deref(m.buckets + idx);
+        ef := m.eq;
         while (e != null) {
             if (ef(k, key_of(e)) != 0) { return val_of(m, e); }
             e = (ref byte)deref((ref ref void)e);

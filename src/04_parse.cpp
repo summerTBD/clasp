@@ -494,14 +494,15 @@ static Node *postfix_tail(Node *n)
             n = x;
             continue;
         }
-        bool arrow = false;
-        if (is_punct(peek(), ".")) { next(); }
-        else if (is_punct(peek(), "->")) { next(); arrow = true; }
-        else break;
+        if (is_punct(peek(), "->"))
+            die("use '.' instead of '->' -- pointers dereference automatically (p.x)");
+        if (!is_punct(peek(), ".")) break;
+        next();   /* 成员访问只有 `.`:指针自动解引用,不需要 -> */
 
         char *nm  = expect_ident();
-        Type *st  = arrow ? n->ty->base : n->ty;
-        if (!st || st->kind != TY_STRUCT) die("'%s' is not a class type", n->name ? n->name : "?");
+        /* p.x 里 p 是指针时自动退一层(和 Go 一样,codegen 早就支持了) */
+        bool  was_ptr = (n->ty->kind == TY_PTR);
+        Type *st  = was_ptr ? n->ty->base : n->ty;
         int idx = -1;
         for (int i = 0; i < st->fields.size(); i++)
             if (strcmp(st->fields[i].name, nm) == 0) idx = i;
@@ -517,7 +518,7 @@ static Node *postfix_tail(Node *n)
             call->lhs            = n;
             call->field          = mi;
             call->name           = nm;
-            call->is_method_call = arrow; /* 复用:接收者是不是指针 */
+            call->is_method_call = was_ptr; /* 接收者是不是指针 */
             if (!accept(")")) {
                 do {
                     call->args = push(call->args, assign());
@@ -536,7 +537,7 @@ static Node *postfix_tail(Node *n)
             Node *call = new_node(ND_CALL, f->ret);
             call->fn = f;
             call->is_method_call = true;
-            if (!arrow) {
+            if (!was_ptr) {
                 Node *a = new_node(ND_ADDR, ptr_to(st));
                 a->lhs = n;
                 call->args = push(call->args, a);
@@ -555,7 +556,7 @@ static Node *postfix_tail(Node *n)
         }
         if (idx < 0) die("class %s has no field %s", st->name, nm);
         if (idx < 0) die("class %s has no field %s", st->name, nm);
-        Node *d = arrow ? ({ Node *x = new_node(ND_DEREF, st); x->lhs = n; x; }) : n;
+        Node *d = n;   /* gen_addr 会处理指针接收者 */
         Node *m = new_node(ND_MEMBER, st->fields[idx].ty);
         m->lhs  = d;
         m->field = idx;

@@ -80,7 +80,13 @@ static void gen_addr(Node *n)
         rty = ptr_to(n->local->ty);
         return;
     case ND_MEMBER: {
-        gen_addr(n->lhs);
+        /* 接收者是指针时先取值(p.x 自动解引用);否则取它的地址 */
+        if (n->lhs->ty->kind == TY_PTR) {
+            gen_expr(n->lhs);
+            rv_is_addr = false;
+        } else {
+            gen_addr(n->lhs);
+        }
         Type *st = n->lhs->ty->kind == TY_PTR ? n->lhs->ty->base : n->lhs->ty;
         char *t  = tmp();
         emit("  %s = getelementptr %s, ptr %s, i32 0, i32 %d", t, ir_type(st), rv, n->field);
@@ -1058,7 +1064,8 @@ static char *preprocess(const char *path)
 
     size_t cut = dir.find_last_of("/\\");
     if (cut != std::string::npos && cut > 0) dir.resize(cut);
-    std::string cmd = "clang -E -I\"" + dir + "\" -I\"" + dir + "/..\" -I. -x c \"" + srcfile + "\" -o \"" + tmp + "\"";
+    std::string cmd = "clang -E -I\"" + dir + "\" -I\"" + dir + "/..\" -I. -I\"" +
+                      g_exe_dir + "\" -x c \"" + srcfile + "\" -o \"" + tmp + "\"";
     if (system(cmd.c_str()) != 0) die("preprocessing failed (clang -E); clang must be on PATH");
     return read_entire(tmp.c_str(), NULL);
 }
