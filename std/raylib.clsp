@@ -1,16 +1,19 @@
-/* std/raylib.clsp —— raylib 的声明层
- * 只要 ABI 相同,一行 extern 就够;链接时传 --link "-lraylib" */
+/* std/raylib.clsp —— raylib 5.5 的声明层(ABI 相同,一行一个) */
+
+struct Color { r: byte; g: byte; b: byte; a: byte; };
 
 extern InitWindow(w: int, h: int, title: ref char) -> void;
-extern WindowShouldClose() -> bool;
 extern CloseWindow() -> void;
+extern WindowShouldClose() -> bool;
+extern SetTargetFPS(fps: int) -> void;
+extern GetTime() -> double;
+extern SetRandomSeed(seed: uint32) -> void;
+extern GetRandomValue(a: int, b: int) -> int;
+
 extern BeginDrawing() -> void;
 extern EndDrawing() -> void;
-extern ClearBackground(c: struct Color) -> void;
-extern DrawRectangle(x: int, y: int, w: int, h: int, c: struct Color) -> void;
-extern DrawText(text: ref char, x: int, y: int, size: int, c: struct Color) -> void;
-extern SetTargetFPS(fps: int) -> void;
-extern GetFrameTime() -> float;
-extern IsKeyDown(key: int) -> bool;
+extern ClearBackground(c: Color) -> void;
+extern DrawRectangle(x: int, y: int, w: int, h: int, c: Color) -> void;
+extern DrawText(text: ref char, x: int, y: int, size: int, c: Color) -> void;
 extern IsKeyPressed(key: int) -> bool;
-extern GetRandomValue(a: int, b: int) -> int;
+extern DrawFPS(x: int, y: int) -> void;

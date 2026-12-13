@@ -1009,20 +1009,6 @@ static char *load_package(const char *dir, bool no_pp)
     }
     char *all = xmalloc(total + 4096);
     all[0] = 0;
-    /* package 内 extern 声明统一提到最前:这样谁先被读到都能用 */
-    for (int i = 0; i < n; i++) {
-        const char *p = parts[i];
-        while (*p) {
-            const char *e = strchr(p, '\n');
-            if (!e) e = p + strlen(p);
-            if (strncmp(p, "extern ", 7) == 0) {
-                size_t L = (size_t)(e - p);
-                memcpy(all + strlen(all), p, L);
-                strcat(all, "\n");
-            }
-            p = (*e == '\n') ? e + 1 : e;
-        }
-    }
     for (int i = 0; i < n; i++) strcat(all, parts[i]);
     return all;
 }

@@ -1,0 +1,123 @@
+/* 贪吃蛇 —— raylib + clasp
+ * 编译:clasp . -o snake.exe --link "-L<raylib目录> -lraylib -lwinmm -lgdi32 -lopengl32 -lshell32" */
+
+#include "std/libc.clsp"
+#include "std/num.clsp"
+#include "std/raylib.clsp"
+
+GRID: int = 20;        /* 20 x 20 格 */
+CELL: int = 24;        /* 每格 24 像素 */
+MAXLEN: int = 400;
+
+/* 方向键(GLM 的键值) */
+K_UP: int = 265;
+K_DOWN: int = 264;
+K_LEFT: int = 263;
+K_RIGHT: int = 262;
+K_ESC: int = 256;
+
+/* Color 构造器 —— 我们的语言没有 Color{...} 字面量 */
+func rgb(r: byte, g: byte, b: byte, a: byte) -> Color {
+    c: Color;
+    c.r = r;
+    c.g = g;
+    c.b = b;
+    c.a = a;
+    return c;
+}
+
+func main() -> int {
+    InitWindow(GRID * CELL, GRID * CELL + 32, "snake - clasp + raylib");
+    SetTargetFPS(60);
+    SetRandomSeed((uint32)(GetTime() * 1000000.0));
+
+    sx: int[400];
+    sy: int[400];
+    len: int = 3;
+    sx[0] = 10; sy[0] = 10;
+    sx[1] = 9;  sy[1] = 10;
+    sx[2] = 8;  sy[2] = 10;
+
+    dx: int = 1;
+    dy: int = 0;
+    fx: int = GetRandomValue(0, GRID - 1);
+    fy: int = GetRandomValue(0, GRID - 1);
+    score: int = 0;
+    tick: int = 0;
+    over: bool = false;
+
+    while (!WindowShouldClose()) {
+        if (IsKeyPressed(K_ESC)) { break; }
+
+        /* 输入:不能 180 度掉头 */
+        if (!over) {
+            if (IsKeyPressed(K_UP)    && dy == 0) { dx = 0;  dy = -1; }
+            if (IsKeyPressed(K_DOWN)  && dy == 0) { dx = 0;  dy = 1;  }
+            if (IsKeyPressed(K_LEFT)  && dx == 0) { dx = -1; dy = 0;  }
+            if (IsKeyPressed(K_RIGHT) && dx == 0) { dx = 1;  dy = 0;  }
+        }
+
+        /* 每 8 帧走一步(60fps 下约 7.5 步/秒) */
+        tick = tick + 1;
+        if (!over && tick >= 8) {
+            tick = 0;
+            hx: int = sx[0] + dx;
+            hy: int = sy[0] + dy;
+
+            if (hx < 0 || hx >= GRID || hy < 0 || hy >= GRID) { over = true; }
+
+            i: int = 0;
+            while (i < len && !over) {
+                if (sx[i] == hx && sy[i] == hy) { over = true; }
+                i = i + 1;
+            }
+
+            if (!over) {
+                /* 从尾部往前挪,头部写新位置 */
+                i = len - 1;
+                while (i > 0) { sx[i] = sx[i-1]; sy[i] = sy[i-1]; i = i - 1; }
+                sx[0] = hx;
+                sy[0] = hy;
+
+                if (hx == fx && hy == fy) {
+                    if (len < 400) { len = len + 1; }
+                    score = score + 1;
+                    fx = GetRandomValue(0, GRID - 1);
+                    fy = GetRandomValue(0, GRID - 1);
+                }
+            }
+        }
+
+        BeginDrawing();
+        ClearBackground(rgb(18, 18, 24, 255));
+
+        /* 食物:红色方块,稍微内缩一点 */
+        DrawRectangle(fx * CELL + 3, fy * CELL + 3, CELL - 6, CELL - 6,
+                      rgb(230, 70, 70, 255));
+
+        /* 蛇:头部亮绿,身体深绿 */
+        i: int = 0;
+        while (i < len) {
+            if (i != 0) {
+                DrawRectangle(sx[i] * CELL + 1, sy[i] * CELL + 1, CELL - 2, CELL - 2, rgb(60, 190, 110, 255));
+            } else {
+                DrawRectangle(sx[i] * CELL + 1, sy[i] * CELL + 1, CELL - 2, CELL - 2, rgb(120, 240, 140, 255));
+            }
+            i = i + 1;
+        }
+
+        /* 状态栏 */
+        txt: char[64];
+        itoa(score, txt);
+        DrawText("score:", 8, GRID * CELL + 8, 20, rgb(200, 200, 200, 255));
+        DrawText(txt, 76, GRID * CELL + 8, 20, rgb(255, 255, 120, 255));
+        if (over) {
+            DrawText("GAME OVER - Esc to quit", 60, GRID * CELL / 2, 24,
+                     rgb(255, 90, 90, 255));
+        }
+        EndDrawing();
+    }
+
+    CloseWindow();
+    return 0;
+}
