@@ -30,6 +30,7 @@ struct CirSlot {
     int   id;
     Type *ty;
     const char *name;
+    bool  is_global = false;   /* 全局变量:降级时变成 GlobalVariable 而不是 alloca */
 };
 
 enum CirOp {
@@ -196,6 +197,10 @@ static void cir_print_into(FILE *o, const CirProgram &p)
         /* 非参数槽:栈上分配 */
         for (size_t si = 0; si < f.slots.size(); si++) {
             const CirSlot &s = f.slots[si];
+            if (s.is_global) {
+                fprintf(o, "    global %%%s =%s\n", s.name ? s.name : "?", cir_ty(s.ty));
+                continue;
+            }
             bool is_param = false;
             for (size_t k = 0; k < f.params.size(); k++)
                 if (f.params[k].id == s.id) is_param = true;

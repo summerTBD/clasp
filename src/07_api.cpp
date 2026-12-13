@@ -39,7 +39,14 @@ static CirVal cir_expr(CirCtx &c, Node *n)
 
     case ND_VAR: {
         auto it = c.slots.find(n->local);
-        if (it == c.slots.end()) die("cir: unknown variable %s", n->name ? n->name : "?");
+        /* 全局变量(顶层声明):第一次用到时登记成全局槽 */
+        if (it == c.slots.end()) {
+            CirSlot g = cir_newslot(*c.f, n->ty, n->name);
+            g.is_global = true;
+            c.f->slots.push_back(g);
+            c.slots[n->local] = g;
+            it = c.slots.find(n->local);
+        }
         CirVal d = cir_newval(*c.f, n->ty);
         CirInstr &in = cir_emit(*c.b, CI_LOAD);
         in.dst  = d;
@@ -50,12 +57,32 @@ static CirVal cir_expr(CirCtx &c, Node *n)
     case ND_ASSIGN: {
         CirVal v = cir_expr(c, n->rhs);
         auto it = c.slots.find(n->lhs->local);
-        if (it == c.slots.end()) die("cir: assign to unknown variable");
+        /* 全局变量还没被读到过:这里补登记 */
+        if (it == c.slots.end()) {
+            CirSlot g = cir_newslot(*c.f, n->lhs->ty, n->lhs->name);
+            g.is_global = true;
+            c.f->slots.push_back(g);
+            c.slots[n->lhs->local] = g;
+            it = c.slots.find(n->lhs->local);
+        }
         CirInstr &in = cir_emit(*c.b, CI_STORE);
         in.slot = it->second;
         in.a    = v;
         return v;
     }
+
+    /* ref(x):变量直接给出它的槽地址(负 id),全局变量也一样 */
+    case ND_ADDR: {
+        if (n->lhs && n->lhs->kind == ND_VAR) {
+            auto it = c.slots.find(n->lhs->local);
+            if (it != c.slots.end()) return CirVal{-it->second.id, ptr_to(it->second.ty)};
+        }
+        return cir_expr(c, n->lhs);   /* 已经是指针就原样返回 */
+    }
+
+    /* deref(p):p 本身就是地址,直接当值用 */
+    case ND_DEREF:
+        return cir_expr(c, n->lhs);
 
     case ND_DECL: {
         Type *t = n->ty;
