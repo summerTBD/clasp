@@ -497,6 +497,13 @@ static void cir_lower(CirFunc &f, Func *src)
      * 之前放在块里,跨块查不到就静默拿到 nullptr,CreateCall 直接崩。 */
     std::map<int, llvm::Value *> vals;
     auto getval = [&](CirVal v) -> llvm::Value * {
+        /* 负 id = 槽的地址(ref(x) 的结果),直接查槽 */
+        if (v.id < 0) {
+            auto it3 = slotmap.find(-v.id);
+            if (it3 == slotmap.end())
+                die("cir: slot %d used but never allocated", -v.id);
+            return it3->second;
+        }
         auto it2 = vals.find(v.id);
         if (it2 == vals.end() || !it2->second)
             die("cir: %%t%d used but never defined", v.id);
