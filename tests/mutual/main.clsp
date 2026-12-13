@@ -1,0 +1,19 @@
+#include "std/libc.clsp"
+
+/* declare = 声明(定义在本包后面);extern = 声明(定义在别处,比如 C 库) */
+declare b(n: int) -> int;
+
+func a(n: int) -> int {
+    if (n <= 0) { return 0; }
+    return b(n - 1) + 1;
+}
+
+func b(n: int) -> int {
+    if (n <= 0) { return 100; }
+    return a(n - 1) + 2;
+}
+
+func main() -> int {
+    printf("a(3)=%d b(3)=%d\n", a(3), b(3));
+    return 0;
+}

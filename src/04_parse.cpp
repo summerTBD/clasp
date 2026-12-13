@@ -1511,7 +1511,8 @@ _start:
             continue;
         }
         /* extern 允许新形状:extern name(params) -> ret;  —— 走数学形式 */
-        if (is_ident(peek(), "extern") && toks[tok_i + 1].kind == TK_IDENT &&
+        if ((is_ident(peek(), "extern") || is_ident(peek(), "declare")) &&
+            toks[tok_i + 1].kind == TK_IDENT &&
             is_punct(&toks[tok_i + 2], "(")) {
             next();
             is_extern_prefix = true;
