@@ -1531,6 +1531,8 @@ _start:
         if (accept("interface")) {
             char *nm = expect_ident();
             Type *st = new_class(nm);
+        g_ns_names.push_back(nm);
+            g_ns_names.push_back(nm);   /* class 也能当 namespace */
             st->is_iface = true;
             st->size     = 16;
             st->align    = 8;
@@ -1674,6 +1676,8 @@ _start:
             next(); /* class / struct */
             char *nm = expect_ident();
             Type *st = new_class(nm);
+        g_ns_names.push_back(nm);
+            g_ns_names.push_back(nm);   /* class 也能当 namespace */
             expect("{");
             while (!accept("}")) {
                 if (is_class && accept("~")) {
