@@ -15,6 +15,16 @@ static int   g_nloop; /* rv 是地址(左值)还是聚合值 */
 static void cast_to(Type *to)
 {
     if (!to || !rty) return;
+    /* 指向结构体的指针 -> 结构体值:load 出来。
+     * 这正是"按值传参/按值返回"需要的转换,ABI 分类交给 LLVM。 */
+    if (to->kind == TY_STRUCT && rty->kind == TY_PTR && rty->base->kind == TY_STRUCT) {
+        char *t = tmp();
+        emit("  %s = load %s, ptr %s", t, ir_type(to), rv);
+        rv  = t;
+        rty = to;
+        rv_is_addr = false;
+        return;
+    }
     /* C99 _Bool:任何非零赋值进来都归一化成 1 */
     if (to->is_bool && !rty->is_bool) {
         char *c = tmp();
