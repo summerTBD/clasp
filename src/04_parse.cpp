@@ -284,6 +284,12 @@ static Node *primary(void)
     if (t->kind == TK_IDENT) {
         next();
         char *name = t->text;
+        /* math.abs(5) —— 名字是命名空间就用 . 走限定查找,和成员访问同一个符号 */
+        while (is_punct(peek(), ".") && toks[tok_i + 1].kind == TK_IDENT && is_namespace(name)) {
+            next();
+            char *part = expect_ident();
+            name = sym2(name, part);
+        }
         /* a::b::c -> a_b_c —— 编译期解析,不经过符号表的隐式规则 */
         while (is_punct(peek(), "::") && toks[tok_i + 1].kind == TK_IDENT) {
             next();
@@ -1435,6 +1441,7 @@ _start:
             next();
             char *ns = expect_ident();
             expect("{");
+            g_ns_names.push_back(qualified(ns));   /* 完整名:math$bits */
             g_ns_stack.push_back(ns);
             continue;
         }

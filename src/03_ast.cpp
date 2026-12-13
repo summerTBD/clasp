@@ -210,6 +210,14 @@ static char *sym3(const char *a, const char *b, const char *c)
 
 /* namespace 前缀栈:定义时把名字拼成 ns_name */
 static std::vector<std::string> g_ns_stack;
+static std::vector<std::string> g_ns_names;   /* 已声明的命名空间(含嵌套的完整名) */
+
+static bool is_namespace(const char *n)
+{
+    for (size_t i = 0; i < g_ns_names.size(); i++)
+        if (g_ns_names[i] == n) return true;
+    return false;
+}
 
 static char *qualified(const char *n)
 {
