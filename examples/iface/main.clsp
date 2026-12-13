@@ -1,0 +1,41 @@
+#include "std/libc.clsp"
+
+interface Shape {
+    int      area(this);
+    ref char name(this);
+};
+
+class Square {
+    side: int;
+    func init(this: ref Square, s: int) -> void { this->side = s; }
+};
+
+class Rect {
+    w: int;
+    h: int;
+    func init(this: ref Rect, w: int, h: int) -> void { this->w = w; this->h = h; }
+};
+
+impl Shape for Square {
+    int area(this) { return this->side * this->side; }
+    ref char name(this) { return "square"; }
+};
+
+impl Shape for Rect {
+    int area(this) { return this->w * this->h; }
+    ref char name(this) { return "rect"; }
+};
+
+func main() -> int {
+    sq: Square;
+    sq.init(5);
+    r: Rect;
+    r.init(3, 4);
+
+    Shape a = Square_as_Shape(ref(sq));
+    Shape b = Rect_as_Shape(ref(r));
+
+    printf("%s area=%d\n", a.name(), a.area());
+    printf("%s area=%d\n", b.name(), b.area());
+    return 0;
+}
