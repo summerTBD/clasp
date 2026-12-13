@@ -84,6 +84,74 @@ static CirVal cir_expr(CirCtx &c, Node *n)
     case ND_DEREF:
         return cir_expr(c, n->lhs);
 
+    /* p.x:先拿到 p 的地址,再按字段号取 */
+    case ND_MEMBER: {
+        CirVal base;
+        if (n->lhs->ty->kind == TY_PTR) {
+            base = cir_expr(c, n->lhs);          /* 已经是指针 */
+        } else if (n->lhs->kind == ND_VAR) {
+            auto it = c.slots.find(n->lhs->local);
+            if (it == c.slots.end()) die("cir: member of unknown variable");
+            base = CirVal{-it->second.id, ptr_to(it->second.ty)};
+        } else {
+            die("cir: member base not supported");
+        }
+
+        CirVal d = cir_newval(*c.f, ptr_to(n->ty));
+        CirInstr &g = cir_emit(*c.b, CI_GEP);
+        g.dst   = d;
+        g.a     = base;
+        g.index = n->field;
+
+        CirVal v = cir_newval(*c.f, n->ty);
+        CirInstr &in = cir_emit(*c.b, CI_LOAD);
+        in.dst = v;
+        in.a   = d;
+        return v;
+    }
+
+    /* a[i] */
+    case ND_INDEX: {
+        CirVal base = cir_expr(c, n->lhs);
+        CirVal idx  = cir_expr(c, n->rhs);
+
+        CirVal d = cir_newval(*c.f, ptr_to(n->ty));
+        CirInstr &g = cir_emit(*c.b, CI_GEP);
+        g.dst   = d;
+        g.a     = base;
+        g.b     = idx;
+        g.index = -2;                 /* 动态下标 */
+
+        CirVal v = cir_newval(*c.f, n->ty);
+        CirInstr &in = cir_emit(*c.b, CI_LOAD);
+        in.dst = v;
+        in.a   = d;
+        return v;
+    }
+
+    /* (T)x */
+    case ND_CAST: {
+        CirVal a = cir_expr(c, n->lhs);
+        Type *from = n->lhs->ty, *to = n->ty;
+        CirVal d = cir_newval(*c.f, to);
+        CirInstr &in = cir_emit(*c.b, CI_CAST);
+        in.dst = d;
+        in.a   = a;
+        bool ff = from->kind == TY_F32 || from->kind == TY_F64;
+        bool tf = to->kind == TY_F32 || to->kind == TY_F64;
+        bool fp = from->kind == TY_PTR, tp = to->kind == TY_PTR;
+        if (ff && tf)              in.cast = (from->size < to->size) ? CV_FPEXT : CV_FPTRUNC;
+        else if (ff && !tf)        in.cast = CV_FPTOSI;
+        else if (!ff && tf)        in.cast = CV_SITOFp;
+        else if (fp && !tp)        in.cast = CV_PTRTOINT;
+        else if (!fp && tp)        in.cast = CV_INTTOPTR;
+        else if (from->size > to->size) in.cast = CV_TRUNC;
+        else if (from->size < to->size)
+            in.cast = type_is_unsigned(from) ? CV_ZEXT : CV_SEXT;
+        else in.cast = CV_BITCAST;
+        return d;
+    }
+
     case ND_DECL: {
         Type *t = n->ty;
         CirSlot s = cir_newslot(*c.f, t, n->name);
@@ -127,6 +195,12 @@ static CirVal cir_expr(CirCtx &c, Node *n)
         in.callee     = n->fn ? n->fn->ir_name : n->name;
         in.callee_ret = n->ty;
         in.args       = argv;
+
+        /* 声明的形参类型(变参函数必须按这个建声明,不能按实参) */
+        if (n->fn) {
+            in.callee_variadic = n->fn->variadic;
+            for (int k = 0; k < n->fn->nparams; k++) in.callee_params.push_back(n->fn->params[k]);
+        }
         return d;
     }
 
@@ -450,8 +524,15 @@ static void cir_lower(CirFunc &f, Func *src)
                 llvm::Function *callee = in.callee ? g_mod->getFunction(in.callee) : nullptr;
                 if (!callee) {
                     std::vector<llvm::Type *> at;
-                    for (size_t k = 0; k < av.size(); k++) at.push_back(av[k]->getType());
-                    auto *ft = llvm::FunctionType::get(api_type(in.callee_ret), at, false);
+                    if (!in.callee_params.empty()) {
+                        /* 有声明:按声明的形参类型 + 变参标记 */
+                        for (size_t k = 0; k < in.callee_params.size(); k++)
+                            at.push_back(api_type(in.callee_params[k]));
+                    } else {
+                        for (size_t k = 0; k < av.size(); k++) at.push_back(av[k]->getType());
+                    }
+                    auto *ft = llvm::FunctionType::get(api_type(in.callee_ret), at,
+                                                       in.callee_variadic);
                     callee = llvm::Function::Create(ft, llvm::Function::ExternalLinkage,
                                                     in.callee ? in.callee : "", g_mod.get());
                 }
@@ -478,6 +559,44 @@ static void cir_lower(CirFunc &f, Func *src)
                 vals[in.dst.id] = r;
                 break;
             }
+            /* 成员/下标:一条 GEP */
+            case CI_GEP: {
+                llvm::Value *base = getval(in.a);
+                llvm::Value *r = nullptr;
+                if (in.index >= 0) {
+                    Type *st = in.dst.ty->base;
+                    r = g_b->CreateStructGEP(api_type(st), base, (unsigned)in.index, "member");
+                } else {
+                    llvm::Value *idx = getval(in.b);
+                    if (!idx->getType()->isIntegerTy(64))
+                        idx = g_b->CreateSExt(idx, g_b->getInt64Ty());
+                    r = g_b->CreateGEP(api_type(in.dst.ty->base), base, idx, "index");
+                }
+                vals[in.dst.id] = r;
+                break;
+            }
+
+            /* 类型转换 */
+            case CI_CAST: {
+                llvm::Value *x  = getval(in.a);
+                llvm::Type  *to = api_type(in.dst.ty);
+                llvm::Value *r  = nullptr;
+                switch (in.cast) {
+                case CV_TRUNC:    r = g_b->CreateTrunc(x, to); break;
+                case CV_ZEXT:     r = g_b->CreateZExt(x, to); break;
+                case CV_SEXT:     r = g_b->CreateSExt(x, to); break;
+                case CV_BITCAST:  r = g_b->CreateBitCast(x, to); break;
+                case CV_FPTOSI:   r = g_b->CreateFPToSI(x, to); break;
+                case CV_SITOFp:   r = g_b->CreateSIToFP(x, to); break;
+                case CV_PTRTOINT: r = g_b->CreatePtrToInt(x, to); break;
+                case CV_INTTOPTR: r = g_b->CreateIntToPtr(x, to); break;
+                case CV_FPTRUNC:  r = g_b->CreateFPTrunc(x, to); break;
+                default:          r = g_b->CreateFPExt(x, to); break;
+                }
+                vals[in.dst.id] = r;
+                break;
+            }
+
             case CI_CMP: {
                 llvm::Value *x = vals[in.a.id], *y = vals[in.b.id];
                 bool un = type_is_unsigned(in.a.ty);

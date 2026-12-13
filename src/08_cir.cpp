@@ -33,10 +33,33 @@ struct CirSlot {
     bool  is_global = false;   /* 全局变量:降级时变成 GlobalVariable 而不是 alloca */
 };
 
+/* 转换种类(和 LLVM 的指令名一一对应) */
+enum CirCast { CV_TRUNC, CV_ZEXT, CV_SEXT, CV_BITCAST,
+               CV_FPTOSI, CV_SITOFp, CV_PTRTOINT, CV_INTTOPTR,
+               CV_FPTRUNC, CV_FPEXT };
+
+static const char *cir_cast_name(int k)
+{
+    switch (k) {
+    case CV_TRUNC:    return "trunc";
+    case CV_ZEXT:     return "zext";
+    case CV_SEXT:     return "sext";
+    case CV_BITCAST:  return "bitcast";
+    case CV_FPTOSI:   return "fptosi";
+    case CV_SITOFp:   return "sitofp";
+    case CV_PTRTOINT: return "ptrtoint";
+    case CV_INTTOPTR: return "inttoptr";
+    case CV_FPTRUNC:  return "fptrunc";
+    default:          return "fpext";
+    }
+}
+
 enum CirOp {
     CI_CONST,      /* t = const <imm>            */
     CI_LOAD,       /* t = load slot              */
     CI_STORE,      /* set slot, t                */
+    CI_GEP,        /* t = gep base, <index>      */
+    CI_CAST,       /* t = <trunc|zext|sext|…> a  */
     CI_BINOP,      /* t = <op> a, b              */
     CI_CMP,        /* t = <op> a, b              */
     CI_CALL,       /* t = call f(a, b, ...)      */
@@ -56,9 +79,15 @@ struct CirInstr {
     std::vector<CirVal> args;      /* 实参(每个都带类型,C 兼容需要) */
     const char *callee = nullptr;  /* 目标符号 */
     Type  *callee_ret = nullptr;   /* 目标返回类型 */
+    std::vector<Type *> callee_params;  /* 声明的形参类型(变参也要用它) */
+    bool   callee_variadic = false;
 
     /* --- 字符串常量 --- */
     int    strid = -1;             /* CI_MOVE 且是字符串时:全局池下标 */
+
+    /* --- gep / cast --- */
+    int    index = -1;             /* CI_GEP:>=0 是字段号,-2 是动态下标 */
+    int    cast  = 0;              /* CI_CAST:CV_* */
 };
 
 struct CirBlock {
@@ -231,6 +260,24 @@ static void cir_print_into(FILE *o, const CirProgram &p)
                     fprintf(o, "    store ");
                     cir_operand(o, consts, in.a);
                     fprintf(o, ", %%%s\n", in.slot.name ? in.slot.name : "?");
+                    break;
+                case CI_GEP:
+                    fprintf(o, "    %%t%d =ptr ", in.dst.id);
+                    fprintf(o, "%s ", in.index >= 0 ? "member" : "index");
+                    cir_operand(o, consts, in.a);
+                    if (in.index >= 0) {
+                        fprintf(o, ", %d", in.index);
+                    } else {
+                        fprintf(o, ", ");
+                        cir_operand(o, consts, in.b);
+                    }
+                    fprintf(o, "\n");
+                    break;
+                case CI_CAST:
+                    fprintf(o, "    %%t%d =%s %s ", in.dst.id, cir_ty(in.dst.ty),
+                            cir_cast_name(in.cast));
+                    cir_operand(o, consts, in.a);
+                    fprintf(o, "\n");
                     break;
                 case CI_BINOP:
                     fprintf(o, "    %%t%d =%s %s ", in.dst.id, cir_ty(in.dst.ty),
