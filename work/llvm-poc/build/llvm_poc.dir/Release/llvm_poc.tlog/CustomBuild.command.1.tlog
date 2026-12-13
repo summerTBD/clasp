@@ -1,0 +1,10 @@
+^D:\_PROJECT\CLASP\WORK\LLVM-POC\CMAKELISTS.TXT
+setlocal
+E:\Dev_Evens\_CMake\bin\cmake.exe -SD:/_project/clasp/work/llvm-poc -BD:/_project/clasp/work/llvm-poc/build --check-stamp-file D:/_project/clasp/work/llvm-poc/build/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd

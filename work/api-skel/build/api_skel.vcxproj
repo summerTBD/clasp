@@ -1,0 +1,381 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="18.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <PreferredToolArchitecture>x64</PreferredToolArchitecture>
+  </PropertyGroup>
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="MinSizeRel|x64">
+      <Configuration>MinSizeRel</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="RelWithDebInfo|x64">
+      <Configuration>RelWithDebInfo</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{C18FD009-7785-31C4-AADA-51ADE870802A}</ProjectGuid>
+    <Keyword>Win32Proj</Keyword>
+    <WindowsTargetPlatformVersion>10.0.26100.0</WindowsTargetPlatformVersion>
+    <Platform>x64</Platform>
+    <ProjectName>api_skel</ProjectName>
+    <VCProjectUpgraderObjectName>NoUpgrade</VCProjectUpgraderObjectName>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <CharacterSet>MultiByte</CharacterSet>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <CharacterSet>MultiByte</CharacterSet>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <CharacterSet>MultiByte</CharacterSet>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <CharacterSet>MultiByte</CharacterSet>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup>
+    <_ProjectFileVersion>10.0.20506.1</_ProjectFileVersion>
+    <OutDir Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">D:\_project\clasp\work\api-skel\build\Debug\</OutDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">api_skel.dir\Debug\</IntDir>
+    <TargetName Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">api_skel</TargetName>
+    <TargetExt Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">.exe</TargetExt>
+    <LinkIncremental Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</LinkIncremental>
+    <GenerateManifest Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</GenerateManifest>
+    <OutDir Condition="'$(Configuration)|$(Platform)'=='Release|x64'">D:\_project\clasp\work\api-skel\build\Release\</OutDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='Release|x64'">api_skel.dir\Release\</IntDir>
+    <TargetName Condition="'$(Configuration)|$(Platform)'=='Release|x64'">api_skel</TargetName>
+    <TargetExt Condition="'$(Configuration)|$(Platform)'=='Release|x64'">.exe</TargetExt>
+    <LinkIncremental Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</LinkIncremental>
+    <GenerateManifest Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</GenerateManifest>
+    <OutDir Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">D:\_project\clasp\work\api-skel\build\MinSizeRel\</OutDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">api_skel.dir\MinSizeRel\</IntDir>
+    <TargetName Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">api_skel</TargetName>
+    <TargetExt Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">.exe</TargetExt>
+    <LinkIncremental Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">false</LinkIncremental>
+    <GenerateManifest Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">true</GenerateManifest>
+    <OutDir Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">D:\_project\clasp\work\api-skel\build\RelWithDebInfo\</OutDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">api_skel.dir\RelWithDebInfo\</IntDir>
+    <TargetName Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">api_skel</TargetName>
+    <TargetExt Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">.exe</TargetExt>
+    <LinkIncremental Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">true</LinkIncremental>
+    <GenerateManifest Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">true</GenerateManifest>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AssemblerListingLocation>$(IntDir)</AssemblerListingLocation>
+      <BasicRuntimeChecks>EnableFastChecks</BasicRuntimeChecks>
+      <BufferSecurityCheck></BufferSecurityCheck>
+      <CallingConvention></CallingConvention>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <FloatingPointModel></FloatingPointModel>
+      <ForceConformanceInForLoopScope></ForceConformanceInForLoopScope>
+      <InlineFunctionExpansion>Disabled</InlineFunctionExpansion>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <MinimalRebuild></MinimalRebuild>
+      <Optimization>Disabled</Optimization>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <RemoveUnreferencedCodeData></RemoveUnreferencedCodeData>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <SupportJustMyCode></SupportJustMyCode>
+      <TreatWChar_tAsBuiltInType></TreatWChar_tAsBuiltInType>
+      <UseFullPaths>false</UseFullPaths>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_WINDOWS;CMAKE_INTDIR="Debug"</PreprocessorDefinitions>
+      <ObjectFileName>$(IntDir)</ObjectFileName>
+      <ScanSourceForModuleDependencies>false</ScanSourceForModuleDependencies>
+    </ClCompile>
+    <ResourceCompile>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_DEBUG;_WINDOWS;CMAKE_INTDIR=\"Debug\"</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+    <Midl>
+      <AdditionalIncludeDirectories>E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+    <Link>
+      <AdditionalDependencies>E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMCore.lib;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMSupport.lib;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMBinaryFormat.lib;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMRemarks.lib;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMBitstreamReader.lib;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMTargetParser.lib;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMSupport.lib;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMDemangle.lib;psapi.lib;shell32.lib;ole32.lib;uuid.lib;advapi32.lib;ws2_32.lib;ntdll.lib;delayimp.lib;-delayload:shell32.dll;-delayload:ole32.dll;-INCLUDE:malloc;kernel32.lib;user32.lib;gdi32.lib;winspool.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;comdlg32.lib;advapi32.lib</AdditionalDependencies>
+      <AdditionalLibraryDirectories>%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalOptions>%(AdditionalOptions) /machine:x64</AdditionalOptions>
+      <DataExecutionPrevention></DataExecutionPrevention>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <IgnoreSpecificDefaultLibraries>%(IgnoreSpecificDefaultLibraries)</IgnoreSpecificDefaultLibraries>
+      <ImageHasSafeExceptionHandlers></ImageHasSafeExceptionHandlers>
+      <ImportLibrary>D:/_project/clasp/work/api-skel/build/Debug/api_skel.lib</ImportLibrary>
+      <LinkErrorReporting></LinkErrorReporting>
+      <ProgramDataBaseFile>D:/_project/clasp/work/api-skel/build/Debug/api_skel.pdb</ProgramDataBaseFile>
+      <RandomizedBaseAddress></RandomizedBaseAddress>
+      <SubSystem>Console</SubSystem>
+    </Link>
+    <ProjectReference>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AssemblerListingLocation>$(IntDir)</AssemblerListingLocation>
+      <BasicRuntimeChecks>Default</BasicRuntimeChecks>
+      <BufferSecurityCheck></BufferSecurityCheck>
+      <CallingConvention></CallingConvention>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <FloatingPointModel></FloatingPointModel>
+      <ForceConformanceInForLoopScope></ForceConformanceInForLoopScope>
+      <InlineFunctionExpansion>AnySuitable</InlineFunctionExpansion>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <MinimalRebuild></MinimalRebuild>
+      <Optimization>MaxSpeed</Optimization>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <RemoveUnreferencedCodeData></RemoveUnreferencedCodeData>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <SupportJustMyCode></SupportJustMyCode>
+      <TreatWChar_tAsBuiltInType></TreatWChar_tAsBuiltInType>
+      <UseFullPaths>false</UseFullPaths>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_WINDOWS;NDEBUG;CMAKE_INTDIR="Release"</PreprocessorDefinitions>
+      <ObjectFileName>$(IntDir)</ObjectFileName>
+      <DebugInformationFormat>
+      </DebugInformationFormat>
+      <ScanSourceForModuleDependencies>false</ScanSourceForModuleDependencies>
+    </ClCompile>
+    <ResourceCompile>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_WINDOWS;NDEBUG;CMAKE_INTDIR=\"Release\"</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+    <Midl>
+      <AdditionalIncludeDirectories>E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+    <Link>
+      <AdditionalDependencies>E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMCore.lib;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMSupport.lib;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMBinaryFormat.lib;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMRemarks.lib;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMBitstreamReader.lib;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMTargetParser.lib;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMSupport.lib;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMDemangle.lib;psapi.lib;shell32.lib;ole32.lib;uuid.lib;advapi32.lib;ws2_32.lib;ntdll.lib;delayimp.lib;-delayload:shell32.dll;-delayload:ole32.dll;-INCLUDE:malloc;kernel32.lib;user32.lib;gdi32.lib;winspool.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;comdlg32.lib;advapi32.lib</AdditionalDependencies>
+      <AdditionalLibraryDirectories>%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalOptions>%(AdditionalOptions) /machine:x64</AdditionalOptions>
+      <DataExecutionPrevention></DataExecutionPrevention>
+      <GenerateDebugInformation>false</GenerateDebugInformation>
+      <IgnoreSpecificDefaultLibraries>%(IgnoreSpecificDefaultLibraries)</IgnoreSpecificDefaultLibraries>
+      <ImageHasSafeExceptionHandlers></ImageHasSafeExceptionHandlers>
+      <ImportLibrary>D:/_project/clasp/work/api-skel/build/Release/api_skel.lib</ImportLibrary>
+      <LinkErrorReporting></LinkErrorReporting>
+      <ProgramDataBaseFile>D:/_project/clasp/work/api-skel/build/Release/api_skel.pdb</ProgramDataBaseFile>
+      <RandomizedBaseAddress></RandomizedBaseAddress>
+      <SubSystem>Console</SubSystem>
+    </Link>
+    <ProjectReference>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AssemblerListingLocation>$(IntDir)</AssemblerListingLocation>
+      <BasicRuntimeChecks>Default</BasicRuntimeChecks>
+      <BufferSecurityCheck></BufferSecurityCheck>
+      <CallingConvention></CallingConvention>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <FloatingPointModel></FloatingPointModel>
+      <ForceConformanceInForLoopScope></ForceConformanceInForLoopScope>
+      <InlineFunctionExpansion>OnlyExplicitInline</InlineFunctionExpansion>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <MinimalRebuild></MinimalRebuild>
+      <Optimization>MinSpace</Optimization>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <RemoveUnreferencedCodeData></RemoveUnreferencedCodeData>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <SupportJustMyCode></SupportJustMyCode>
+      <TreatWChar_tAsBuiltInType></TreatWChar_tAsBuiltInType>
+      <UseFullPaths>false</UseFullPaths>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_WINDOWS;NDEBUG;CMAKE_INTDIR="MinSizeRel"</PreprocessorDefinitions>
+      <ObjectFileName>$(IntDir)</ObjectFileName>
+      <DebugInformationFormat>
+      </DebugInformationFormat>
+      <ScanSourceForModuleDependencies>false</ScanSourceForModuleDependencies>
+    </ClCompile>
+    <ResourceCompile>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_WINDOWS;NDEBUG;CMAKE_INTDIR=\"MinSizeRel\"</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+    <Midl>
+      <AdditionalIncludeDirectories>E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+    <Link>
+      <AdditionalDependencies>E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMCore.lib;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMSupport.lib;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMBinaryFormat.lib;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMRemarks.lib;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMBitstreamReader.lib;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMTargetParser.lib;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMSupport.lib;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMDemangle.lib;psapi.lib;shell32.lib;ole32.lib;uuid.lib;advapi32.lib;ws2_32.lib;ntdll.lib;delayimp.lib;-delayload:shell32.dll;-delayload:ole32.dll;-INCLUDE:malloc;kernel32.lib;user32.lib;gdi32.lib;winspool.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;comdlg32.lib;advapi32.lib</AdditionalDependencies>
+      <AdditionalLibraryDirectories>%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalOptions>%(AdditionalOptions) /machine:x64</AdditionalOptions>
+      <DataExecutionPrevention></DataExecutionPrevention>
+      <GenerateDebugInformation>false</GenerateDebugInformation>
+      <IgnoreSpecificDefaultLibraries>%(IgnoreSpecificDefaultLibraries)</IgnoreSpecificDefaultLibraries>
+      <ImageHasSafeExceptionHandlers></ImageHasSafeExceptionHandlers>
+      <ImportLibrary>D:/_project/clasp/work/api-skel/build/MinSizeRel/api_skel.lib</ImportLibrary>
+      <LinkErrorReporting></LinkErrorReporting>
+      <ProgramDataBaseFile>D:/_project/clasp/work/api-skel/build/MinSizeRel/api_skel.pdb</ProgramDataBaseFile>
+      <RandomizedBaseAddress></RandomizedBaseAddress>
+      <SubSystem>Console</SubSystem>
+    </Link>
+    <ProjectReference>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AssemblerListingLocation>$(IntDir)</AssemblerListingLocation>
+      <BasicRuntimeChecks>Default</BasicRuntimeChecks>
+      <BufferSecurityCheck></BufferSecurityCheck>
+      <CallingConvention></CallingConvention>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <FloatingPointModel></FloatingPointModel>
+      <ForceConformanceInForLoopScope></ForceConformanceInForLoopScope>
+      <InlineFunctionExpansion>OnlyExplicitInline</InlineFunctionExpansion>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <MinimalRebuild></MinimalRebuild>
+      <Optimization>MaxSpeed</Optimization>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <RemoveUnreferencedCodeData></RemoveUnreferencedCodeData>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <SupportJustMyCode></SupportJustMyCode>
+      <TreatWChar_tAsBuiltInType></TreatWChar_tAsBuiltInType>
+      <UseFullPaths>false</UseFullPaths>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_WINDOWS;NDEBUG;CMAKE_INTDIR="RelWithDebInfo"</PreprocessorDefinitions>
+      <ObjectFileName>$(IntDir)</ObjectFileName>
+      <ScanSourceForModuleDependencies>false</ScanSourceForModuleDependencies>
+    </ClCompile>
+    <ResourceCompile>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_WINDOWS;NDEBUG;CMAKE_INTDIR=\"RelWithDebInfo\"</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+    <Midl>
+      <AdditionalIncludeDirectories>E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+    <Link>
+      <AdditionalDependencies>E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMCore.lib;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMSupport.lib;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMBinaryFormat.lib;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMRemarks.lib;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMBitstreamReader.lib;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMTargetParser.lib;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMSupport.lib;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\LLVMDemangle.lib;psapi.lib;shell32.lib;ole32.lib;uuid.lib;advapi32.lib;ws2_32.lib;ntdll.lib;delayimp.lib;-delayload:shell32.dll;-delayload:ole32.dll;-INCLUDE:malloc;kernel32.lib;user32.lib;gdi32.lib;winspool.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;comdlg32.lib;advapi32.lib</AdditionalDependencies>
+      <AdditionalLibraryDirectories>%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalOptions>%(AdditionalOptions) /machine:x64</AdditionalOptions>
+      <DataExecutionPrevention></DataExecutionPrevention>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <IgnoreSpecificDefaultLibraries>%(IgnoreSpecificDefaultLibraries)</IgnoreSpecificDefaultLibraries>
+      <ImageHasSafeExceptionHandlers></ImageHasSafeExceptionHandlers>
+      <ImportLibrary>D:/_project/clasp/work/api-skel/build/RelWithDebInfo/api_skel.lib</ImportLibrary>
+      <LinkErrorReporting></LinkErrorReporting>
+      <ProgramDataBaseFile>D:/_project/clasp/work/api-skel/build/RelWithDebInfo/api_skel.pdb</ProgramDataBaseFile>
+      <RandomizedBaseAddress></RandomizedBaseAddress>
+      <SubSystem>Console</SubSystem>
+    </Link>
+    <ProjectReference>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <CustomBuild Include="D:\_project\clasp\work\api-skel\CMakeLists.txt">
+      <UseUtf8Encoding>Always</UseUtf8Encoding>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Building Custom Rule D:/_project/clasp/work/api-skel/CMakeLists.txt</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">setlocal
+E:\Dev_Evens\_CMake\bin\cmake.exe -SD:/_project/clasp/work/api-skel -BD:/_project/clasp/work/api-skel/build --check-stamp-file D:/_project/clasp/work/api-skel/build/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">D:\_project\clasp\work\api-skel\build\CMakeFiles\4.4.0\CMakeCXXCompiler.cmake;D:\_project\clasp\work\api-skel\build\CMakeFiles\4.4.0\CMakeRCCompiler.cmake;D:\_project\clasp\work\api-skel\build\CMakeFiles\4.4.0\CMakeSystem.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeCXXCompiler.cmake.in;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeCXXCompilerABI.cpp;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeCXXInformation.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeCommonLanguageInclude.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeCompilerIdDetection.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeDetermineCXXCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeDetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeDetermineCompilerABI.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeDetermineCompilerId.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeDetermineCompilerSupport.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeDetermineRCCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeDetermineSystem.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeFindBinUtils.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeGenericSystem.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeInitializeConfigs.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeLanguageInformation.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeParseImplicitIncludeInfo.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeParseImplicitLinkInfo.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeParseLibraryArchitecture.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeRCCompiler.cmake.in;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeRCInformation.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeSystem.cmake.in;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeSystemSpecificInformation.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeSystemSpecificInitialize.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeTestCXXCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeTestCompilerCommon.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeTestRCCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\ADSP-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\ARMCC-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\ARMClang-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\AppleClang-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Borland-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\CMakeCommonCompilerMacros.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Clang-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Clang-DetermineCompilerInternal.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Compaq-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Cray-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\CrayClang-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Diab-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Embarcadero-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Fujitsu-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\FujitsuClang-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\GHS-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\GNU-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\HP-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\IAR-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\IBMCPP-CXX-DetermineVersionInternal.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\IBMClang-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Intel-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\IntelLLVM-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\LCC-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\MSVC-CXX.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\MSVC-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\MSVC.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\NVHPC-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\NVIDIA-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\OpenWatcom-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\OrangeC-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\PGI-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\PathScale-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\PellesC-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Renesas-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\SCO-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\SunPro-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\TI-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\TIClang-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Tasking-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\VisualAge-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Watcom-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\XL-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\XLClang-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\zOS-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CompilerId\VS-10.vcxproj.in;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\FindLibXml2.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\FindPackageHandleStandardArgs.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\FindPackageMessage.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\FindPkgConfig.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Internal\CMakeCXXLinkerInformation.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Internal\CMakeCommonLinkerInformation.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Internal\CMakeDetermineLinkerId.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Internal\CMakeInspectCXXLinker.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Internal\FeatureTesting.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Linker\MSVC-CXX.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Linker\MSVC.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\Linker\Windows-MSVC-CXX.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\Linker\Windows-MSVC.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\Windows-Determine-CXX.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\Windows-Initialize.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\Windows-MSVC-CXX.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\Windows-MSVC.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\Windows.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\WindowsPaths.cmake;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\cmake\llvm\LLVM-Config.cmake;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\cmake\llvm\LLVMConfig.cmake;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\cmake\llvm\LLVMConfigVersion.cmake;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\cmake\llvm\LLVMExports-release.cmake;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\cmake\llvm\LLVMExports.cmake;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">D:\_project\clasp\work\api-skel\build\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</LinkObjects>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Building Custom Rule D:/_project/clasp/work/api-skel/CMakeLists.txt</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">setlocal
+E:\Dev_Evens\_CMake\bin\cmake.exe -SD:/_project/clasp/work/api-skel -BD:/_project/clasp/work/api-skel/build --check-stamp-file D:/_project/clasp/work/api-skel/build/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">D:\_project\clasp\work\api-skel\build\CMakeFiles\4.4.0\CMakeCXXCompiler.cmake;D:\_project\clasp\work\api-skel\build\CMakeFiles\4.4.0\CMakeRCCompiler.cmake;D:\_project\clasp\work\api-skel\build\CMakeFiles\4.4.0\CMakeSystem.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeCXXCompiler.cmake.in;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeCXXCompilerABI.cpp;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeCXXInformation.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeCommonLanguageInclude.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeCompilerIdDetection.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeDetermineCXXCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeDetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeDetermineCompilerABI.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeDetermineCompilerId.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeDetermineCompilerSupport.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeDetermineRCCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeDetermineSystem.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeFindBinUtils.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeGenericSystem.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeInitializeConfigs.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeLanguageInformation.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeParseImplicitIncludeInfo.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeParseImplicitLinkInfo.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeParseLibraryArchitecture.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeRCCompiler.cmake.in;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeRCInformation.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeSystem.cmake.in;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeSystemSpecificInformation.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeSystemSpecificInitialize.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeTestCXXCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeTestCompilerCommon.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeTestRCCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\ADSP-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\ARMCC-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\ARMClang-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\AppleClang-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Borland-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\CMakeCommonCompilerMacros.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Clang-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Clang-DetermineCompilerInternal.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Compaq-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Cray-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\CrayClang-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Diab-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Embarcadero-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Fujitsu-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\FujitsuClang-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\GHS-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\GNU-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\HP-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\IAR-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\IBMCPP-CXX-DetermineVersionInternal.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\IBMClang-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Intel-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\IntelLLVM-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\LCC-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\MSVC-CXX.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\MSVC-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\MSVC.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\NVHPC-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\NVIDIA-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\OpenWatcom-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\OrangeC-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\PGI-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\PathScale-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\PellesC-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Renesas-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\SCO-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\SunPro-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\TI-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\TIClang-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Tasking-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\VisualAge-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Watcom-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\XL-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\XLClang-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\zOS-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CompilerId\VS-10.vcxproj.in;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\FindLibXml2.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\FindPackageHandleStandardArgs.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\FindPackageMessage.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\FindPkgConfig.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Internal\CMakeCXXLinkerInformation.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Internal\CMakeCommonLinkerInformation.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Internal\CMakeDetermineLinkerId.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Internal\CMakeInspectCXXLinker.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Internal\FeatureTesting.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Linker\MSVC-CXX.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Linker\MSVC.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\Linker\Windows-MSVC-CXX.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\Linker\Windows-MSVC.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\Windows-Determine-CXX.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\Windows-Initialize.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\Windows-MSVC-CXX.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\Windows-MSVC.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\Windows.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\WindowsPaths.cmake;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\cmake\llvm\LLVM-Config.cmake;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\cmake\llvm\LLVMConfig.cmake;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\cmake\llvm\LLVMConfigVersion.cmake;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\cmake\llvm\LLVMExports-release.cmake;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\cmake\llvm\LLVMExports.cmake;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">D:\_project\clasp\work\api-skel\build\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</LinkObjects>
+      <Message Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">Building Custom Rule D:/_project/clasp/work/api-skel/CMakeLists.txt</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">setlocal
+E:\Dev_Evens\_CMake\bin\cmake.exe -SD:/_project/clasp/work/api-skel -BD:/_project/clasp/work/api-skel/build --check-stamp-file D:/_project/clasp/work/api-skel/build/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">D:\_project\clasp\work\api-skel\build\CMakeFiles\4.4.0\CMakeCXXCompiler.cmake;D:\_project\clasp\work\api-skel\build\CMakeFiles\4.4.0\CMakeRCCompiler.cmake;D:\_project\clasp\work\api-skel\build\CMakeFiles\4.4.0\CMakeSystem.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeCXXCompiler.cmake.in;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeCXXCompilerABI.cpp;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeCXXInformation.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeCommonLanguageInclude.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeCompilerIdDetection.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeDetermineCXXCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeDetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeDetermineCompilerABI.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeDetermineCompilerId.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeDetermineCompilerSupport.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeDetermineRCCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeDetermineSystem.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeFindBinUtils.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeGenericSystem.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeInitializeConfigs.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeLanguageInformation.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeParseImplicitIncludeInfo.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeParseImplicitLinkInfo.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeParseLibraryArchitecture.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeRCCompiler.cmake.in;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeRCInformation.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeSystem.cmake.in;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeSystemSpecificInformation.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeSystemSpecificInitialize.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeTestCXXCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeTestCompilerCommon.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeTestRCCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\ADSP-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\ARMCC-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\ARMClang-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\AppleClang-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Borland-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\CMakeCommonCompilerMacros.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Clang-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Clang-DetermineCompilerInternal.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Compaq-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Cray-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\CrayClang-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Diab-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Embarcadero-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Fujitsu-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\FujitsuClang-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\GHS-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\GNU-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\HP-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\IAR-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\IBMCPP-CXX-DetermineVersionInternal.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\IBMClang-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Intel-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\IntelLLVM-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\LCC-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\MSVC-CXX.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\MSVC-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\MSVC.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\NVHPC-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\NVIDIA-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\OpenWatcom-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\OrangeC-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\PGI-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\PathScale-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\PellesC-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Renesas-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\SCO-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\SunPro-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\TI-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\TIClang-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Tasking-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\VisualAge-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Watcom-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\XL-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\XLClang-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\zOS-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CompilerId\VS-10.vcxproj.in;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\FindLibXml2.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\FindPackageHandleStandardArgs.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\FindPackageMessage.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\FindPkgConfig.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Internal\CMakeCXXLinkerInformation.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Internal\CMakeCommonLinkerInformation.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Internal\CMakeDetermineLinkerId.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Internal\CMakeInspectCXXLinker.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Internal\FeatureTesting.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Linker\MSVC-CXX.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Linker\MSVC.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\Linker\Windows-MSVC-CXX.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\Linker\Windows-MSVC.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\Windows-Determine-CXX.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\Windows-Initialize.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\Windows-MSVC-CXX.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\Windows-MSVC.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\Windows.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\WindowsPaths.cmake;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\cmake\llvm\LLVM-Config.cmake;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\cmake\llvm\LLVMConfig.cmake;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\cmake\llvm\LLVMConfigVersion.cmake;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\cmake\llvm\LLVMExports-release.cmake;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\cmake\llvm\LLVMExports.cmake;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">D:\_project\clasp\work\api-skel\build\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">false</LinkObjects>
+      <Message Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">Building Custom Rule D:/_project/clasp/work/api-skel/CMakeLists.txt</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">setlocal
+E:\Dev_Evens\_CMake\bin\cmake.exe -SD:/_project/clasp/work/api-skel -BD:/_project/clasp/work/api-skel/build --check-stamp-file D:/_project/clasp/work/api-skel/build/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">D:\_project\clasp\work\api-skel\build\CMakeFiles\4.4.0\CMakeCXXCompiler.cmake;D:\_project\clasp\work\api-skel\build\CMakeFiles\4.4.0\CMakeRCCompiler.cmake;D:\_project\clasp\work\api-skel\build\CMakeFiles\4.4.0\CMakeSystem.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeCXXCompiler.cmake.in;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeCXXCompilerABI.cpp;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeCXXInformation.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeCommonLanguageInclude.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeCompilerIdDetection.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeDetermineCXXCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeDetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeDetermineCompilerABI.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeDetermineCompilerId.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeDetermineCompilerSupport.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeDetermineRCCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeDetermineSystem.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeFindBinUtils.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeGenericSystem.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeInitializeConfigs.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeLanguageInformation.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeParseImplicitIncludeInfo.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeParseImplicitLinkInfo.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeParseLibraryArchitecture.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeRCCompiler.cmake.in;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeRCInformation.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeSystem.cmake.in;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeSystemSpecificInformation.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeSystemSpecificInitialize.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeTestCXXCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeTestCompilerCommon.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CMakeTestRCCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\ADSP-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\ARMCC-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\ARMClang-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\AppleClang-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Borland-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\CMakeCommonCompilerMacros.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Clang-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Clang-DetermineCompilerInternal.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Compaq-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Cray-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\CrayClang-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Diab-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Embarcadero-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Fujitsu-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\FujitsuClang-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\GHS-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\GNU-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\HP-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\IAR-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\IBMCPP-CXX-DetermineVersionInternal.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\IBMClang-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Intel-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\IntelLLVM-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\LCC-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\MSVC-CXX.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\MSVC-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\MSVC.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\NVHPC-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\NVIDIA-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\OpenWatcom-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\OrangeC-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\PGI-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\PathScale-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\PellesC-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Renesas-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\SCO-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\SunPro-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\TI-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\TIClang-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Tasking-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\VisualAge-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\Watcom-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\XL-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\XLClang-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Compiler\zOS-CXX-DetermineCompiler.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\CompilerId\VS-10.vcxproj.in;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\FindLibXml2.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\FindPackageHandleStandardArgs.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\FindPackageMessage.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\FindPkgConfig.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Internal\CMakeCXXLinkerInformation.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Internal\CMakeCommonLinkerInformation.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Internal\CMakeDetermineLinkerId.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Internal\CMakeInspectCXXLinker.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Internal\FeatureTesting.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Linker\MSVC-CXX.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Linker\MSVC.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\Linker\Windows-MSVC-CXX.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\Linker\Windows-MSVC.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\Windows-Determine-CXX.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\Windows-Initialize.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\Windows-MSVC-CXX.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\Windows-MSVC.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\Windows.cmake;E:\Dev_Evens\_CMake\share\cmake-4.4\Modules\Platform\WindowsPaths.cmake;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\cmake\llvm\LLVM-Config.cmake;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\cmake\llvm\LLVMConfig.cmake;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\cmake\llvm\LLVMConfigVersion.cmake;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\cmake\llvm\LLVMExports-release.cmake;E:\Dev_Evens\_LLVM\clang+llvm-22.1.8-x86_64-pc-windows-msvc\lib\cmake\llvm\LLVMExports.cmake;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">D:\_project\clasp\work\api-skel\build\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">false</LinkObjects>
+    </CustomBuild>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="D:\_project\clasp\work\api-skel\main.cpp" />
+  </ItemGroup>
+  <ItemGroup />
+  <ItemGroup>
+    <ProjectReference Include="D:\_project\clasp\work\api-skel\build\ZERO_CHECK.vcxproj">
+      <Project>{D139FCAC-341C-3EED-BA1F-216669EA8ACE}</Project>
+      <Name>ZERO_CHECK</Name>
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
+    </ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>

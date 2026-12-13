@@ -1,0 +1,8 @@
+D:/_project/clasp/work/llvm-poc/build/CMakeFiles/intrinsics_gen.dir
+D:/_project/clasp/work/llvm-poc/build/CMakeFiles/vt_gen.dir
+D:/_project/clasp/work/llvm-poc/build/CMakeFiles/omp_gen.dir
+D:/_project/clasp/work/llvm-poc/build/CMakeFiles/acc_gen.dir
+D:/_project/clasp/work/llvm-poc/build/CMakeFiles/target_parser_gen.dir
+D:/_project/clasp/work/llvm-poc/build/CMakeFiles/llvm_poc.dir
+D:/_project/clasp/work/llvm-poc/build/CMakeFiles/ALL_BUILD.dir
+D:/_project/clasp/work/llvm-poc/build/CMakeFiles/ZERO_CHECK.dir
