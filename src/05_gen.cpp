@@ -129,6 +129,30 @@ static void gen_addr(Node *n)
     }
 }
 
+/* ---- MS x64 的 C ABI 降级 ---------------------------------------------
+ * 整个 ABI 知识只放在这里。规则只有一条:
+ *   大小 1/2/4/8 的结构体 -> 当成同宽的整数
+ *   其它大小             -> 调用方复制一份,传指针
+ * 这和 clang 在 C -> IR 阶段做的是同一件事(CGCall + X86_64ABIInfo)。
+ * 不做这一步,LLVM 后端会把聚合体拆成字节寄存器,只有第一个字节有效。 */
+static bool abi_c_by_ref(Type *t)
+{
+    return t && t->kind == TY_STRUCT && t->size != 1 && t->size != 2 &&
+           t->size != 4 && t->size != 8;
+}
+
+static Type *abi_c_type(Type *t)
+{
+    if (!t || t->kind != TY_STRUCT) return t;
+    switch (t->size) {
+    case 1: return &ty_i8;
+    case 2: return &ty_i16;
+    case 4: return &ty_i32;
+    case 8: return &ty_i64;
+    default: return ptr_to(t);
+    }
+}
+
 static void gen_call(Node *n)
 {
     std::vector<char *> args;
@@ -163,10 +187,34 @@ static void gen_call(Node *n)
     std::string sig = "(";
     for (int i = 0; i < n->fn->nparams; i++) {
         if (i) sig += ", ";
-        sig += ir_type(n->fn->params[i]);
+        sig += ir_type(n->fn->is_c_abi ? abi_c_type(n->fn->params[i]) : n->fn->params[i]);
     }
     if (n->fn->variadic) sig += n->fn->nparams ? ", ..." : "...";
     sig += ")";
+
+    /* extern "C":把结构体实参转成 ABI 形式(小->整数,大->指针副本) */
+    if (n->fn->is_c_abi) {
+        for (int i = 0; i < na && i < n->fn->nparams; i++) {
+            Type *pt = n->fn->params[i];
+            if (!pt || pt->kind != TY_STRUCT) continue;
+
+            /* 对齐之后 args[i] 是聚合值;先落到临时,再按 ABI 形式取 */
+            char *slot = tmp();
+            emit("  %s = alloca %s", slot, ir_type(pt));
+            emit("  store %s %s, ptr %s", ir_type(pt), args[i], slot);
+
+            if (abi_c_by_ref(pt)) {
+                args[i] = slot;                 /* 传指针 */
+                argt[i] = ptr_to(pt);
+            } else {
+                Type *it = abi_c_type(pt);
+                char *ct = tmp();
+                emit("  %s = load %s, ptr %s", ct, ir_type(it), slot);
+                args[i] = ct;                   /* 传整数 */
+                argt[i] = it;
+            }
+        }
+    }
 
     std::string argv;
     for (int i = 0; i < na; i++) {
@@ -862,10 +910,12 @@ static void emit_func(Func *f)
     if (f->as_wrapper) return;
     if (f->is_extern || !f->body) {
         /* declare */
-        fprintf(out, "declare %s @%s(", ir_type(f->ret), f->ir_name);
+        /* extern "C":签名里的结构体已经按 C ABI 降级(小结构体变整数) */
+        fprintf(out, "declare %s @%s(", ir_type(f->is_c_abi ? abi_c_type(f->ret) : f->ret),
+                f->ir_name);
         for (int i = 0; i < f->nparams; i++) {
             if (i) fprintf(out, ", ");
-            fprintf(out, "%s", ir_type(f->params[i]));
+            fprintf(out, "%s", ir_type(f->is_c_abi ? abi_c_type(f->params[i]) : f->params[i]));
         }
         if (f->variadic) fprintf(out, "%s...", f->nparams ? ", " : "");
         fprintf(out, ")\n");
@@ -1076,4 +1126,3 @@ static char *preprocess(const char *path)
     if (system(cmd.c_str()) != 0) die("preprocessing failed (clang -E); clang must be on PATH");
     return read_entire(tmp.c_str(), NULL);
 }
-

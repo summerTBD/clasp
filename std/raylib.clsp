@@ -1,10 +1,11 @@
 /* std/raylib.clsp —— raylib 5.5 的声明层
  *
- * 颜色用 uint32 传:raylib 的 Color 是 4 字节结构体,i8 字段在 MSVC ABI 里
- * 就是一个寄存器里的 32 位值。用 uint32 表示既等价又绕开了我们自己的
- * "结构体按值传给 C 函数"的 bug。
- * 字节顺序:r | g<<8 | b<<16 | a<<24
- */
+ * 结构体直接传给 C 函数:编译器会按 MS x64 的 C ABI 降级
+ * (4/8 字节 -> 寄存器,其它 -> 传指针)。 */
+
+struct Color    { r: byte; g: byte; b: byte; a: byte; };
+struct Vector2  { x: float; y: float; };
+struct Rectangle{ x: float; y: float; w: float; h: float; };
 
 extern "C" InitWindow(w: int, h: int, title: ref char) -> void;
 extern "C" CloseWindow() -> void;
@@ -13,16 +14,18 @@ extern "C" SetTargetFPS(fps: int) -> void;
 extern "C" GetTime() -> double;
 extern "C" SetRandomSeed(seed: uint32) -> void;
 extern "C" GetRandomValue(a: int, b: int) -> int;
+extern "C" GetFrameTime() -> float;
 
 extern "C" BeginDrawing() -> void;
 extern "C" EndDrawing() -> void;
-extern "C" ClearBackground(c: uint32) -> void;
-extern "C" DrawRectangle(x: int, y: int, w: int, h: int, c: uint32) -> void;
-extern "C" DrawText(text: ref char, x: int, y: int, size: int, c: uint32) -> void;
+extern "C" ClearBackground(c: Color) -> void;
+extern "C" DrawRectangle(x: int, y: int, w: int, h: int, c: Color) -> void;
+extern "C" DrawText(text: ref char, x: int, y: int, size: int, c: Color) -> void;
 extern "C" IsKeyPressed(key: int) -> bool;
 extern "C" DrawFPS(x: int, y: int) -> void;
 
-/* 颜色构造:rgb(255,255,255,255) 就是白色 */
-func rgb(r: uint32, g: uint32, b: uint32, a: uint32) -> uint32 {
-    return r | (g << 8) | (b << 16) | (a << 24);
+/* 颜色构造 */
+func rgb(r: byte, g: byte, b: byte, a: byte) -> Color {
+    color: Color = {.r = r, .g = g, .b = b, .a = a};
+    return color;
 }
