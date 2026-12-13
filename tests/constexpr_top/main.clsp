@@ -1,0 +1,11 @@
+#include "std/libc.clsp"
+
+constexpr GRID = 20;
+constexpr CELL = 24;
+constexpr MASK = 0x0F;
+
+func main() -> int {
+    arr: int[GRID];
+    printf("GRID=%d CELL=%d MASK=%d sizeof=%d\n", GRID, CELL, MASK, (int)sizeof(arr));
+    return 0;
+}

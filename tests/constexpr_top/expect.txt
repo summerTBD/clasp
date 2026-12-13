@@ -1,0 +1,1 @@
+GRID=20 CELL=24 MASK=15 sizeof=80

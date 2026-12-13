@@ -1388,6 +1388,31 @@ static void parse_params(Func *f, Type *this_ty)
             f->variadic = true;
             break;
         }
+        /* 顶层 constexpr:编译期常量,同时有一个只读的全局存储 */
+        if (is_ident(peek(), "constexpr")) {
+            next();
+            char *cn = expect_ident();
+            if (accept(":")) (void)declspec();
+            long long cv = 0;
+            if (accept("=") || accept("<-")) {
+                Node *rhs = assign();
+                if (!eval_const(rhs, &cv))
+                    die("constexpr '%s' must be a compile-time constant", cn);
+            } else die("constexpr needs a value");
+            expect(";");
+            Type *ct = xmalloc(sizeof(Type));
+            *ct = ty_i32;
+            ct->is_const = true;
+            Local *cl = add_local(cn, ct);
+            cl->is_static    = true;
+            cl->is_constexpr = true;
+            cl->cval         = cv;
+            cl->ir           = fmt("@%s", cn);
+            g_globals.push_back(cl);
+            g_global_defs.push_back(GlobalVar{cn, ct, cv, false});
+            g_locals = cl->next;
+            continue;
+        }
         if (peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], ":")) {
             char *m2 = expect_ident();
             next(); /* ':' */
@@ -1452,6 +1477,31 @@ _start:
         int vis = -1; /* -1 未声明(沿用原值),1 public,0 private */
         if (accept("public")) vis = 1;
         else if (accept("private")) vis = 0;
+        /* 顶层 constexpr:编译期常量,同时有一个只读的全局存储 */
+        if (is_ident(peek(), "constexpr")) {
+            next();
+            char *cn = expect_ident();
+            if (accept(":")) (void)declspec();
+            long long cv = 0;
+            if (accept("=") || accept("<-")) {
+                Node *rhs = assign();
+                if (!eval_const(rhs, &cv))
+                    die("constexpr '%s' must be a compile-time constant", cn);
+            } else die("constexpr needs a value");
+            expect(";");
+            Type *ct = xmalloc(sizeof(Type));
+            *ct = ty_i32;
+            ct->is_const = true;
+            Local *cl = add_local(cn, ct);
+            cl->is_static    = true;
+            cl->is_constexpr = true;
+            cl->cval         = cv;
+            cl->ir           = fmt("@%s", cn);
+            g_globals.push_back(cl);
+            g_global_defs.push_back(GlobalVar{cn, ct, cv, false});
+            g_locals = cl->next;
+            continue;
+        }
         if (peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], ":")) {
             char *gn = expect_ident();
             expect(":");
