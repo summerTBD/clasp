@@ -845,7 +845,10 @@ static void emit_func(Func *f)
         return;
     }
 
-    fprintf(out, "define %s @%s(", ir_type(f->ret), f->ir_name);
+        /* 和 C 的 static 同一个意思:不让链接器看到这个符号(STB_LOCAL) */
+    bool hidden = !f->is_public && !f->is_extern && !f->is_method &&
+                  strcmp(f->name, "main") != 0;
+    fprintf(out, "define %s%s @%s(", hidden ? "internal " : "", ir_type(f->ret), f->ir_name);
     for (int i = 0; i < f->nparams; i++)
         fprintf(out, "%s%s %%p%d", i ? ", " : "", ir_type(f->params[i]), i);
     fprintf(out, ") {\n");
