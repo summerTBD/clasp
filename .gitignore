@@ -8,3 +8,5 @@ tests/**/package.ll
 examples/*.exe
 examples/**/package.ll
 tests/out/
+*.imp
+*.i
