@@ -1407,7 +1407,8 @@ static bool is_main_file(const char *p)
     const char *b = p;
     for (const char *q = p; *q; q++)
         if (*q == '/' || *q == '\\') b = q + 1;
-    return strcmp(b, "main.clsp") == 0;
+    /* 预处理后会经手临时文件(main.clsp.imp / .i),按前缀判断 */
+    return strncmp(b, "main.clsp", 9) == 0;
 }
 static void parse_top(void)
 {

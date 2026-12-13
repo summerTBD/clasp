@@ -1,0 +1,14 @@
+extern int printf(ref char fmt, ...);
+
+func main() -> int {
+    n := 10;              // 新建
+    n = n + 1;           // 赋值给已存在的
+    printf("n=%d\n", n);
+
+    {
+        n := 99;          // 内层遮蔽,允许
+        printf("inner n=%d\n", n);
+    }
+    printf("outer n=%d\n", n);
+    return 0;
+}

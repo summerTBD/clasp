@@ -1,0 +1,7 @@
+extern int printf(ref char fmt, ...);
+
+int main(void)
+{
+    printf("hello, clasp! %d\n", 40 + 2);
+    return 0;
+}

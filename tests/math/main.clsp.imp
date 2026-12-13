@@ -1,0 +1,20 @@
+extern int printf(ref char fmt, ...);
+
+func add(a: int, b: int) -> int {
+    r: int = a + b;
+    return r;
+}
+
+func main() -> int {
+    n: int = add(40, 2);
+    printf("sum = %d\n", n);
+
+    i: int = 0;
+    acc: int = 0;
+    while (i < 5) {
+        acc = acc + i;
+        i = i + 1;
+    }
+    printf("acc = %d i = %d\n", acc, i);
+    return 0;
+}

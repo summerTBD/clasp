@@ -1,0 +1,19 @@
+#include "std/libc.clsp"
+
+func add(a: int, b: int) -> int {
+    return a + b;
+}
+
+fn twice(x: int) -> int {
+    return x * 2;
+}
+
+func show(s: ref char) -> void {
+    printf("%s\n", s);
+}
+
+func main() -> int {
+    printf("%d %d\n", add(2, 3), twice(21));
+    show("func and fn work");
+    return 0;
+}

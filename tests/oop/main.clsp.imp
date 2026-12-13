@@ -1,0 +1,29 @@
+extern printf(fmt: ref char, ...) -> int;
+
+struct pair { a: int; b: int; };
+
+class acc {
+    total: int;
+    count: int;
+
+    func add(this: ref acc, v: int) -> void {
+        this->total = this->total + v;
+        this->count = this->count + 1;
+    }
+
+    func avg(this: ref acc) -> int {
+        return this->total / this->count;
+    }
+};
+
+func main() -> int {
+    p: pair;
+    p.a = 4;
+    p.b = 6;
+
+    x: acc;
+    x.add(p.a);
+    x.add(p.b);
+    printf("avg=%d total=%d\n", x.avg(), x.total);
+    return 0;
+}

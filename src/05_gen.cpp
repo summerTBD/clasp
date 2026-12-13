@@ -895,6 +895,45 @@ static char *read_entire(const char *path, long *out_sz)
     return src;
 }
 
+/* #import:同一个包内只展开一次。
+ * 我们的预处理是逐文件跑的,所以"只一次"必须在包这一层记账。 */
+static std::vector<std::string> g_imported;
+
+static char *rewrite_imports(const char *text, const char *dir)
+{
+    std::string out;
+    std::string in(text);
+    size_t p = 0;
+    while (p < in.size()) {
+        size_t e = in.find('\n', p);
+        if (e == std::string::npos) e = in.size();
+        std::string line = in.substr(p, e - p);
+        size_t q = line.find_first_not_of(" \t");
+        if (q != std::string::npos && line.compare(q, 7, "#import") == 0) {
+            size_t a = line.find('"', q);
+            size_t b = (a == std::string::npos) ? a : line.find('"', a + 1);
+            if (a != std::string::npos && b != std::string::npos) {
+                std::string target = line.substr(a + 1, b - a - 1);
+                std::string key    = target;
+                bool seen = false;
+                for (size_t i = 0; i < g_imported.size(); i++)
+                    if (g_imported[i] == key) { seen = true; break; }
+                if (!seen) {
+                    g_imported.push_back(key);
+                    out += "#include \"" + target + "\"\n";
+                }
+                /* 已经导入过 —— 整行丢掉 */
+                p = (e < in.size()) ? e + 1 : e;
+                continue;
+            }
+        }
+        out += line;
+        if (e < in.size()) out += '\n';
+        p = (e < in.size()) ? e + 1 : e;
+    }
+    (void)dir;
+    return strdup(out.c_str());
+}
 static char *preprocess(const char *path);
 
 static int cmp_str(const void *a, const void *b)
@@ -935,7 +974,7 @@ static char *load_package(const char *dir, bool no_pp)
             char *other = read_entire(names[j], NULL);
             const char *base = strrchr(names[i], '/');
             base = base ? base + 1 : names[i];
-            if (strstr(other, base) && strstr(other, "#include")) inc = true;
+            if (strstr(other, base) && (strstr(other, "#include") || strstr(other, "#import"))) inc = true;
             free(other);
             if (inc) break;
         }
@@ -977,17 +1016,29 @@ static char *load_package(const char *dir, bool no_pp)
 
 /* 预处理直接借 clang -E:宏、#include、条件编译全都免费拿到。
  * 我们的语法(# class / :: / ~T)对预处理器只是 token,不会被改动。 */
+/* #import:同一个包内只展开一次。
+ * 我们的预处理是逐文件跑的,所以"只一次"必须在包这一层记账。 */
 static char *preprocess(const char *path)
 {
 
-    std::string tmp = std::string(path) + ".i";
+    /* #import 改写后再预处理 */
+    char *raw   = read_entire(path, NULL);
+    char *fixed = rewrite_imports(raw, path);
+    std::string imp = std::string(path) + ".imp";
+    FILE *ifp = fopen(imp.c_str(), "wb");
+    if (!ifp) die("cannot write %s", imp.c_str());
+    fwrite(fixed, 1, strlen(fixed), ifp);
+    fclose(ifp);
+    std::string srcfile = imp;
+
+    std::string tmp = imp + ".i";
 
     /* 允许 #include 相对源文件目录、当前目录、以及源码根(std/)解析 */
     std::string dir(path);
 
     size_t cut = dir.find_last_of("/\\");
     if (cut != std::string::npos && cut > 0) dir.resize(cut);
-    std::string cmd = "clang -E -I\"" + dir + "\" -I\"" + dir + "/..\" -I. -x c \"" + std::string(path) + "\" -o \"" + tmp + "\"";
+    std::string cmd = "clang -E -I\"" + dir + "\" -I\"" + dir + "/..\" -I. -x c \"" + srcfile + "\" -o \"" + tmp + "\"";
     if (system(cmd.c_str()) != 0) die("preprocessing failed (clang -E); clang must be on PATH");
     return read_entire(tmp.c_str(), NULL);
 }

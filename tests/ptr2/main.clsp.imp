@@ -1,0 +1,21 @@
+#include "std/libc.clsp"
+
+class node {
+    v: int;
+    next: ref node;
+};
+
+func main() -> int {
+    a: node;
+    b: node;
+    a.v = 1;
+    b.v = 2;
+    a.next = ref(b);
+    b.next = ref(a);
+
+    p: ref node = ref(a);
+    printf("a.v=%d via deref=%d\n", a.v, deref(p).v);
+    p = deref(p).next;
+    printf("next.v=%d\n", deref(p).v);
+    return 0;
+}

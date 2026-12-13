@@ -1,0 +1,26 @@
+#include "std/libc.clsp"
+
+alias Int = int;
+alias Byte = unsigned char;
+alias IntPtr = ref int;
+
+class Point {
+    x: Int;
+    y: Int;
+    func sum(this: ref Point) -> Int { return x + y; }
+};
+
+bump(p: IntPtr) -> void { deref(p) = deref(p) + 1; }
+
+func main() -> Int {
+    n: Int = 41;
+    bump(ref(n));
+
+    b: Byte = 200;
+    p: Point;
+    p.x = 3;
+    p.y = 4;
+
+    printf("n=%d b=%d sum=%d size=%d\n", n, b, p.sum(), (int)sizeof(Int));
+    return 0;
+}

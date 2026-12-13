@@ -1,0 +1,32 @@
+extern int printf(ref char fmt, ...);
+
+interface Addable { int add(this, int x); };
+interface Named   { ref char label(this); };
+
+class Counter {
+    int n;
+    void init(this, int start);
+};
+
+void Counter::init(this, int start) { this->n = start; }
+
+impl Addable for Counter {
+    int add(this, int x) { this->n = this->n + x; return this->n; }
+};
+
+impl Named for Counter {
+    ref char label(this) { return "counter"; }
+};
+
+int main(void)
+{
+    Counter c;
+    c.init(10);
+
+    Addable a = Counter_as_Addable(&c);
+    Named   nm = Counter_as_Named(&c);
+
+    printf("%s: %d\n", nm.label(), a.add(5));
+    printf("%s: %d\n", nm.label(), a.add(1));
+    return 0;
+}

@@ -1,0 +1,18 @@
+extern int printf(ref char fmt, ...);
+
+class point {
+    x: int;
+    y: int;
+    func sum(this: ref point) -> int { return x + y; }
+};
+
+func main() -> int {
+    p: point;
+    p.x = 3;
+    p.y = 4;
+
+    n := p.sum();
+    msg := "math ok";
+    printf("%s %d\n", msg, n);
+    return 0;
+}

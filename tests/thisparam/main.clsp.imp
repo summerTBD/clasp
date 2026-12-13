@@ -1,0 +1,33 @@
+#include "std/libc.clsp"
+
+class Square {
+    side: int;
+
+    /* 显式 this —— 就是一个普通参数 */
+    func area(this: ref Square) -> int {
+        return this->side * this->side;
+    }
+
+    func grow(this: ref Square, k: int) -> void {
+        this->side += k;
+    }
+
+    /* 换个名字也一样,因为它是普通参数 */
+    func perimeter(self: ref Square) -> int {
+        return self->side * 4;
+    }
+
+    /* 旧的隐式形式仍然可用 */
+    func twice(this: ref Square) -> int {
+        return side * 2;
+    }
+};
+
+func main() -> int {
+    s: Square;
+    s.side = 5;
+    printf("area=%d perim=%d twice=%d\n", s.area(), s.perimeter(), s.twice());
+    s.grow(2);
+    printf("after grow: area=%d\n", s.area());
+    return 0;
+}
