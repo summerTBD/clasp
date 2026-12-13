@@ -949,10 +949,6 @@ static char *rewrite_imports(const char *text, const char *dir)
 }
 static char *preprocess(const char *path);
 
-static int cmp_str(const void *a, const void *b)
-{
-    return strcmp(*(const char *const *)a, *(const char *const *)b);
-}
 
 static bool is_directory(const char *p)
 {
@@ -1009,7 +1005,7 @@ static char *load_package(const char *dir, bool no_pp)
         free(txt);
     }
     if (n == 0) die("package %s contains no .clsp files", dir);
-    qsort(names, (size_t)n, sizeof(char *), cmp_str);
+    std::sort(names, names + n, [](const char *a, const char *b) { return strcmp(a, b) < 0; });
     /* main.clsp 优先:它的 package 就是整个包的包名,其它文件必须一致 */
     for (int i = 1; i < n; i++) {
         const char *b = strrchr(names[i], '/');
