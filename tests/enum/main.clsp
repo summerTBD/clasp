@@ -10,18 +10,18 @@ enum Flag : byte { OFF = 0, ON = 1, FORCE = 0x10 };
 
 func name_of(c: Color) -> ref char {
     switch (c) {
-    case RED:   return "red";
-    case GREEN: return "green";
-    case BLUE:  return "blue";
+    case Color.RED:   return "red";
+    case Color.GREEN: return "green";
+    case Color.BLUE:  return "blue";
     default:    return "?";
     }
 }
 
 func main() -> int {
-    c: Color = GREEN;
-    printf("RED=%d GREEN=%d BLUE=%d\n", RED, GREEN, BLUE);
+    c: Color = Color.GREEN;
+    printf("RED=%d GREEN=%d BLUE=%d\n", Color.RED, Color.GREEN, Color.BLUE);
     printf("c=%d name=%s\n", c, name_of(c));
-    printf("ON=%d FORCE=%d sizeof(Flag)=%d\n", ON, FORCE, (int)sizeof(Flag));
+    printf("ON=%d FORCE=%d sizeof(Flag)=%d\n", Flag.ON, Flag.FORCE, (int)sizeof(Flag));
     printf("sizeof(Color)=%d\n", (int)sizeof(Color));
     return 0;
 }

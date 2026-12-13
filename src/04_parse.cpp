@@ -359,11 +359,8 @@ static Node *primary(void)
             return n;
         }
         EnumConst *ec = find_enum_const(name);
-        if (ec) {
-            Node *n = new_node(ND_NUM, ec->ty);
-            n->ival = ec->val;
-            return n;
-        }
+        if (ec)   /* 裸名不再接受:一个概念只有一种写法 */
+            die("'%s' is a member of enum '%s' -- write %s.%s", name, ec->owner, ec->owner, name);
         if (strcmp(name, "null") == 0) {
             Node *n = new_node(ND_NUM, ptr_to(&ty_void));
             n->name = (char *)"null";
