@@ -186,6 +186,13 @@ static void gen_call(Node *n)
     emit("  %s = call %s %s @%s(%s)", t, ir_type(n->fn->ret), sig.c_str(), n->fn->ir_name, argv.c_str());
     rv  = t;
     rty = n->fn->ret;
+    /* C 的 bool 只保证低字节有效(AL),高位是垃圾 —— 掩掉 */
+    if (n->fn->ret->is_bool) {
+        char *m = tmp();
+        emit("  %s = and i32 %s, 255", m, t);
+        t = m;
+    }
+    rv  = t;   /* 掩码之后重新取 */
     rv_is_addr = (n->fn->ret->kind != TY_STRUCT); /* 结构体返回值是聚合值,不是地址 */
 }
 
