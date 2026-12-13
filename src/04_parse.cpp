@@ -348,6 +348,16 @@ static Node *primary(void)
             }
             return chosen;
         }
+        /* Dir.UP —— 枚举成员的限定访问(纯编译期,和裸 UP 生成完全相同的 IR) */
+        if (is_punct(peek(), ".") && toks[tok_i + 1].kind == TK_IDENT && is_enum_type_name(name)) {
+            next();
+            char *mn = expect_ident();
+            EnumConst *m = find_enum_member(name, mn);
+            if (!m) die("'%s' has no member '%s'", name, mn);
+            Node *n = new_node(ND_NUM, m->ty);
+            n->ival = m->val;
+            return n;
+        }
         EnumConst *ec = find_enum_const(name);
         if (ec) {
             Node *n = new_node(ND_NUM, ec->ty);
@@ -1545,7 +1555,7 @@ _start:
                     Node *e = assign();
                     if (!eval_const(e, &ev)) die("enum value must be a constant expression");
                 }
-                g_enums.push_back(EnumConst{cn, ev, under});
+                g_enums.push_back(EnumConst{cn, ev, under, en});
                 ev += 1;
                 if (!accept(",")) { expect("}"); break; }
             }

@@ -165,8 +165,34 @@ static Local *add_local(char *name, Type *ty)
     return l;
 }
 
-struct EnumConst { char *name; long long val; Type *ty; };
+struct EnumConst { char *name; long long val; Type *ty; const char *owner; };
 static std::vector<EnumConst> g_enums;
+
+/* Dir.UP —— 限定查找;name 和 owner 都对上才算 */
+static EnumConst *find_enum_member(const char *owner, const char *n)
+{
+    for (size_t i = g_enums.size(); i-- > 0;) {
+        if (g_enums[i].owner && strcmp(g_enums[i].owner, owner) == 0 &&
+            strcmp(g_enums[i].name, n) == 0)
+            return &g_enums[i];
+    }
+    return NULL;
+}
+
+/* 这个名字是不是某个枚举的成员(用于解析 Dir.UP) */
+static bool is_enum_member(const char *n)
+{
+    for (size_t i = 0; i < g_enums.size(); i++)
+        if (strcmp(g_enums[i].name, n) == 0) return true;
+    return false;
+}
+
+static bool is_enum_type_name(const char *n)
+{
+    for (size_t i = 0; i < g_enums.size(); i++)
+        if (g_enums[i].owner && strcmp(g_enums[i].owner, n) == 0) return true;
+    return false;
+}
 
 static EnumConst *find_enum_const(const char *n)
 {
