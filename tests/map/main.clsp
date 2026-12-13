@@ -1,0 +1,19 @@
+#include "std/libc.clsp"
+#include "std/map.clsp"
+
+func main() -> int {
+    m: Map;
+    imap_new(ref(m));
+
+    i: int = 0;
+    while (i < 100) { imap_put(ref(m), i, i * 3); i = i + 1; }
+
+    printf("count=%ld\n", map_count(ref(m)));
+    printf("m[7]=%d m[42]=%d m[99]=%d\n",
+           imap_get(ref(m), 7), imap_get(ref(m), 42), imap_get(ref(m), 99));
+    printf("has(50)=%d has(100)=%d\n", imap_has(ref(m), 50), imap_has(ref(m), 100));
+
+    imap_put(ref(m), 42, 999);
+    printf("overwrite m[42]=%d count=%ld\n", imap_get(ref(m), 42), map_count(ref(m)));
+    return 0;
+}
