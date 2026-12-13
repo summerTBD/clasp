@@ -232,6 +232,11 @@ static void gen_expr(Node *n)
         return;
     case ND_MEMBER:
         gen_addr(n);
+        if (n->ty->kind == TY_ARRAY) { /* 数组字段退化成指向首元素的指针 */
+            rty = ptr_to(n->ty->base);
+            rv_is_addr = false;
+            return;
+        }
         if (n->ty->kind == TY_STRUCT) return;
         {
             char *t = tmp();
@@ -242,6 +247,11 @@ static void gen_expr(Node *n)
         return;
     case ND_INDEX:
         gen_addr(n);
+        if (n->ty->kind == TY_ARRAY) { /* a[i] 是数组时也要退化 */
+            rty = ptr_to(n->ty->base);
+            rv_is_addr = false;
+            return;
+        }
         if (n->ty->kind == TY_STRUCT) return;
         {
             char *t = tmp();
