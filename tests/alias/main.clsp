@@ -7,7 +7,7 @@ alias IntPtr = ref int;
 class Point {
     x: Int;
     y: Int;
-    sum() -> Int { return x + y; }
+    func sum(this: ref Point) -> Int { return x + y; }
 };
 
 bump(p: IntPtr) -> void { deref(p) = deref(p) + 1; }

@@ -1,36 +1,34 @@
 /* Destructors are NEVER called implicitly. You call them yourself. */
-extern int printf(ref char fmt, ...);
+extern printf(fmt: ref char, ...) -> int;
 
 class Handle {
-    int fd;
+    fd: int;
+
     ~Handle();
-    void open(int fd);
-    int  get() { return fd; }
+
+    func open(this: ref Handle, n: int) -> void { this->fd = n; }
+    func get(this: ref Handle) -> int { return this->fd; }
 };
 
-Handle_dtor(this: ref Handle) -> void
-{
+func Handle_dtor(this: ref Handle) -> void {
     if (this->fd != 0) {
         printf("close %d\n", this->fd);
         this->fd = 0;
     }
 }
 
-void Handle::open(int fd) { this->fd = fd; }
-
-int main(void)
-{
-    Handle a;
+func main() -> int {
+    a: Handle;
     a.open(10);
 
     {
-        Handle b;
+        b: Handle;
         b.open(20);
         printf("b=%d\n", b.get());
-        Handle_dtor(&b);
+        Handle_dtor(ref(b));
     }
 
     printf("a=%d\n", a.get());
-    Handle_dtor(&a);
+    Handle_dtor(ref(a));
     return 0;
 }

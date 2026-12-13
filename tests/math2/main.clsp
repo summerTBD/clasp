@@ -3,7 +3,7 @@ extern int printf(ref char fmt, ...);
 class point {
     x: int;
     y: int;
-    sum() -> int { return x + y; }
+    func sum(this: ref point) -> int { return x + y; }
 };
 
 func main() -> int {

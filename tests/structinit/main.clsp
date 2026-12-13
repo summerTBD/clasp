@@ -3,7 +3,7 @@
 class Point { x: int; y: int; };
 class Mix   { id: int; name: ref char; score: double; };
 
-func main() -> int {
+func main(this: ref Mix) -> int {
     p: Point = {.x = 3, .y = 4};
     printf("p=(%d,%d)\n", p.x, p.y);
 

@@ -18,7 +18,7 @@ class Square {
     }
 
     /* 旧的隐式形式仍然可用 */
-    func twice() -> int {
+    func twice(this: ref Square) -> int {
         return side * 2;
     }
 };

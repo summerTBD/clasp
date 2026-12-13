@@ -1349,6 +1349,9 @@ static void parse_params(Func *f, Type *this_ty)
             return;
         }
     }
+    if (this_ty && is_punct(peek(), ")"))
+        die("a method must name its receiver: write  func %s(this: ref %s, ...) -> ret",
+            f->name, type_name(this_ty));
     /* 方法的第一个参数写成 this,类型由 class 决定;
      * 但写成 "名字: 类型" 时它就是普通参数 —— 想叫 this、self、me 都行。 */
     if (this_ty && !(peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], ":"))) {
