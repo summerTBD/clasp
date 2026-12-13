@@ -1400,6 +1400,15 @@ done:
         if (pn[i]) add_local(pn[i], ps[i]);
 }
 
+/* 入口必须写在 main.clsp —— 机械规则,编译器不用去猜谁带 main */
+static bool is_main_file(const char *p)
+{
+    if (!p) return false;
+    const char *b = p;
+    for (const char *q = p; *q; q++)
+        if (*q == '/' || *q == '\\') b = q + 1;
+    return strcmp(b, "main.clsp") == 0;
+}
 static void parse_top(void)
 {
     bool is_extern_prefix = false;
@@ -1572,6 +1581,8 @@ _start:
             if (f->defined) die("redefinition of '%s'", f->name);
             f->defined = true;
             f->is_extern = false; /* 有函数体就是定义 */
+            if (strcmp(f->name, "main") == 0 && !is_main_file(g_file))
+                die("the entry point must live in main.clsp, not in %s", g_file ? g_file : "?");
             if (vis >= 0) f->is_public = (vis == 1); /* 最后写的可见性说了算 */
             f->body   = stmt();
             f->locals = g_locals;
