@@ -1,5 +1,5 @@
 extern int greet(ref char name);
-main() -> int {
+func main() -> int {
     greet("clasp");
     return 0;
 }

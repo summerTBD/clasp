@@ -1,6 +1,6 @@
 #include "std/fmt.clsp"
 
-main() -> int {
+func main() -> int {
     print(42);
     print(" ");
     print(3.5);

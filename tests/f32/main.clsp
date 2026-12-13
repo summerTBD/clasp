@@ -1,6 +1,6 @@
 #include "std/libc.clsp"
 
-main() -> int {
+func main() -> int {
     f: float = 1.5f;
     g: float = 0.25f;
     printf("f=%.4f g=%.4f\n", (double)f, (double)g);

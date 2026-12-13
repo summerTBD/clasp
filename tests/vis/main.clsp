@@ -6,7 +6,7 @@ private  api_sub(a: int, b: int) -> int { return a - b; }
          helper(a: int)       -> int { return a * 2; }
 private  late(a: int)         -> int { return a + 1; }
 
-main() -> int {
+func main() -> int {
     printf("%d %d %d %d\n", api_add(2, 3), api_mul(2, 3), api_sub(9, 4), helper(5));
     printf("late=%d\n", late(41));
     return 0;

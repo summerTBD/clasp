@@ -1622,6 +1622,9 @@ static void parse_top(void)
                 char *mn;
                 Type *fty;
                 bool  math_method = false;
+                if ((is_ident(peek(), "func") || is_ident(peek(), "fn")) &&
+                    toks[tok_i + 1].kind == TK_IDENT && is_punct(&toks[tok_i + 2], "("))
+                    next();   /* 方法定义可以写 func / fn 开头 */
                 if (peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], "(")) {
                     mn          = expect_ident(); /* name(...) -> ret */
                     fty         = NULL;

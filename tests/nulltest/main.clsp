@@ -1,6 +1,6 @@
 #include "std/libc.clsp"
 
-find(a: ref int, n: int, key: int) -> ref int {
+func find(a: ref int, n: int, key: int) -> ref int {
     i: int = 0;
     while (i < n) {
         if (a[i] == key) { return ref(a[i]); }
@@ -9,7 +9,7 @@ find(a: ref int, n: int, key: int) -> ref int {
     return null;
 }
 
-main() -> int {
+func main() -> int {
     a: int[5];
     a[0] = 10; a[1] = 20; a[2] = 30; a[3] = 40; a[4] = 50;
 

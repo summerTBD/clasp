@@ -3,7 +3,7 @@ malloc(n: long) -> ref void;
 realloc(p: ref void, n: long) -> ref void;
 
 /* 把 n 写成十进制,存进 buf,返回长度(不含结尾 0) */
-itoa(n: int, buf: ref char) -> int {
+func itoa(n: int, buf: ref char) -> int {
     if (n == 0) {
         buf[0] = '0';
         buf[1] = 0;
@@ -33,7 +33,7 @@ itoa(n: int, buf: ref char) -> int {
 }
 
 /* 解析十进制整数,跳过前导空格,遇到非数字停 */
-parse_int(s: ref char) -> int {
+func parse_int(s: ref char) -> int {
     i: int = 0;
     while (s[i] == ' ' || s[i] == '\n' || s[i] == '\t') { i += 1; }
     neg: bool = false;

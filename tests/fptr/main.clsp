@@ -2,22 +2,22 @@
 
 extern void qsort(ref void base, long n, long size, fn(ref void, ref void) -> int);
 
-cmp_desc(a: ref int, b: ref int) -> int {
+func cmp_desc(a: ref int, b: ref int) -> int {
     return deref(b) - deref(a);
 }
 
-cmp_asc(a: ref int, b: ref int) -> int {
+func cmp_asc(a: ref int, b: ref int) -> int {
     return deref(a) - deref(b);
 }
 
-apply2(f: fn(int, int) -> int, x: int, y: int) -> int {
+func apply2(f: fn(int, int) -> int, x: int, y: int) -> int {
     return f(x, y);
 }
 
 add(a: int, b: int) -> int { return a + b; }
 mul(a: int, b: int) -> int { return a * b; }
 
-main() -> int {
+func main() -> int {
     a: int[6];
     a[0] = 5; a[1] = 2; a[2] = 9; a[3] = 1; a[4] = 7; a[5] = 3;
 

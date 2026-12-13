@@ -6,7 +6,7 @@ enum Color { RED, GREEN, BLUE };
 
 enum Flag : byte { OFF = 0, ON = 1, FORCE = 0x10 };
 
-name_of(c: Color) -> ref char {
+func name_of(c: Color) -> ref char {
     switch (c) {
     case RED:   return "red";
     case GREEN: return "green";
@@ -15,7 +15,7 @@ name_of(c: Color) -> ref char {
     }
 }
 
-main() -> int {
+func main() -> int {
     c: Color = GREEN;
     printf("RED=%d GREEN=%d BLUE=%d\n", RED, GREEN, BLUE);
     printf("c=%d name=%s\n", c, name_of(c));

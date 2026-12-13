@@ -5,16 +5,16 @@ class pair {
     b: int;
 };
 
-bump(p: ref int) -> void {
+func bump(p: ref int) -> void {
     deref(p) = deref(p) + 1;
 }
 
-seed(arr: ref int, n: int) -> void {
+func seed(arr: ref int, n: int) -> void {
     i: int = 0;
     while (i < n) { arr[i] = i * i; i = i + 1; }
 }
 
-main() -> int {
+func main() -> int {
     x: int = 41;
     bump(&x);
     printf("x = %d\n", x);

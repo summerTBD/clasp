@@ -1,6 +1,6 @@
 extern int printf(ref char fmt, ...);
 
-greet(name: ref char) -> int {
+func greet(name: ref char) -> int {
     printf("hello, %s\n", name);
     return 0;
 }

@@ -1,11 +1,11 @@
 extern int printf(ref char fmt, ...);
 
-add(a: int, b: int) -> int {
+func add(a: int, b: int) -> int {
     r: int = a + b;
     return r;
 }
 
-main() -> int {
+func main() -> int {
     n: int = add(40, 2);
     printf("sum = %d\n", n);
 

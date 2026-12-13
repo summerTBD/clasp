@@ -1,6 +1,6 @@
 #include "std/libc.clsp"
 
-main() -> int {
+func main() -> int {
     i: int = 0;
     i += 5;
     i *= 3;

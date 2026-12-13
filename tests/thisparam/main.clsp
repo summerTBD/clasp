@@ -4,26 +4,26 @@ class Square {
     side: int;
 
     /* 显式 this —— 就是一个普通参数 */
-    area(this: ref Square) -> int {
+    func area(this: ref Square) -> int {
         return this->side * this->side;
     }
 
-    grow(this: ref Square, k: int) -> void {
+    func grow(this: ref Square, k: int) -> void {
         this->side += k;
     }
 
     /* 换个名字也一样,因为它是普通参数 */
-    perimeter(self: ref Square) -> int {
+    func perimeter(self: ref Square) -> int {
         return self->side * 4;
     }
 
     /* 旧的隐式形式仍然可用 */
-    twice() -> int {
+    func twice() -> int {
         return side * 2;
     }
 };
 
-main() -> int {
+func main() -> int {
     s: Square;
     s.side = 5;
     printf("area=%d perim=%d twice=%d\n", s.area(), s.perimeter(), s.twice());

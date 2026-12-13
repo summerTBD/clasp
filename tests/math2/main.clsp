@@ -6,7 +6,7 @@ class point {
     sum() -> int { return x + y; }
 };
 
-main() -> int {
+func main() -> int {
     p: point;
     p.x = 3;
     p.y = 4;

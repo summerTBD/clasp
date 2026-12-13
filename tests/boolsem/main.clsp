@@ -2,7 +2,7 @@
 
 flag(b: bool) -> bool { return b; }
 
-main() -> int {
+func main() -> int {
     t: bool = true;
     f: bool = false;
     g: bool = 42;

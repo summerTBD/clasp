@@ -5,7 +5,7 @@ class node {
     next: ref node;
 };
 
-main() -> int {
+func main() -> int {
     a: node;
     b: node;
     a.v = 1;

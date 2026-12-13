@@ -1,6 +1,6 @@
 #include "std/libc.clsp"
 
-main() -> int {
+func main() -> int {
     constexpr N: int = 4;
     constexpr M: int = N * 2;
 

@@ -1,10 +1,10 @@
 #include "std/libc.clsp"
 
-area(r: double) -> double {
+func area(r: double) -> double {
     return 3.14159265358979 * r * r;
 }
 
-main() -> int {
+func main() -> int {
     a: double = 2.5;
     b: double = 1.25;
     printf("a=%.2f b=%.2f\n", a, b);

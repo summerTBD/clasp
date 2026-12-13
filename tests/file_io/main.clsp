@@ -1,7 +1,7 @@
 #include "std/libc.clsp"
 #include "std/file.clsp"
 
-main() -> int {
+func main() -> int {
     fp: ref void = fopen("tests/file_io/in.txt", "r");
     if (fp == 0) {
         printf("cannot open\n");

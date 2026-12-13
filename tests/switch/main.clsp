@@ -1,6 +1,6 @@
 #include "std/libc.clsp"
 
-classify(x: int) -> ref char {
+func classify(x: int) -> ref char {
     switch (x) {
     case x == 0:
         return "zero";
@@ -13,7 +13,7 @@ classify(x: int) -> ref char {
     }
 }
 
-main() -> int {
+func main() -> int {
     printf("%d -> %s\n", 0, classify(0));
     printf("%d -> %s\n", 7, classify(7));
     printf("%d -> %s\n", 42, classify(42));

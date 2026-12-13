@@ -1,7 +1,7 @@
 #include "std/libc.clsp"
 #include "std/str2.clsp"
 
-main() -> int {
+func main() -> int {
     printf("find 'l' in hello = %d\n", str_find("hello", 'l'));
     printf("find 'z' in hello = %d\n", str_find("hello", 'z'));
 

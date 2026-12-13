@@ -1,6 +1,6 @@
 #include "std/libc.clsp"
 
-main() -> int {
+func main() -> int {
     x: int = 7;
 
     p: ref int = ref(x);          /* ref int p      */

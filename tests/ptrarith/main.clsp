@@ -1,12 +1,12 @@
 #include "std/libc.clsp"
 
-my_strlen(s: ref char) -> int {
+func my_strlen(s: ref char) -> int {
     n: int = 0;
     while (deref(s + n) != 0) { n += 1; }
     return n;
 }
 
-find(a: ref int, n: int, key: int) -> ref int {
+func find(a: ref int, n: int, key: int) -> ref int {
     i: int = 0;
     while (i < n) {
         if (deref(a + i) == key) { return a + i; }
@@ -15,7 +15,7 @@ find(a: ref int, n: int, key: int) -> ref int {
     return null;
 }
 
-main() -> int {
+func main() -> int {
     printf("len(hello)=%d\n", my_strlen("hello"));
 
     a: int[5];

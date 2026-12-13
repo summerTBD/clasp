@@ -1,7 +1,7 @@
 #include "std/libc.clsp"
 #include "std/num.clsp"
 
-main() -> int {
+func main() -> int {
     b: char[32];
     l: int = itoa(12345, b);
     printf("itoa=%s len=%d\n", b, l);

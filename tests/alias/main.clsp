@@ -12,7 +12,7 @@ class Point {
 
 bump(p: IntPtr) -> void { deref(p) = deref(p) + 1; }
 
-main() -> Int {
+func main() -> Int {
     n: Int = 41;
     bump(ref(n));
 

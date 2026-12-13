@@ -2,7 +2,7 @@
 #include "std/sort.clsp"
 #include "std/str.clsp"
 
-main() -> int {
+func main() -> int {
     a: int[8];
     a[0] = 42; a[1] = 7;  a[2] = 19; a[3] = 3;
     a[4] = 88; a[5] = 1;  a[6] = 56; a[7] = 23;
