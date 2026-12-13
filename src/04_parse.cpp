@@ -1742,6 +1742,7 @@ _start:
             Func *f  = find_func(fn);
             if (!f) f = add_func(fn);
             g_locals    = NULL;
+            if (g_pending_c_abi) { f->is_c_abi = true; g_pending_c_abi = false; }
             g_sdepth    = 0;
             g_cur_class = NULL;
             parse_params(f, NULL);
