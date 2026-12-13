@@ -230,6 +230,33 @@ static void gen_call(Node *n)
         rty = &ty_void;
         return;
     }
+    /* extern "C" 返回结构体:
+     *   小结构体 -> 声明成同宽整数,拿到后落到临时再 load 成聚合值
+     *   大结构体 -> sret:调用方分配,第一个参数传指针,函数返回 void */
+    if (n->fn->is_c_abi && n->fn->ret->kind == TY_STRUCT) {
+        Type *st = n->fn->ret;
+        char *slot = tmp();
+        emit("  %s = alloca %s", slot, ir_type(st));
+        if (abi_c_by_ref(st)) {
+            std::string sret = std::string("(") + "ptr";
+            for (int i = 0; i < n->fn->nparams; i++)
+                sret += std::string(", ") + ir_type(abi_c_type(n->fn->params[i]));
+            if (n->fn->variadic) sret += n->fn->nparams ? ", ..." : "...";
+            sret += ")";
+            std::string sargv = std::string("ptr ") + slot;
+            if (!argv.empty()) sargv += ", " + argv;
+            emit("  call void %s @%s(%s)", sret.c_str(), n->fn->ir_name, sargv.c_str());
+        } else {
+            char *t = tmp();
+            emit("  %s = call %s %s @%s(%s)", t, ir_type(abi_c_type(st)), sig.c_str(),
+                 n->fn->ir_name, argv.c_str());
+            emit("  store %s %s, ptr %s", ir_type(abi_c_type(st)), t, slot);
+        }
+        rv  = slot;
+        rty = st;
+        rv_is_addr = true;
+        return;
+    }
     char *t = tmp();
     emit("  %s = call %s %s @%s(%s)", t, ir_type(n->fn->ret), sig.c_str(), n->fn->ir_name, argv.c_str());
     rv  = t;
@@ -911,13 +938,15 @@ static void emit_func(Func *f)
     if (f->is_extern || !f->body) {
         /* declare */
         /* extern "C":签名里的结构体已经按 C ABI 降级(小结构体变整数) */
-        fprintf(out, "declare %s @%s(", ir_type(f->is_c_abi ? abi_c_type(f->ret) : f->ret),
-                f->ir_name);
+        bool sret = f->is_c_abi && abi_c_by_ref(f->ret);
+        fprintf(out, "declare %s @%s(%s",
+                sret ? "void" : ir_type(f->is_c_abi ? abi_c_type(f->ret) : f->ret),
+                f->ir_name, sret ? "ptr" : "");
         for (int i = 0; i < f->nparams; i++) {
-            if (i) fprintf(out, ", ");
+            if (i || sret) fprintf(out, ", ");
             fprintf(out, "%s", ir_type(f->is_c_abi ? abi_c_type(f->params[i]) : f->params[i]));
         }
-        if (f->variadic) fprintf(out, "%s...", f->nparams ? ", " : "");
+        if (f->variadic) fprintf(out, "%s...", (f->nparams || sret) ? ", " : "");
         fprintf(out, ")\n");
         return;
     }
