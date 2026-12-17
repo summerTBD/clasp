@@ -1,16 +1,30 @@
+#pragma once
 /* std/libc.clsp —— C 标准库的声明层:ABI 相同,所以只需声明 */
-extern "C" printf(fmt: ref char, ...) -> int;
-extern "C" puts(s: ref char) -> int;
+extern "C" printf(const fmt: ref char, ...) -> int;
+extern "C" puts(const s: ref char) -> int;
 extern "C" getchar() -> int;
-extern "C" malloc(n: long) -> ref void;
-extern "C" free(p: ref void) -> void;
-extern "C" memcpy(d: ref void, s: ref void, n: long) -> ref void;
-extern "C" memset(d: ref void, c: int, n: long) -> ref void;
-extern "C" strlen(s: ref char) -> long;
-extern "C" strcmp(a: ref char, b: ref char) -> int;
-extern "C" strncmp(a: ref char, b: ref char, n: long) -> int;
-extern "C" strcpy(d: ref char, s: ref char) -> ref char;
-extern "C" strncpy(d: ref char, s: ref char, n: long) -> ref char;
-extern "C" strchr(s: ref char, c: int) -> ref char;
-extern "C" exit(code: int) -> void;
-extern "C" abs(x: int) -> int;
+extern "C" fflush(const f: ref void) -> int;
+extern "C" getenv(const name: ref char) -> ref char;
+extern "C" malloc(const n: long) -> ref void;
+extern "C" realloc(const p: ref void, const n: long) -> ref void;
+extern "C" free(const p: ref void) -> void;
+extern "C" memcpy(const d: ref void, const s: ref void, const n: long) -> ref void;
+extern "C" memmove(const d: ref void, const s: ref void, const n: long) -> ref void;
+extern "C" memset(const d: ref void, const c: int, const n: long) -> ref void;
+extern "C" strlen(const s: ref char) -> long;
+extern "C" strcmp(const a: ref char, const b: ref char) -> int;
+extern "C" strncmp(const a: ref char, const b: ref char, const n: long) -> int;
+extern "C" strcpy(const d: ref char, const s: ref char) -> ref char;
+extern "C" strncpy(const d: ref char, const s: ref char, const n: long) -> ref char;
+extern "C" strchr(const s: ref char, const c: int) -> ref char;
+extern "C" exit(const code: int) -> void;
+extern "C" abs(const x: int) -> int;
+
+/* 文件 IO:FILE* 就是 ref void,不需要知道它的布局 */
+extern "C" fopen(const path: ref char, const mode: ref char) -> ref void;
+extern "C" fclose(const f: ref void) -> int;
+extern "C" fread(const buf: ref void, const size: long, const n: long, const f: ref void) -> long;
+extern "C" fwrite(const buf: ref void, const size: long, const n: long, const f: ref void) -> long;
+extern "C" fseek(const f: ref void, const off: long, const whence: int) -> int;
+extern "C" ftell(const f: ref void) -> long;
+extern "C" putchar(const c: int) -> int;

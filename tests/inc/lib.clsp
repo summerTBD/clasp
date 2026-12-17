@@ -1,12 +1,12 @@
 #define LIMIT 3
 
-int helper(int x)
+func helper(const x: int) -> int
 {
     return x * 2;
 }
 
 class Tiny {
-    int v;
-    void set(this, int x);
-    int  get(this);
+    v: int;
+    func set(const this: ref Tiny, const x: int) -> void { this.v = x; }
+    func get(const this: ref Tiny) -> int { return this.v; }
 };

@@ -1,0 +1,37 @@
+package tiergeneric;
+
+#include "std/libc.clsp"
+#include "std/ord.clsp"
+
+interface Cmp {
+    @[readonly] func cmp(const this, const other: Self) -> int;
+};
+
+impl Cmp for int {
+    @[readonly] func cmp(const this: ref const int, const other: int) -> int {
+        if (deref(this) < other) { return -1; }
+        if (deref(this) > other) { return 1; }
+        return 0;
+    }
+};
+
+@[readonly] func min_of<T>(const a: T, const b: T) -> T where [T: Cmp] {
+    if (a.cmp(b) < 0) { return a; }
+    return b;
+}
+
+@[readonly] func accept<T>(const v: T) -> int { return 0; }
+@[pure] func value<T>(const v: T) -> int { return 1; }
+
+@[readonly] func std_max<T>(const a: T, const b: T) -> T where [T: Ord] {
+    if (a.cmp(b) < 0) { return b; }
+    return a;
+}
+
+func main() -> int {
+    var c: char = 'a';
+    printf("%d %d %d %d %d\n",
+           accept((ref const char)ref(c)), accept(7), value(8), min_of(7, 3),
+           std_max(7, 3));
+    return 0;
+}

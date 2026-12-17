@@ -1,0 +1,7 @@
+package bad_import_private_func;
+
+import lib;
+
+func main() -> int {
+    return lib::secret();
+}

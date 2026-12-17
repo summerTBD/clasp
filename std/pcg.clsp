@@ -1,3 +1,4 @@
+#pragma once
 /* PCG32 —— 移植自 D:\_project\mirandom 的 C 实现
  *
  * state = state * 6364136223846793005 + inc
@@ -10,7 +11,7 @@ class Pcg {
     inc:   uint64;
 
     /* 种子分两部分:initstate(状态) 和 initseq(流选择) */
-    func seed(s: ref Pcg, initstate: uint64, initseq: uint64) -> void {
+    func seed(const s: ref Pcg, const initstate: uint64, const initseq: uint64) -> void {
         s.state = 0;
         s.inc   = (initseq << 1) | 1;
         s.next();                 /* 这里调的方法定义在下面 —— 没问题 */
@@ -19,19 +20,19 @@ class Pcg {
     }
 
     /* 均匀分布 32 位随机数 */
-    func next(s: ref Pcg) -> uint32 {
-        oldstate: uint64 = s.state;
+    func next(const s: ref Pcg) -> uint32 {
+        var oldstate: uint64 = s.state;
         s.state = oldstate * 6364136223846793005 + s.inc;
-        xorshifted: uint32 = (uint32)(((oldstate >> 18) ^ oldstate) >> 27);
-        rot: uint32 = (uint32)(oldstate >> 59);
+        var xorshifted: uint32 = (uint32)(((oldstate >> 18) ^ oldstate) >> 27);
+        var rot: uint32 = (uint32)(oldstate >> 59);
         return (xorshifted >> rot) | (xorshifted << ((0 - rot) & 31));
     }
 
     /* 均匀分布 0 <= r < bound(拒绝采样,消除取模偏差) */
-    func bounded(s: ref Pcg, bound: uint32) -> uint32 {
-        threshold: uint32 = (0 - bound) % bound;
+    func bounded(const s: ref Pcg, const bound: uint32) -> uint32 {
+        var threshold: uint32 = (0 - bound) % bound;
         for (;;) {
-            r: uint32 = s.next();
+        var r: uint32 = s.next();
             if (r >= threshold) { return r % bound; }
         }
         return 0;   /* 不可达 */

@@ -1,0 +1,3 @@
+package bad_const_dropping_cast;
+
+@[readonly] func f(const p: ref const int) -> int { return (int)p; }

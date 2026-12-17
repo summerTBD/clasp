@@ -1,0 +1,7 @@
+package bad_import_not_in_file;
+
+import lib;
+
+func helper_only() -> int {
+    return lib::value();
+}

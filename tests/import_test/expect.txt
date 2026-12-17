@@ -1,0 +1,7 @@
+5 20
+sum=42
+pair=42
+extra=7 5 1 12 9
+alias=2
+support=12
+ok

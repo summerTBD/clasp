@@ -1,0 +1,35 @@
+package result;
+
+#include "std/libc.clsp"
+#include "std/string.clsp"
+#include "std/result.clsp"
+
+class Point { x: int; y: int; };
+
+func main() -> int {
+    var r: Result<int, int>;
+    printf("zero err=%d errval=%d\n", (int)r.is_err(), r.unwrap_err());
+
+    r.init_err(-7);
+    printf("err=%d is_ok=%d unwrap=%d\n", r.unwrap_err(), (int)r.is_ok(), r.unwrap());
+
+    r.init_ok(42);
+    printf("ok=%d value=%d\n", (int)r.is_ok(), r.unwrap());
+
+    var p: Point;
+    p.x = 3;
+    p.y = 4;
+    var rp: Result<Point, int>;
+    rp.init_ok(p);
+    q := rp.unwrap();
+    printf("point=%d,%d\n", q.x, q.y);
+
+    var message: String;
+    message.init(8);
+    message.append_cstr("bad");
+    var rs: Result<int, String>;
+    rs.init_err(message);
+    printf("string_err=%s len=%ld\n", rs.error.cstr(), rs.error.len());
+    rs.error.free();
+    return 0;
+}

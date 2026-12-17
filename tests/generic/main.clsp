@@ -10,10 +10,10 @@ func main() -> int {
     print("hello");
     println();
 
-    x: double = 2.25;
+    var x: double = 2.25;
     print(x);
     print(" ");
-    n: int = 100;
+    var n: int = 100;
     print(n);
     println();
     return 0;

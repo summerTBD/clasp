@@ -1,0 +1,43 @@
+#pragma once
+/* std/result.clsp —— 成功/失败值封装
+ *
+ *   var r: Result<int, int>;
+ *   r.init_ok(42);
+ *   r.init_err(-1);
+ *
+ * 没有 union，value 和 error 都占空间；零初始化的 ok 为 false。
+ * 泛型 class 不能按值通过 C ABI；C 接口继续使用错误码/返回值。 */
+
+class Result<T, E> {
+    ok: bool;
+    value: T;
+    error: E;
+
+    func init_ok(const this: ref Result<T, E>, const v: T) -> void {
+        this.value = v;
+        this.ok = true;
+    }
+
+    func init_err(const this: ref Result<T, E>, const e: E) -> void {
+        this.error = e;
+        this.ok = false;
+    }
+
+    func is_ok(const this: ref Result<T, E>) -> bool {
+        return this.ok;
+    }
+
+    func is_err(const this: ref Result<T, E>) -> bool {
+        return !this.ok;
+    }
+
+    /* 仅在 is_ok() 时读取 value；出错时返回 T 的零值。 */
+    func unwrap(const this: ref Result<T, E>) -> T {
+        return this.value;
+    }
+
+    /* 仅在 is_err() 时读取 error；成功时返回 E 的零值。 */
+    func unwrap_err(const this: ref Result<T, E>) -> E {
+        return this.error;
+    }
+};

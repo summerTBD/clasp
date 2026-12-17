@@ -3,16 +3,16 @@ package ns;
 #include "std/libc.clsp"
 
 namespace math {
-    func abs(x: int) -> int {
+    func abs(const x: int) -> int {
         if (x < 0) { return 0 - x; }
         return x;
     }
-    func max(a: int, b: int) -> int {
+    func max(const a: int, const b: int) -> int {
         if (a > b) { return a; }
         return b;
     }
     namespace bits {
-        func low(x: int) -> int { return x & 15; }
+        func low(const x: int) -> int { return x & 15; }
     }
 }
 

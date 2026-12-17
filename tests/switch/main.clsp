@@ -2,7 +2,7 @@ package switch;
 
 #include "std/libc.clsp"
 
-func classify(x: int) -> ref char {
+func classify(const x: int) -> ref char {
     switch (x) {
     case x == 0:
         return "zero";
@@ -21,7 +21,7 @@ func main() -> int {
     printf("%d -> %s\n", 42, classify(42));
     printf("%d -> %s\n", -3, classify(-3));
 
-    n: int = 3;
+    var n: int = 3;
     switch (n) {
     case n == 1: printf("one\n");
     case n == 3: printf("three\n");

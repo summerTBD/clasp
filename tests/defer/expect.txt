@@ -1,0 +1,13 @@
+main: enter
+  early: positive
+  early: leave
+main: early(1)=1
+  early: leave
+main: early(0)=0
+  loop: end 0
+  loop: end 1
+  scan iter 1
+  scan iter 2
+  scan: after loop i=2
+main: done
+main: leave

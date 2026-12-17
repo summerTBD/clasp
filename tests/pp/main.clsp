@@ -1,14 +1,11 @@
 package pp;
 
 #include "inc/lib.clsp"
-extern int printf(ref char fmt, ...);
+extern "C" printf(const fmt: ref char, ...) -> int;
 
-void Tiny::set(this, int x) { this.v = x; }
-int  Tiny::get(this) { return this.v; }
-
-int main(void)
+func main() -> int
 {
-    Tiny t;
+    var t: Tiny;
     t.set(LIMIT + 4);
     printf("tiny=%d helper=%d\n", t.get(), helper(t.get()));
     return 0;

@@ -1,0 +1,44 @@
+package iface_impl;
+
+/* 接口的隐式转换:类值出现在期望接口的位置时,自动插入 X_as_I(&x)。
+ * 检查点因此只有一个 —— 转换处;找不到 impl 就在那里报错。
+ * 注意:接口里存的是 self 指针,所以对象的寿命必须长过接口
+ *       (和 C 里存指针一样,编译器不替你延长生命周期)。 */
+
+#include "std/libc.clsp"
+
+interface Shape { func area(const this) -> int; };
+
+class Sq   { s: int; };
+class Rect { w: int; h: int; };
+
+impl Shape for Sq   { func area(const this: ref Sq) -> int { return this.s * this.s; } };
+impl Shape for Rect { func area(const this: ref Rect) -> int { return this.w * this.h; } };
+
+var g_sq: Sq;
+
+func describe(const s: Shape) -> int { return s.area(); }
+
+func make(const n: int) -> Shape {
+    g_sq.s = n;
+    return g_sq;
+}
+
+func main() -> int {
+    var q: Sq;
+    q.s = 5;
+    var sh: Shape = q;                 /* 1. 声明时隐式转换 */
+    printf("decl=%d\n", sh.area());
+
+    var r: Rect;
+    r.w = 2;
+    r.h = 3;
+    sh = r;                        /* 2. 赋值时隐式转换 */
+    printf("assign=%d\n", sh.area());
+
+    printf("arg=%d\n", describe(q));   /* 3. 实参 */
+
+    var m: Shape = make(4);            /* 4. 返回 */
+    printf("ret=%d\n", m.area());
+    return 0;
+}

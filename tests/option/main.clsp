@@ -1,0 +1,27 @@
+package option;
+
+#include "std/libc.clsp"
+#include "std/option.clsp"
+
+class Point { x: int; y: int; };
+
+func main() -> int {
+    var o: Option<int>;
+    printf("none=%d some=%d fallback=%d\n",
+           (int)o.is_none(), (int)o.is_some(), o.unwrap_or(7));
+
+    o.set(42);
+    printf("some=%d value=%d\n", (int)o.is_some(), o.unwrap());
+
+    o.clear();
+    printf("after_clear=%d\n", (int)o.is_none());
+
+    var p: Point;
+    p.x = 3;
+    p.y = 4;
+    var op: Option<Point>;
+    op.set(p);
+    q := op.unwrap();
+    printf("point=%d,%d\n", q.x, q.y);
+    return 0;
+}

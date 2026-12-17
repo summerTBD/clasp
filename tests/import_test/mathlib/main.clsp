@@ -1,0 +1,21 @@
+package mathlib;
+
+/* 被 tests/import 的 main 包 import 进来的包 */
+
+#include "std/libc.clsp"
+
+import support;
+
+@[public] const BONUS: int = 7;
+@[public] var counter: int = 1;
+enum Color { RED, GREEN };
+alias Number = int;
+
+class Vec { x: int; y: int; };
+struct Pair { a: int; b: int; };
+
+@[public] func add(const a: int, const b: int) -> int { return a + b; }
+@[public] func mul(const a: int, const b: int) -> int { return a * b; }
+@[public] func sum(const v: Vec) -> int { return v.x + v.y; }
+@[public] func pair_sum(const p: Pair) -> int { return p.a + p.b; }
+@[public] func six(const x: int) -> int { return support::triple(x) * 2; }

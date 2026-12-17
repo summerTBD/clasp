@@ -1,0 +1,5 @@
+package bad_import_not_in_file;
+
+func main() -> int {
+    return lib::value();
+}

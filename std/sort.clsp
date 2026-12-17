@@ -1,10 +1,15 @@
-/* std/sort.clsp — 用 clasp 自己写的库(自举:不依赖 libc) */
+#pragma once
+/* std/sort.clsp — 用 clasp 自己写的库(自举:不依赖 libc)
+ *   sort_ints / bsearch_int : 裸 int 数组(历史写法)
+ *   sort<T> / bsearch<T>    : 泛型,T 必须实现 Ord(见 std/ord.clsp) */
 
-func sort_ints(a: ref int, n: int) -> void {
-    i: int = 1;
+#include "std/ord.clsp"
+
+func sort_ints(const a: ref int, const n: int) -> void {
+    var i: int = 1;
     while (i < n) {
-        key: int = a[i];
-        j: int = i - 1;
+        var key: int = a[i];
+        var j: int = i - 1;
         while (j >= 0 && a[j] > key) {
             a[j + 1] = a[j];
             j = j - 1;
@@ -14,14 +19,42 @@ func sort_ints(a: ref int, n: int) -> void {
     }
 }
 
-func bsearch_int(a: ref int, n: int, key: int) -> int {
-    lo: int = 0;
-    hi: int = n - 1;
+func bsearch_int(const a: ref int, const n: int, const key: int) -> int {
+    var lo: int = 0;
+    var hi: int = n - 1;
     while (lo <= hi) {
-        mid: int = (lo + hi) / 2;
-        v: int = a[mid];
+        var mid: int = (lo + hi) / 2;
+        var v: int = a[mid];
         if (v == key) { return mid; }
         if (v < key) { lo = mid + 1; } else { hi = mid - 1; }
+    }
+    return -1;
+}
+
+/* 泛型插入排序 */
+func sort<T>(const a: ref T, const n: int) -> void where [T: Ord] {
+    var i: int = 1;
+    while (i < n) {
+        var key: T = a[i];
+        var j: int = i - 1;
+        while (j >= 0 && a[j].cmp(key) > 0) {
+            a[j + 1] = a[j];
+            j = j - 1;
+        }
+        a[j + 1] = key;
+        i = i + 1;
+    }
+}
+
+/* 泛型二分查找(数组必须已排序) */
+func bsearch<T>(const a: ref T, const n: int, const key: T) -> int where [T: Ord] {
+    var lo: int = 0;
+    var hi: int = n - 1;
+    while (lo <= hi) {
+        var mid: int = (lo + hi) / 2;
+        var c: int = a[mid].cmp(key);
+        if (c == 0) { return mid; }
+        if (c < 0) { lo = mid + 1; } else { hi = mid - 1; }
     }
     return -1;
 }

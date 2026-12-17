@@ -1,0 +1,49 @@
+package ctypes;
+
+#include "std/libc.clsp"
+
+struct Probe {
+    c: c_char;
+    s: c_short;
+    i: c_int;
+    l: c_long;
+    ll: c_longlong;
+    z: c_size_t;
+    b: c_bool;
+};
+
+extern "C" ctype_scalars(const c: c_char, const s: c_short, const i: c_int,
+                         const l: c_long, const ll: c_longlong,
+                         const z: c_size_t, const b: c_bool,
+                         const f: c_float, const d: c_double) -> c_longlong;
+extern "C" ctype_probe(const p: Probe) -> c_int;
+
+func alias_names() -> int {
+    var a: c_schar;
+    var b: c_uchar;
+    var c: c_ushort;
+    var d: c_uint;
+    var e: c_ulong;
+    var f: c_ulonglong;
+    var g: c_ssize_t;
+    var h: c_ptrdiff_t;
+    return 0;
+}
+
+func main() -> int {
+    var p: Probe;
+    p.c = 7;
+    p.s = -1234;
+    p.i = -123456;
+    p.l = -765432;
+    p.ll = 1234567890123;
+    p.z = 4000000000;
+    p.b = 1;
+
+    var b: c_bool = 5;
+    printf("%d %d %d %d\n",
+           (int)ctype_scalars(7, -1234, -123456, -765432,
+                               1234567890123, 4000000000, 5, (float)1.5, 2.25),
+           (int)ctype_probe(p), (int)b, alias_names());
+    return 0;
+}

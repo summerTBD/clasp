@@ -1,0 +1,82 @@
+package tparam;
+
+/* class<T>:泛型类,用的时候实例化。
+ * 规则:类型参数只出现在类型位置;显式写类型实参 `Box<int>`;
+ * 实例化就是把类体的 token 按 T 的绑定重新解析一遍,名字变成 `Box$i32`。 */
+
+#include "std/libc.clsp"
+
+class Box<T> {
+    v: T;
+    func set(const this: ref Box<T>, const x: T) -> void { this.v = x; }
+    func get(const this: ref Box<T>) -> T { return this.v; }
+};
+
+/* 动态数组:和 std/vec 一样,但元素类型是 T,不用再 cast */
+class GVec<T> {
+    data: ref T;
+    len: long;
+    cap: long;
+    func init(const this: ref GVec<T>, const cap0: long) -> void {
+        this.cap = cap0;
+        this.len = 0;
+        this.data = (ref T)malloc(cap0 * sizeof(T));
+    }
+    func push(const this: ref GVec<T>, const x: T) -> void {
+        if (this.len == this.cap) {
+            this.cap = this.cap * 2;
+            this.data = (ref T)realloc(this.data, this.cap * sizeof(T));
+        }
+        this.data[this.len] = x;
+        this.len += 1;
+    }
+    func get(const this: ref GVec<T>, const i: long) -> T { return this.data[i]; }
+};
+
+/* 泛型套泛型:GVec<T> 在 GStack<T> 的实例化里再实例化 */
+class GStack<T> {
+    items: GVec<T>;
+    func init(const this: ref GStack<T>, const cap0: long) -> void { this.items.init(cap0); }
+    func push(const this: ref GStack<T>, const x: T) -> void { this.items.push(x); }
+    func top(const this: ref GStack<T>) -> T { return this.items.get(this.items.len - 1); }
+};
+
+class Point { x: int; y: int; };
+
+func main() -> int {
+    var b: Box<int>;
+    b.set(7);
+    printf("box int=%d\n", b.get());
+
+    var c: Box<Box<int>>;                 /* 嵌套:>> 拆成两个闭合 */
+    c.set(b);
+    t := c.get();
+    printf("box box=%d\n", t.get());
+
+    var s: Box<char>;
+    s.set('A');
+    printf("box char=%c\n", s.get());
+
+    var v: GVec<int>;
+    v.init(2);
+    v.push(10);
+    v.push(20);
+    v.push(30);
+    printf("gvec len=%ld [%d %d %d]\n", v.len, v.get(0), v.get(1), v.get(2));
+
+    var st: GStack<int>;
+    st.init(2);
+    st.push(1);
+    st.push(2);
+    st.push(3);
+    printf("stack top=%d\n", st.top());
+
+    var pt: Point;
+    pt.x = 4;
+    pt.y = 5;
+    var p: Box<Point>;
+    p.set(pt);
+    q := p.get();
+    printf("box point=%d,%d\n", q.x, q.y);
+    return 0;
+}

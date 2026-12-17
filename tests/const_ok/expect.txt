@@ -1,1 +1,4 @@
-n=42 m=43
+n=42 m=43 g=5 k=7
+pair=7 3
+constarr=6 1
+constptr=7

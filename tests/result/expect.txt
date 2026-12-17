@@ -1,0 +1,5 @@
+zero err=1 errval=0
+err=-7 is_ok=0 unwrap=0
+ok=1 value=42
+point=3,4
+string_err=bad len=3

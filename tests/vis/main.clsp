@@ -2,11 +2,11 @@ package vis;
 
 #include "std/libc.clsp"
 
-public   api_add(a: int, b: int) -> int { return a + b; }
-public   api_mul(a: int, b: int) -> int { return a * b; }
-private  api_sub(a: int, b: int) -> int { return a - b; }
-         helper(a: int)       -> int { return a * 2; }
-private  late(a: int)         -> int { return a + 1; }
+@[public] api_add(const a: int, const b: int) -> int { return a + b; }
+@[public] api_mul(const a: int, const b: int) -> int { return a * b; }
+@[private] api_sub(const a: int, const b: int) -> int { return a - b; }
+         helper(const a: int)       -> int { return a * 2; }
+@[private] late(const a: int)         -> int { return a + 1; }
 
 func main() -> int {
     printf("%d %d %d %d\n", api_add(2, 3), api_mul(2, 3), api_sub(9, 4), helper(5));

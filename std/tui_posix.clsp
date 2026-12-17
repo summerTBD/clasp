@@ -1,0 +1,91 @@
+#pragma once
+#include "tui_core.clsp"
+
+/* POSIX terminal backend: raw termios/input lives in tui_posix.c. */
+extern "C" tui_posix_init() -> ref void;
+extern "C" tui_posix_shutdown(const state: ref void) -> void;
+extern "C" tui_posix_measure(const state: ref void, const rows: ref int, const cols: ref int) -> void;
+extern "C" tui_posix_read_key(const state: ref void) -> int;
+
+class Terminal {
+    state: ref void;
+    active: int;
+    rows: int;
+    cols: int;
+    script: ref void;
+    script_mode: int;
+    shape: int;
+
+    func init(const this: ref Terminal, const script_path: ref char) -> void {
+        this.state = null;
+        this.script = null;
+        this.script_mode = 0;
+        this.shape = -1;
+        this.rows = 24;
+        this.cols = 80;
+        this.active = 0;
+        if (script_path != null && script_path[0] != 0) {
+            this.script = fopen(script_path, "rb");
+            if (this.script != null) { this.script_mode = 1; }
+        }
+        if (this.script_mode != 0) {
+            this.active = 1;
+            return;
+        }
+        this.state = tui_posix_init();
+        this.active = 1;
+        printf("%c[?1049h", (char)TUI_ESC);
+        fflush(null);
+    }
+
+    func shutdown(const this: ref Terminal) -> void {
+        if (this.active == 0) { return; }
+        if (this.script_mode != 0) {
+            if (this.script != null) {
+                fclose(this.script);
+                this.script = null;
+            }
+            this.active = 0;
+            return;
+        }
+        if (this.shape >= 0) {
+            printf("%c[0 q", (char)TUI_ESC);
+        }
+        printf("%c[0m%c[?25h%c[?1049l", (char)TUI_ESC, (char)TUI_ESC, (char)TUI_ESC);
+        fflush(null);
+        if (this.state != null) {
+            tui_posix_shutdown(this.state);
+            this.state = null;
+        }
+        this.active = 0;
+    }
+
+    /* 0 = block, 1 = vertical bar; -1 = leave/default. */
+    func set_cursor_style(const this: ref Terminal, const style: int) -> void {
+        if (this.shape == style) { return; }
+        this.shape = style;
+        if (style == 1) {
+            printf("%c[6 q", (char)TUI_ESC);
+        } else {
+            printf("%c[2 q", (char)TUI_ESC);
+        }
+    }
+
+    func measure(const this: ref Terminal) -> void {
+        if (this.state != null) {
+            tui_posix_measure(this.state, ref(this.rows), ref(this.cols));
+        }
+        if (this.cols < 20) { this.cols = 20; }
+        if (this.rows < 4) { this.rows = 4; }
+    }
+
+    func read_key(const this: ref Terminal) -> int {
+        if (this.script_mode != 0) {
+            var b: char[1];
+            var n: int = (int)fread(b, 1, 1, this.script);
+            if (n <= 0) { return TUI_KEY_EOF; }
+            return (int)(byte)b[0];
+        }
+        return tui_posix_read_key(this.state);
+    }
+};

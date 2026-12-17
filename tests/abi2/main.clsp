@@ -1,0 +1,98 @@
+package abi2;
+
+/* C ABI 全尺寸矩阵:
+ *   1/2/3/8/12/16/24 字节的结构体,clasp 调 C、C 调 clasp 两个方向,
+ *   外加"把 clasp 的函数指针交给 C 调用"(回调)。 */
+
+#include "std/libc.clsp"
+
+struct S1  { a: byte; };
+struct S2  { a: uint16; };
+struct S3  { a: byte; b: byte; c: byte; };
+struct S8  { a: int; b: int; };
+struct S12 { a: int; b: int; c: int; };
+struct S16 { a: int; b: int; c: int; d: int; };
+struct S24 { a: int; b: int; c: int; d: int; e: int; f: int; };
+
+extern "C" {
+    sum_s1(const s: S1) -> int;
+    make_s1(const v: int) -> S1;
+    sum_s2(const s: S2) -> int;
+    make_s2(const v: int) -> S2;
+    sum_s3(const s: S3) -> int;
+    make_s3(const v: int) -> S3;
+    sum_s8(const s: S8) -> int;
+    make_s8(const v: int) -> S8;
+    sum_s12(const s: S12) -> int;
+    make_s12(const v: int) -> S12;
+    sum_s16(const s: S16) -> int;
+    make_s16(const v: int) -> S16;
+    sum_s24(const s: S24) -> int;
+    make_s24(const v: int) -> S24;
+    mix(const a: S1, const b: S8, const c: S12, const d: S16) -> int;
+
+    /* C 侧包装,里面调 clasp 写的函数 */
+    call_clasp_s8(const s: S8) -> int;
+    call_clasp_s24(const s: S24) -> int;
+    call_clasp_make_s24(const v: int) -> S24;
+
+    /* 回调 */
+    apply_s8(const f: fn(S8) -> int, const s: S8) -> int;
+    apply_i(const f: fn(int, int) -> int, const a: int, const b: int) -> int;
+}
+
+/* ---- clasp 写、给 C 调的函数 ---- */
+
+extern "C" clasp_s8(const s: S8) -> int {
+    return s.a * 10 + s.b;
+}
+
+extern "C" clasp_s24(const s: S24) -> int {
+    return s.a + s.b * 2 + s.c * 3 + s.d * 4 + s.e * 5 + s.f * 6;
+}
+
+extern "C" clasp_make_s24(const v: int) -> S24 {
+    var r: S24;
+    r.a = v;
+    r.b = v + 1;
+    r.c = v + 2;
+    r.d = v + 3;
+    r.e = v + 4;
+    r.f = v + 5;
+    return r;
+}
+
+extern "C" clasp_cb_s8(const s: S8) -> int {
+    return s.a + s.b * 100;
+}
+
+extern "C" clasp_add(const a: int, const b: int) -> int {
+    return a + b;
+}
+
+func main() -> int {
+    /* 1. clasp 调 C:小结构体走寄存器 */
+    a1 := make_s1(7);
+    a2 := make_s2(9);
+    a3 := make_s3(1);
+    printf("s1=%d s2=%d s3=%d\n", sum_s1(a1), sum_s2(a2), sum_s3(a3));
+
+    /* 2. 8 字节走寄存器,12/16/24 走指针 + sret */
+    a8 := make_s8(3);
+    a12 := make_s12(4);
+    a16 := make_s16(5);
+    a24 := make_s24(6);
+    printf("s8=%d s12=%d s16=%d s24=%d\n", sum_s8(a8), sum_s12(a12), sum_s16(a16), sum_s24(a24));
+
+    /* 3. 多种结构体混在一个调用里 */
+    printf("mix=%d\n", mix(a1, a8, a12, a16));
+
+    /* 4. C 调 clasp */
+    printf("call_clasp_s8=%d call_clasp_s24=%d\n", call_clasp_s8(a8), call_clasp_s24(a24));
+    r := call_clasp_make_s24(10);
+    printf("call_clasp_make_s24=%d\n", sum_s24(r));
+
+    /* 5. 回调:把 clasp 的函数指针交给 C */
+    printf("apply_s8=%d apply_i=%d\n", apply_s8(clasp_cb_s8, a8), apply_i(clasp_add, 20, 22));
+    return 0;
+}

@@ -1,0 +1,6 @@
+box int=7
+box box=7
+box char=A
+gvec len=3 [10 20 30]
+stack top=3
+box point=4,5

@@ -1,9 +1,10 @@
+#pragma once
 /* std/str2.clsp —— 字符串处理:查找、前缀、分割、去空白
  * 这些都是纯 clasp 实现,不依赖 libc 的实现细节。 */
 
 /* 返回 c 第一次出现的下标,没有则 -1 */
-func str_find(s: ref char, c: char) -> int {
-    i: int = 0;
+func str_find(const s: ref char, const c: char) -> int {
+    var i: int = 0;
     while (s[i] != 0) {
         if (s[i] == c) { return i; }
         i += 1;
@@ -12,8 +13,8 @@ func str_find(s: ref char, c: char) -> int {
 }
 
 /* s 是否以 p 开头 */
-func str_starts(s: ref char, p: ref char) -> bool {
-    i: int = 0;
+func str_starts(const s: ref char, const p: ref char) -> bool {
+    var i: int = 0;
     while (p[i] != 0) {
         if (s[i] != p[i]) { return false; }
         i += 1;
@@ -22,19 +23,19 @@ func str_starts(s: ref char, p: ref char) -> bool {
 }
 
 /* 跳过前导空白,返回指向第一个非空白字符的指针 */
-func trim_left(s: ref char) -> ref char {
-    i: int = 0;
+func trim_left(const s: ref char) -> ref char {
+    var i: int = 0;
     while (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') { i += 1; }
     return s + i;
 }
 
 /* 就地按 sep 切分:把分隔符写成 0,把每段起点放进 out。
  * 返回段数。注意 s 必须可写(不要传字符串字面量)。 */
-func str_split(s: ref char, sep: char, out: ref ref char, max: int) -> int {
+func str_split(const s: ref char, const sep: char, const out: ref ref char, const max: int) -> int {
     if (max <= 0) { return 0; }
-    n: int = 0;
-    start: int = 0;
-    i: int = 0;
+    var n: int = 0;
+    var start: int = 0;
+    var i: int = 0;
     while (true) {
         if (s[i] == sep || s[i] == 0) {
             if (n < max) {

@@ -1,0 +1,8 @@
+#pragma once
+#include "tui_core.clsp"
+
+#ifdef _WIN32
+#include "tui_win32.clsp"
+#else
+#include "tui_posix.clsp"
+#endif

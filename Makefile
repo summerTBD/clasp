@@ -13,6 +13,7 @@ $(BIN): $(SRC) $(FRAG)
 
 test: $(BIN)
 	pwsh -NoProfile -File tests/run.ps1
+	pwsh -NoProfile -File tests/run-negative.ps1 -Backend text
 
 demo: $(BIN)
 	pwsh -NoProfile -File demo.ps1

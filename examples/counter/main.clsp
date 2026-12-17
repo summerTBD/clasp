@@ -5,31 +5,31 @@ package counter;
 class Counter {
     n: int;
 
-    func init(this: ref Counter)        -> void { this.n = 0; }
-    func bump(this: ref Counter)        -> void { this.n = this.n + 1; }
-    func add(this: ref Counter, k: int) -> void { this.n = this.n + k; }
-    func get(this: ref Counter)         -> int  { return this.n; }
+    func init(const this: ref Counter)        -> void { this.n = 0; }
+    func bump(const this: ref Counter)        -> void { this.n = this.n + 1; }
+    func add(const this: ref Counter, const k: int) -> void { this.n = this.n + k; }
+    func get(const this: ref Counter)         -> int  { return this.n; }
 }
 
 /* 通过指针传参 —— 方法就多了个 this 参数 */
-func bump_twice(c: ref Counter) -> void {
+func bump_twice(const c: ref Counter) -> void {
     deref(c).bump();
     deref(c).bump();
 }
 
 func main() -> int {
-    a: Counter;
+    var a: Counter;
     a.init();
     a.bump();
     a.add(10);
     printf("a = %d\n", a.get());
 
-    p: ref Counter = ref(a);
+    var p: ref Counter = ref(a);
     deref(p).bump();
     bump_twice(p);
     printf("after p.bump + bump_twice: a = %d\n", a.get());
 
-    b: Counter;
+    var b: Counter;
     b.init();
     b.add(100);
     printf("b = %d, a = %d\n", b.get(), a.get());

@@ -1,0 +1,14 @@
+package bad_readonly_shallow_receiver;
+
+class F {
+    a: int;
+
+    @[readonly] func run(const this: ref F) -> void {
+    }
+};
+
+func main() -> int {
+    F f;
+    f.run();
+    return 0;
+}

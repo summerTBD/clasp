@@ -1,0 +1,8 @@
+empty=1 len=0
+hello clasp len=11
+s=hello clasp t=hello clasp!
+resetXYZ len=8
+s=resetXYZ! len=9
+cleared=1 len=0
+ints=12345,-42,0 len=11
+trunc=ab len=2

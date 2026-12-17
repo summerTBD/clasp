@@ -1,0 +1,7 @@
+package bad_readonly_interface_call;
+
+interface I { func m(const this) -> int; };
+class C { v: int; func m(const this: ref const C) -> int { return this.v; } };
+impl I for C { func m(const this: ref const C) -> int { return this.v; } };
+
+@[readonly] func f(const i: I) -> int { return i.m(); }

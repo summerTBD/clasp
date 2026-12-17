@@ -2,25 +2,25 @@ package fptr;
 
 #include "std/libc.clsp"
 
-extern void qsort(ref void base, long n, long size, fn(ref void, ref void) -> int);
+extern "C" qsort(const base: ref void, const n: long, const size: long, const cmp: fn(ref void, ref void) -> int) -> void;
 
-func cmp_desc(a: ref int, b: ref int) -> int {
+func cmp_desc(const a: ref int, const b: ref int) -> int {
     return deref(b) - deref(a);
 }
 
-func cmp_asc(a: ref int, b: ref int) -> int {
+func cmp_asc(const a: ref int, const b: ref int) -> int {
     return deref(a) - deref(b);
 }
 
-func apply2(f: fn(int, int) -> int, x: int, y: int) -> int {
+func apply2(const f: fn(int, int) -> int, const x: int, const y: int) -> int {
     return f(x, y);
 }
 
-add(a: int, b: int) -> int { return a + b; }
-mul(a: int, b: int) -> int { return a * b; }
+add(const a: int, const b: int) -> int { return a + b; }
+mul(const a: int, const b: int) -> int { return a * b; }
 
 func main() -> int {
-    a: int[6];
+    var a: int[6];
     a[0] = 5; a[1] = 2; a[2] = 9; a[3] = 1; a[4] = 7; a[5] = 3;
 
     qsort(a, 6, sizeof(int), cmp_asc);
@@ -29,7 +29,7 @@ func main() -> int {
     qsort(a, 6, sizeof(int), cmp_desc);
     printf("desc: %d %d %d %d %d %d\n", a[0], a[1], a[2], a[3], a[4], a[5]);
 
-    fp: fn(int, int) -> int = add;
+    var fp: fn(int, int) -> int = add;
     printf("add via fp = %d\n", fp(20, 22));
     fp = mul;
     printf("mul via fp = %d\n", fp(6, 7));

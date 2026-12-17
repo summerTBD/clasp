@@ -4,9 +4,9 @@ package map;
 #include "std/map.clsp"
 
 func main() -> int {
-    m: Map;
+    var m: Map;
     map::int_new(ref(m));
-    i: int = 0;
+    var i: int = 0;
     while (i < 100) { map::int_put(ref(m), i, i * 3); i = i + 1; }
     printf("count=%ld\n", map::count(ref(m)));
     printf("m[7]=%d m[42]=%d m[99]=%d\n",

@@ -1,0 +1,20 @@
+package params;
+
+#include "std/libc.clsp"
+
+func clamp(const lo: int, var v: int, const hi: int) -> int {
+    if (v < lo) { v = lo; }
+    if (v > hi) { v = hi; }
+    return v;
+}
+
+func set_ref(const p: ref int) -> void {
+    deref(p) = 9;
+}
+
+func main() -> int {
+    var p: int = 0;
+    set_ref(ref(p));
+    printf("%d %d %d\n", clamp(0, -5, 10), clamp(0, 20, 10), p);
+    return 0;
+}

@@ -12,6 +12,11 @@
  *   2. 可换后端 —— 同一份 CIR 可以出 LLVM / C / 解释执行
  *   3. 稳定 —— 不受 LLVM 版本和文本语法变化影响
  *   4. 可验证 —— 能在这里写 verify,而不是等 clang 报错
+ *
+ * 两条约定(整套 lowering 都靠它们):
+ *   - 槽(slot)代表源码变量,永远在栈上;没有 SSA/phi。
+ *   - 结构体/数组这类聚合值,在 CIR 里的"值"是它的**地址**(指针),
+ *     要按值用的时候(lowering)才 load 成聚合值。
  */
 #ifdef CLASP_API
 
@@ -30,13 +35,13 @@ struct CirSlot {
     int   id;
     Type *ty;
     const char *name;
-    bool  is_global = false;   /* 全局变量:降级时变成 GlobalVariable 而不是 alloca */
+    bool  is_global = false;   /* 全局变量/静态变量:降级到 GlobalVariable */
 };
 
 /* 转换种类(和 LLVM 的指令名一一对应) */
 enum CirCast { CV_TRUNC, CV_ZEXT, CV_SEXT, CV_BITCAST,
                CV_FPTOSI, CV_SITOFp, CV_PTRTOINT, CV_INTTOPTR,
-               CV_FPTRUNC, CV_FPEXT };
+               CV_FPTRUNC, CV_FPEXT, CV_FPTOUI, CV_UITOFp };
 
 static const char *cir_cast_name(int k)
 {
@@ -50,44 +55,54 @@ static const char *cir_cast_name(int k)
     case CV_PTRTOINT: return "ptrtoint";
     case CV_INTTOPTR: return "inttoptr";
     case CV_FPTRUNC:  return "fptrunc";
-    default:          return "fpext";
+    case CV_FPEXT:    return "fpext";
+    case CV_FPTOUI:   return "fptoui";
+    default:          return "uitofp";
     }
 }
 
 enum CirOp {
-    CI_CONST,      /* t = const <imm>            */
-    CI_LOAD,       /* t = load slot              */
-    CI_STORE,      /* set slot, t                */
-    CI_GEP,        /* t = gep base, <index>      */
-    CI_CAST,       /* t = <trunc|zext|sext|…> a  */
-    CI_BINOP,      /* t = <op> a, b              */
-    CI_CMP,        /* t = <op> a, b              */
-    CI_CALL,       /* t = call f(a, b, ...)      */
-    CI_MOVE,       /* t = move u(单纯拷贝)       */
+    CI_CONST,      /* t = <imm>                      */
+    CI_LOAD,       /* t = load slot                  */
+    CI_STORE,      /* set slot, t                    */
+    CI_LOADP,      /* t = load *a                    */
+    CI_STOREP,     /* *b = a                         */
+    CI_GEP,        /* t = gep base, <field|index>    */
+    CI_CAST,       /* t = <trunc|zext|sext|…> a      */
+    CI_BINOP,      /* t = <op> a, b                  */
+    CI_CMP,        /* t = <op> a, b                  */
+    CI_CALL,       /* t = call $f(a, b, ...)         */
+    CI_ICALL,      /* t = call a(b, ...)             */
+    CI_STR,        /* t = ptr str @sN                */
+    CI_NOT,        /* t = xor a, -1                  */
+    CI_ALLOCA,     /* t = alloca <dst.ty>            */
+    CI_MEMCPY,     /* memcpy(a <- b, imm)            */
+    CI_MEMSET0,    /* memset(a, 0, imm)              */
+    CI_FNADDR,     /* t = &$f                        */
 };
 
 struct CirInstr {
     CirOp  op;
-    CirVal dst;         /* 结果(CI_STORE 不用) */
+    CirVal dst;         /* 结果(CI_STORE/CI_MEMCPY 不用) */
     CirVal a, b;        /* 操作数 */
     CirSlot slot;       /* load/store 的槽 */
-    long long imm;      /* CI_CONST */
-    int    bop;         /* 二元运算的种类(复用 Node kind) */
-    const char *note;   /* 调试用:源码里的名字 */
+    long long imm = 0;  /* CI_CONST 整数 / memcpy 长度 */
+    double fimm = 0;    /* CI_CONST 浮点 */
+    int    bop = 0;     /* 二元/比较运算的种类(复用 Node kind) */
+    Type  *gep_ty = nullptr;  /* CI_GEP 的基类型(结构体或元素类型) */
+    int    index = -1;        /* CI_GEP:>=0 是字段号,-2 是动态下标 */
+    int    cast  = 0;         /* CI_CAST:CV_* */
+    const char *callee = nullptr;  /* CI_CALL/CI_FNADDR 的目标符号 */
 
     /* --- 函数调用 --- */
     std::vector<CirVal> args;      /* 实参(每个都带类型,C 兼容需要) */
-    const char *callee = nullptr;  /* 目标符号 */
     Type  *callee_ret = nullptr;   /* 目标返回类型 */
     std::vector<Type *> callee_params;  /* 声明的形参类型(变参也要用它) */
     bool   callee_variadic = false;
+    bool   callee_c_abi = false;   /* 目标是 extern "C":结构体要按 C ABI 降级 */
 
     /* --- 字符串常量 --- */
-    int    strid = -1;             /* CI_MOVE 且是字符串时:全局池下标 */
-
-    /* --- gep / cast --- */
-    int    index = -1;             /* CI_GEP:>=0 是字段号,-2 是动态下标 */
-    int    cast  = 0;              /* CI_CAST:CV_* */
+    int    strid = -1;             /* CI_STR:全局池下标 */
 };
 
 struct CirBlock {
@@ -110,6 +125,7 @@ struct CirFunc {
     std::vector<CirBlock> blocks;     /* blocks[0] 是 entry */
     int nextval  = 1;
     int nextslot = 1;
+    int nextlabel = 1;                /* 自动生成的基本块名,必须唯一 */
     const char *ir_name;
     bool  is_c_abi;
 };
@@ -197,13 +213,14 @@ static const char *cir_ty(Type *t)
     case TY_F32:    return "f32";
     case TY_F64:    return "f64";
     case TY_PTR:    return "ptr";
+    case TY_FUNC:   return "fn";
     case TY_STRUCT: return fmt(":%s", t->name);
     case TY_ARRAY:  return fmt("[%d x %s]", t->alen, cir_ty(t->base));
     default:        return "?";
     }
 }
 
-/* 操作数:常量直接内联(和 QBE 一样),临时量写成 %tN */
+/* 操作数:整数常量直接内联(和 QBE 一样),其它临时量写成 %tN */
 static void cir_operand(FILE *o, const std::map<int, long long> &consts, CirVal v)
 {
     auto it = consts.find(v.id);
@@ -244,14 +261,26 @@ static void cir_print_into(FILE *o, const CirProgram &p)
             fprintf(o, "@%s\n", b.label.c_str());
 
             std::map<int, long long> consts;
-            for (size_t ii = 0; ii < b.instrs.size(); ii++)
-                if (b.instrs[ii].op == CI_CONST) consts[b.instrs[ii].dst.id] = b.instrs[ii].imm;
+            for (size_t ii = 0; ii < b.instrs.size(); ii++) {
+                const CirInstr &ci = b.instrs[ii];
+                if (ci.op != CI_CONST || !ci.dst.ty) continue;
+                if (ci.dst.ty->kind == TY_F32 || ci.dst.ty->kind == TY_F64) continue;
+                if (ci.dst.ty->kind == TY_PTR) continue;
+                consts[ci.dst.id] = ci.imm;
+            }
 
             for (size_t ii = 0; ii < b.instrs.size(); ii++) {
                 const CirInstr &in = b.instrs[ii];
                 switch (in.op) {
                 case CI_CONST:
-                    continue;                       /* 常量内联,不占一行 */
+                    if (consts.count(in.dst.id)) continue;   /* 整数常量内联 */
+                    if (in.dst.ty && in.dst.ty->kind == TY_PTR)
+                        fprintf(o, "    %%t%d =ptr null\n", in.dst.id);
+                    else if (in.dst.ty && (in.dst.ty->kind == TY_F32 || in.dst.ty->kind == TY_F64))
+                        fprintf(o, "    %%t%d =%s %g\n", in.dst.id, cir_ty(in.dst.ty), in.fimm);
+                    else
+                        fprintf(o, "    %%t%d =%s %lld\n", in.dst.id, cir_ty(in.dst.ty), in.imm);
+                    break;
                 case CI_LOAD:
                     fprintf(o, "    %%t%d =%s load %%%s\n", in.dst.id, cir_ty(in.dst.ty),
                             in.slot.name ? in.slot.name : "?");
@@ -260,6 +289,18 @@ static void cir_print_into(FILE *o, const CirProgram &p)
                     fprintf(o, "    store ");
                     cir_operand(o, consts, in.a);
                     fprintf(o, ", %%%s\n", in.slot.name ? in.slot.name : "?");
+                    break;
+                case CI_LOADP:
+                    fprintf(o, "    %%t%d =%s load *", in.dst.id, cir_ty(in.dst.ty));
+                    cir_operand(o, consts, in.a);
+                    fprintf(o, "\n");
+                    break;
+                case CI_STOREP:
+                    fprintf(o, "    store ");
+                    cir_operand(o, consts, in.a);
+                    fprintf(o, ", *");
+                    cir_operand(o, consts, in.b);
+                    fprintf(o, "\n");
                     break;
                 case CI_GEP:
                     fprintf(o, "    %%t%d =ptr ", in.dst.id);
@@ -306,14 +347,43 @@ static void cir_print_into(FILE *o, const CirProgram &p)
                     fprintf(o, ")\n");
                     break;
                 }
-                case CI_MOVE:
-                    if (in.strid >= 0) {
-                        fprintf(o, "    %%t%d =ptr str @s%d\n", in.dst.id, in.strid);
-                        break;
+                case CI_ICALL: {
+                    fprintf(o, "    %%t%d =%s icall ", in.dst.id, cir_ty(in.dst.ty));
+                    cir_operand(o, consts, in.a);
+                    fprintf(o, "(");
+                    for (size_t k = 0; k < in.args.size(); k++) {
+                        if (k) fprintf(o, ", ");
+                        fprintf(o, "%s ", cir_ty(in.args[k].ty));
+                        cir_operand(o, consts, in.args[k]);
                     }
-                    fprintf(o, "    %%t%d =%s copy ", in.dst.id, cir_ty(in.dst.ty));
+                    fprintf(o, ")\n");
+                    break;
+                }
+                case CI_STR:
+                    fprintf(o, "    %%t%d =ptr str @s%d\n", in.dst.id, in.strid);
+                    break;
+                case CI_NOT:
+                    fprintf(o, "    %%t%d =%s not ", in.dst.id, cir_ty(in.dst.ty));
                     cir_operand(o, consts, in.a);
                     fprintf(o, "\n");
+                    break;
+                case CI_ALLOCA:
+                    fprintf(o, "    %%t%d =%s alloca\n", in.dst.id, cir_ty(in.dst.ty));
+                    break;
+                case CI_MEMCPY:
+                    fprintf(o, "    memcpy *");
+                    cir_operand(o, consts, in.a);
+                    fprintf(o, " <- *");
+                    cir_operand(o, consts, in.b);
+                    fprintf(o, ", %lld\n", in.imm);
+                    break;
+                case CI_MEMSET0:
+                    fprintf(o, "    memset *");
+                    cir_operand(o, consts, in.a);
+                    fprintf(o, ", 0, %lld\n", in.imm);
+                    break;
+                case CI_FNADDR:
+                    fprintf(o, "    %%t%d =ptr $%s\n", in.dst.id, in.callee ? in.callee : "?");
                     break;
                 }
             }

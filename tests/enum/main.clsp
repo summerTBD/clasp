@@ -8,7 +8,7 @@ enum Color { RED, GREEN, BLUE };
 
 enum Flag : byte { OFF = 0, ON = 1, FORCE = 0x10 };
 
-func name_of(c: Color) -> ref char {
+func name_of(const c: Color) -> ref char {
     switch (c) {
     case Color.RED:   return "red";
     case Color.GREEN: return "green";
@@ -18,7 +18,7 @@ func name_of(c: Color) -> ref char {
 }
 
 func main() -> int {
-    c: Color = Color.GREEN;
+    var c: Color = Color.GREEN;
     printf("RED=%d GREEN=%d BLUE=%d\n", Color.RED, Color.GREEN, Color.BLUE);
     printf("c=%d name=%s\n", c, name_of(c));
     printf("ON=%d FORCE=%d sizeof(Flag)=%d\n", Flag.ON, Flag.FORCE, (int)sizeof(Flag));

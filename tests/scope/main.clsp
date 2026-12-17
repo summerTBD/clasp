@@ -1,6 +1,6 @@
 package scope;
 
-extern int printf(ref char fmt, ...);
+extern "C" printf(const fmt: ref char, ...) -> int;
 
 func main() -> int {
     n := 10;              // 新建

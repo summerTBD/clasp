@@ -1,0 +1,183 @@
+#pragma once
+#include "tui_core.clsp"
+
+struct Coord {
+    x: short;
+    y: short;
+};
+
+struct SmallRect {
+    left: short;
+    top: short;
+    right: short;
+    bottom: short;
+};
+
+struct ConsoleInfo {
+    dwSize: Coord;
+    dwCursorPosition: Coord;
+    wAttributes: short;
+    srWindow: SmallRect;
+    dwMaximumWindowSize: Coord;
+};
+
+struct ConsoleCursorInfo {
+    size: int;
+    visible: int;
+};
+
+extern "C" GetStdHandle(const n: int) -> ref void;
+extern "C" GetConsoleMode(const h: ref void, const mode: ref int) -> int;
+extern "C" SetConsoleMode(const h: ref void, const mode: int) -> int;
+extern "C" SetConsoleOutputCP(const cp: int) -> int;
+extern "C" SetConsoleCP(const cp: int) -> int;
+extern "C" GetConsoleOutputCP() -> int;
+extern "C" GetConsoleCP() -> int;
+extern "C" GetConsoleScreenBufferInfo(const h: ref void, const info: ref ConsoleInfo) -> int;
+extern "C" GetConsoleCursorInfo(const h: ref void, const info: ref ConsoleCursorInfo) -> int;
+extern "C" SetConsoleCursorInfo(const h: ref void, const info: ref ConsoleCursorInfo) -> int;
+extern "C" _getch() -> int;
+extern "C" getenv(const name: ref char) -> ref char;
+
+class Terminal {
+    hout: ref void;
+    old_mode: int;
+    old_mode_ok: int;
+    old_out_cp: int;
+    old_in_cp: int;
+    active: int;
+    rows: int;
+    cols: int;
+    script: ref void;
+    script_mode: int;
+    shape: int;
+    old_cursor_size: int;
+    old_cursor_visible: int;
+    old_cursor_ok: int;
+    wt_session: int;
+
+    func init(const this: ref Terminal, const script_path: ref char) -> void {
+        this.script = null;
+        this.script_mode = 0;
+        this.shape = -1;
+        this.old_cursor_size = 0;
+        this.old_cursor_visible = 0;
+        this.old_cursor_ok = 0;
+        this.wt_session = 0;
+        if (script_path != null && script_path[0] != 0) {
+            this.script = fopen(script_path, "rb");
+            if (this.script != null) { this.script_mode = 1; }
+        }
+        if (this.script_mode != 0) {
+            this.rows = 24;
+            this.cols = 80;
+            this.active = 1;
+            return;
+        }
+        this.hout = GetStdHandle(-11);
+        this.old_out_cp = GetConsoleOutputCP();
+        this.old_in_cp = GetConsoleCP();
+        this.old_mode = 0;
+        this.old_mode_ok = 0;
+        if (GetConsoleMode(this.hout, ref(this.old_mode)) != 0) {
+            this.old_mode_ok = 1;
+            SetConsoleMode(this.hout, this.old_mode | 4);
+        }
+        var ci: ConsoleCursorInfo;
+        if (GetConsoleCursorInfo(this.hout, ref(ci)) != 0) {
+            this.old_cursor_size = ci.size;
+            this.old_cursor_visible = ci.visible;
+            this.old_cursor_ok = 1;
+        }
+        var wt: ref char = getenv("WT_SESSION");
+        if (wt != null && wt[0] != 0) { this.wt_session = 1; }
+        SetConsoleOutputCP(65001);
+        SetConsoleCP(65001);
+        this.rows = 24;
+        this.cols = 80;
+        this.active = 1;
+        printf("%c[?1049h", (char)TUI_ESC);
+        fflush(null);
+    }
+
+    func shutdown(const this: ref Terminal) -> void {
+        if (this.active == 0) { return; }
+        if (this.script_mode != 0) {
+            if (this.script != null) {
+                fclose(this.script);
+                this.script = null;
+            }
+            this.active = 0;
+            return;
+        }
+        if (this.old_cursor_ok != 0) {
+            var ci: ConsoleCursorInfo;
+            ci.size = this.old_cursor_size;
+            ci.visible = this.old_cursor_visible;
+            SetConsoleCursorInfo(this.hout, ref(ci));
+        }
+        if (this.shape >= 0) {
+            printf("%c[0 q", (char)TUI_ESC);
+        }
+        printf("%c[?25h%c[0m%c[?1049l", (char)TUI_ESC, (char)TUI_ESC, (char)TUI_ESC);
+        fflush(null);
+        if (this.old_mode_ok != 0) {
+            SetConsoleMode(this.hout, this.old_mode);
+        }
+        SetConsoleOutputCP(this.old_out_cp);
+        SetConsoleCP(this.old_in_cp);
+        this.active = 0;
+    }
+
+    /* 0 = block, 1 = vertical bar; -1 = leave/default. */
+    func set_cursor_style(const this: ref Terminal, const style: int) -> void {
+        if (this.shape == style) { return; }
+        this.shape = style;
+        if (this.old_cursor_ok != 0 && this.wt_session == 0) {
+            var ci: ConsoleCursorInfo;
+            ci.visible = 1;
+            if (style == 1) { ci.size = 25; } else { ci.size = 100; }
+            SetConsoleCursorInfo(this.hout, ref(ci));
+        }
+        if (style == 1) {
+            printf("%c[6 q", (char)TUI_ESC);
+        } else {
+            printf("%c[2 q", (char)TUI_ESC);
+        }
+    }
+
+    func measure(const this: ref Terminal) -> void {
+        var info: ConsoleInfo;
+        if (GetConsoleScreenBufferInfo(this.hout, ref(info)) != 0) {
+            this.cols = (int)info.srWindow.right - (int)info.srWindow.left + 1;
+            this.rows = (int)info.srWindow.bottom - (int)info.srWindow.top + 1;
+        }
+        if (this.cols < 20) { this.cols = 20; }
+        if (this.rows < 4) { this.rows = 4; }
+    }
+
+    func read_key(const this: ref Terminal) -> int {
+        if (this.script_mode != 0) {
+            var b: char[1];
+            var n: int = (int)fread(b, 1, 1, this.script);
+            if (n <= 0) { return TUI_KEY_EOF; }
+            return (int)(byte)b[0];
+        }
+        var k: int = _getch();
+        if (k == -1) { return TUI_KEY_EOF; }
+        if (k == 0 || k == 224) {
+            var k2: int = _getch();
+            if (k2 == 72) { return TUI_KEY_UP; }
+            if (k2 == 80) { return TUI_KEY_DOWN; }
+            if (k2 == 75) { return TUI_KEY_LEFT; }
+            if (k2 == 77) { return TUI_KEY_RIGHT; }
+            if (k2 == 83) { return TUI_KEY_DEL; }
+            if (k2 == 71) { return TUI_KEY_HOME; }
+            if (k2 == 79) { return TUI_KEY_END; }
+            if (k2 == 73) { return TUI_KEY_PGUP; }
+            if (k2 == 81) { return TUI_KEY_PGDN; }
+            return 0;
+        }
+        return k;
+    }
+};

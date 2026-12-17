@@ -1,8 +1,8 @@
 package hello;
 
-extern int printf(ref char fmt, ...);
+extern "C" printf(const fmt: ref char, ...) -> int;
 
-int main(void)
+func main() -> int
 {
     printf("hello, clasp! %d\n", 40 + 2);
     return 0;

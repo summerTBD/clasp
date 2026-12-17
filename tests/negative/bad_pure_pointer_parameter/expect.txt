@@ -1,0 +1,1 @@
+pure (B) functions must be pointer-free

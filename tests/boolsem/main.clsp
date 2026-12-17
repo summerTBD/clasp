@@ -2,13 +2,13 @@ package boolsem;
 
 #include "std/libc.clsp"
 
-flag(b: bool) -> bool { return b; }
+flag(const b: bool) -> bool { return b; }
 
 func main() -> int {
-    t: bool = true;
-    f: bool = false;
-    g: bool = 42;
-    z: bool = 0;
+    var t: bool = true;
+    var f: bool = false;
+    var g: bool = 42;
+    var z: bool = 0;
     printf("true=%d false=%d 42->%d 0->%d\n", t, f, g, z);
 
     g = 7;

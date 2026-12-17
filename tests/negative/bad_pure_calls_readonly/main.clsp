@@ -1,0 +1,4 @@
+package bad_pure_calls_readonly;
+
+@[readonly] func r(const a: int) -> int { return a; }
+@[pure] func p(const a: int) -> int { return r(a); }

@@ -1,0 +1,199 @@
+#pragma once
+/* std/editbuf.clsp —— 文本缓冲:编辑器/查看器的核心(和终端无关,可以单独测)
+ *
+ * 一块 malloc 出来的字节缓冲 + 一个光标下标。插入/删除靠 memmove。
+ * **按 UTF-8 处理**:左右移动/退格/删除都跳整个字符,显示宽度也按字符算
+ * (近似规则:1/2 字节 = 1 列,3/4 字节 = 2 列,够覆盖中日韩)。 */
+
+class EditBuf {
+    data: ref char;
+    len: int;
+    cap: int;
+    cur: int;          /* 光标:字节下标,0..len */
+
+    func init(const this: ref EditBuf, const cap: int) -> void {
+        this.data = (ref char)malloc((long)cap);
+        this.len = 0;
+        this.cap = cap;
+        this.cur = 0;
+        this.data[0] = 0;
+    }
+
+    func set_text(const this: ref EditBuf, const s: ref char) -> void {
+        n := (int)strlen(s);
+        if (n > this.cap - 1) { n = this.cap - 1; }
+        memcpy(this.data, s, (long)n);
+        this.len = n;
+        this.data[n] = 0;
+        this.cur = 0;
+    }
+
+    func load(const this: ref EditBuf, const path: ref char) -> bool {
+        f := fopen(path, "rb");
+        if (f == null) { return false; }
+        fseek(f, 0, 2);                        /* SEEK_END */
+        n := (int)ftell(f);
+        if (n > this.cap - 1) { n = this.cap - 1; }
+        fseek(f, 0, 0);                        /* SEEK_SET */
+        this.len = (int)fread(this.data, 1, (long)n, f);
+        fclose(f);
+        this.data[this.len] = 0;
+        this.cur = 0;
+        return true;
+    }
+
+    func save(const this: ref EditBuf, const path: ref char) -> bool {
+        f := fopen(path, "wb");
+        if (f == null) { return false; }
+        fwrite(this.data, 1, (long)this.len, f);
+        fclose(f);
+        return true;
+    }
+
+    /* ---- UTF-8:一个字符占几个字节 / 占几列 ---- */
+
+    func char_len(const this: ref EditBuf, const i: int) -> int {
+        if (i >= this.len) { return 1; }
+        b := (int)(byte)this.data[i];
+        if (b < 0x80) { return 1; }
+        if (b < 0xE0) { return 2; }
+        if (b < 0xF0) { return 3; }
+        return 4;
+    }
+
+    func char_width(const this: ref EditBuf, const i: int) -> int {
+        if (this.char_len(i) >= 3) { return 2; }   /* 中日韩:三字节、两列 */
+        return 1;
+    }
+
+    /* 行内 pos 处的显示列数(用于光标定位和上下移动) */
+    func disp_col(const this: ref EditBuf, const pos: int) -> int {
+        line := this.line_of(pos);
+        p := this.line_start(line);
+        w := 0;
+        while (p < pos) {
+            w += this.char_width(p);
+            p += this.char_len(p);
+        }
+        return w;
+    }
+
+    /* 反过来:某个显示列对应的字节下标 */
+    func pos_for_col(const this: ref EditBuf, const line: int, const col: int) -> int {
+        p := this.line_start(line);
+        end := p + this.line_len(line);
+        w := 0;
+        while (p < end) {
+            cw := this.char_width(p);
+            if (w + cw > col) { break; }
+            w += cw;
+            p += this.char_len(p);
+        }
+        return p;
+    }
+
+    /* ---- 编辑 ---- */
+
+    func insert(const this: ref EditBuf, const ch: char) -> void {
+        if (this.len >= this.cap - 1) { return; }
+        memmove(this.data + this.cur + 1, this.data + this.cur,
+                (long)(this.len - this.cur + 1));   /* 含结尾的 0 */
+        this.data[this.cur] = ch;
+        this.len += 1;
+        this.cur += 1;
+    }
+
+    func backspace(const this: ref EditBuf) -> void {
+        if (this.cur <= 0) { return; }
+        start := this.cur - 1;
+        while (start > 0 && (((int)(byte)this.data[start]) & 0xC0) == 0x80) { start -= 1; }
+        n := this.cur - start;
+        memmove(this.data + start, this.data + this.cur, (long)(this.len - this.cur + 1));
+        this.len -= n;
+        this.cur = start;
+    }
+
+    func del(const this: ref EditBuf) -> void {
+        if (this.cur >= this.len) { return; }
+        n := this.char_len(this.cur);
+        memmove(this.data + this.cur, this.data + this.cur + n,
+                (long)(this.len - this.cur - n + 1));
+        this.len -= n;
+    }
+
+    func left(const this: ref EditBuf) -> void {
+        if (this.cur <= 0) { return; }
+        this.cur -= 1;
+        while (this.cur > 0 && (((int)(byte)this.data[this.cur]) & 0xC0) == 0x80) { this.cur -= 1; }
+    }
+
+    func right(const this: ref EditBuf) -> void {
+        if (this.cur >= this.len) { return; }
+        this.cur += this.char_len(this.cur);
+        if (this.cur > this.len) { this.cur = this.len; }
+    }
+
+    func home(const this: ref EditBuf) -> void {
+        this.cur = this.line_start(this.line_of(this.cur));
+    }
+
+    func end(const this: ref EditBuf) -> void {
+        line := this.line_of(this.cur);
+        this.cur = this.line_start(line) + this.line_len(line);
+    }
+
+    func up(const this: ref EditBuf) -> void {
+        line := this.line_of(this.cur);
+        if (line == 0) { return; }
+        this.cur = this.pos_for_col(line - 1, this.disp_col(this.cur));
+    }
+
+    func down(const this: ref EditBuf) -> void {
+        line := this.line_of(this.cur);
+        if (line + 1 >= this.line_count()) { return; }
+        this.cur = this.pos_for_col(line + 1, this.disp_col(this.cur));
+    }
+
+    /* ---- 只读查询 ---- */
+
+    func line_of(const this: ref EditBuf, const pos: int) -> int {
+        l := 0;
+        i := 0;
+        while (i < pos && i < this.len) {
+            if (this.data[i] == '\n') { l += 1; }
+            i += 1;
+        }
+        return l;
+    }
+
+    func col_of(const this: ref EditBuf, const pos: int) -> int {
+        return pos - this.line_start(this.line_of(pos));
+    }
+
+    func line_start(const this: ref EditBuf, const line: int) -> int {
+        pos := 0;
+        l := 0;
+        while (l < line && pos < this.len) {
+            if (this.data[pos] == '\n') { l += 1; }
+            pos += 1;
+        }
+        return pos;
+    }
+
+    func line_len(const this: ref EditBuf, const line: int) -> int {
+        p := this.line_start(line);
+        n := 0;
+        while (p + n < this.len && this.data[p + n] != '\n') { n += 1; }
+        return n;
+    }
+
+    func line_count(const this: ref EditBuf) -> int {
+        n := 1;
+        i := 0;
+        while (i < this.len) {
+            if (this.data[i] == '\n') { n += 1; }
+            i += 1;
+        }
+        return n;
+    }
+};

@@ -1,0 +1,3 @@
+package bad_readonly_shallow_pointer;
+
+@[readonly] func f(const p: ref int) -> int { return deref(p); }

@@ -1,0 +1,9 @@
+package bad_readonly_generic_ref_char;
+
+@[readonly] func foo<T>(const v: T) -> int { return 0; }
+
+func main() -> int {
+    var f: char = 'a';
+    foo((ref char)ref(f));
+    return 0;
+}

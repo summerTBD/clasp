@@ -1,0 +1,4 @@
+none=1 some=0 fallback=7
+some=1 value=42
+after_clear=1
+point=3,4

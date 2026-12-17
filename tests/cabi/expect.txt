@@ -1,0 +1,16 @@
+pack=4030201
+unpack=1 2 3 4
+pair=30064771081
+unpair=11 13
+rect_area=42
+rect=1 2 3 4
+sum_big=15
+big=3 6 9 12 15
+clasp_pack=4030201
+clasp_unpack=64 48 32 16
+clasp_sum_big=15
+clasp_big=2 4 6 8 10
+arr4=10
+arr4make=10 40
+ptr4c=10
+ptr4m=14

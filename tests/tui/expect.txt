@@ -1,0 +1,4 @@
+first=1 row1=1 row4=1
+second=1 row2=0 row4=0
+utf8_col=2
+color=1

@@ -1,0 +1,141 @@
+package purefunc;
+
+#include "std/libc.clsp"
+
+constexpr G: int = 7;
+constexpr H: int = 5;
+
+@[pure] func add(const a: int, const b: int) -> int {
+    const c: int = a + b;
+    return c;
+}
+
+@[pure] func twice(const a: int) -> int {
+    return add(a, a);
+}
+
+@[pure] func global_read(const a: int) -> int {
+    return a + G + H;
+}
+
+@[pure] func fact(const n: int) -> int {
+    if (n <= 1) {
+        return 1;
+    }
+    const m: int = n - 1;
+    return n * fact(m);
+}
+
+@[inline] func inc(const a: int) -> int {
+    return a + 1;
+}
+
+@[inline]
+@[pure]
+func dec(const a: int) -> int {
+    return a - 1;
+}
+
+@[pure] math_add(const a: int, const b: int) -> int { return a + b; }
+@[inline] math_inc(const a: int) -> int { return a + 1; }
+
+@[pure] func inferred(const a: int) -> int {
+    const b := a + 2;
+    return b;
+}
+
+struct Pair { a: int; b: int; };
+
+@[pure] func pair_sum() -> int {
+    const p: Pair = {.a = 1, .b = 2};
+    return p.a + p.b;
+}
+
+@[pure] func arr_sum() -> int {
+    const xs: int[3] = {1, 2, 3};
+    return xs[0] + xs[1] + xs[2];
+}
+
+@[pure] func local_var(const n: int) -> int {
+    var s: int = 0;
+    var i: int = 0;
+    while (i < n) {
+        s = s + i;
+        i = i + 1;
+    }
+    return s;
+}
+
+class Box {
+    v: int;
+    @[readonly] func get(const this: ref const Box) -> int { return this.v; }
+};
+
+@[readonly] func box_val(const b: ref const Box) -> int {
+    return b.get();
+}
+
+@[readonly] func ref_sum(const p: ref const int, const n: int) -> int {
+    var s: int = 0;
+    var i: int = 0;
+    while (i < n) { s = s + p[i]; i = i + 1; }
+    return s;
+}
+
+@[pure] declare pong(const n: int) -> int;
+
+@[pure] func ping(const n: int) -> int {
+    if (n <= 0) { return 0; }
+    return pong(n - 1) + 1;
+}
+
+@[pure] func pong(const n: int) -> int {
+    if (n <= 0) { return 100; }
+    return ping(n - 1) + 2;
+}
+
+@[pure] func ident<T>(const x: T) -> T {
+    return x;
+}
+
+@[inline] func iid<T>(const x: T) -> T {
+    return x;
+}
+
+interface IAdder {
+    @[readonly] func add(const this, const v: int) -> int;
+};
+
+class Num {
+    n: int;
+    func init(const this: ref Num, const n: int) -> void { this.n = n; }
+};
+
+impl IAdder for Num {
+    @[readonly] func add(const this: ref const Num, const v: int) -> int { return this.n + v; }
+};
+
+@[readonly] func via_iface(const a: IAdder, const v: int) -> int {
+    return a.add(v);
+}
+
+func main() -> int {
+    const x: int = add(2, 3);
+    printf("%d %d %d %d %d %d\n",
+           x, twice(4), global_read(1), fact(5), inc(10), dec(10));
+    printf("%d %d %d %d ", inferred(10), pair_sum(), arr_sum(), local_var(5));
+    var b: Box;
+    b.v = 4;
+    printf("%d %d\n", b.get(), box_val(ref(b)));
+    printf("%d %d\n", ping(3), pong(3));
+    printf("%d\n", ident(9));
+    var num: Num;
+    num.init(4);
+    var ia: IAdder = Num_as_IAdder(ref(num));
+    printf("%d\n", via_iface(ia, 3));
+    printf("%d %d %d\n", math_add(2, 3), math_inc(9), iid(8));
+    var xs: int[3];
+    xs[0] = 1; xs[1] = 2; xs[2] = 3;
+    printf("%d\n", ref_sum(xs, 3));
+    return 0;
+}

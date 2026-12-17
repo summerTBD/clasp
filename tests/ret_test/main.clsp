@@ -1,0 +1,66 @@
+package ret_test;
+
+/* `__ret` —— Nim 风格的隐式返回变量(名字故意取得没人会当普通变量用)。
+ *   - 每个有返回类型的函数都有它,类型 = 返回类型,初值二进制零;
+ *   - `return expr` ≡ `__ret = expr; return`;
+ *   - 裸 `return;` ≡ `return __ret`;
+ *   - 走到函数结尾 = `return __ret`(前提是函数里用到了 __ret);
+ *   - defer 在 `return expr` 之后、真正返回之前跑,所以能改写 __ret。 */
+
+#include "std/libc.clsp"
+
+/* 1. 累加式:不再需要"每个分支都 return" */
+func sum_to(const n: int) -> int {
+    i := 0;
+    while (i <= n) {
+        __ret = __ret + i;
+        i += 1;
+    }
+}
+
+/* 2. 裸 return 返回 __ret */
+func classify(const n: int) -> int {
+    if (n < 0) {
+        __ret = -1;
+        return;
+    }
+    if (n == 0) {
+        __ret = 0;
+        return;
+    }
+    __ret = 1;
+}
+
+/* 3. return expr 仍然可用(等价于 __ret = expr; return) */
+func twice(const n: int) -> int {
+    return n * 2;
+}
+
+/* 4. defer 能看到并改写 __ret */
+func with_defer() -> int {
+    __ret = 1;
+    defer printf("  defer sees __ret=%d\n", __ret);
+    defer __ret = 42;
+    return;
+}
+
+/* 5. 结构体返回:__ret 是结构体槽 */
+class Pair { x: int; y: int; };
+
+func make_pair(const a: int, const b: int) -> Pair {
+    __ret.x = a;
+    __ret.y = b;
+}
+
+func main() -> int {
+    printf("sum_to(4)=%d\n", sum_to(4));
+    printf("classify(-3)=%d classify(0)=%d classify(7)=%d\n",
+           classify(-3), classify(0), classify(7));
+    printf("twice(21)=%d\n", twice(21));
+
+    printf("with_defer=%d\n", with_defer());
+
+    var p: Pair = make_pair(3, 4);
+    printf("pair=%d,%d\n", p.x, p.y);
+    return 0;
+}

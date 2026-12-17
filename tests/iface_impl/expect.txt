@@ -1,0 +1,4 @@
+decl=25
+assign=6
+arg=25
+ret=16

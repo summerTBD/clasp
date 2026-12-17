@@ -1,0 +1,7 @@
+package bad_import_canonical_name;
+
+import l "lib";
+
+func main() -> int {
+    return libcore::value();
+}

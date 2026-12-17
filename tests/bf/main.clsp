@@ -1,0 +1,66 @@
+package bf;
+
+/* Brainfuck 解释器 —— 最小但完整的"字符串 + 指针 + 控制流"测试。
+ * 程序直接写在源码里(语言没有 argv),跑经典的 Hello World。 */
+
+#include "std/libc.clsp"
+
+extern "C" putchar(const c: int) -> int;
+
+constexpr TAPE_SIZE = 30000;
+
+/* 找和 prog[i] 配对的括号 */
+func match(const prog: ref char, const i: int) -> int {
+    d := 0;
+    j := i;
+    if (prog[i] == '[') {
+        while (true) {
+            if (prog[j] == '[') { d += 1; }
+            if (prog[j] == ']') { d -= 1; }
+            if (d == 0) { return j; }
+            j += 1;
+            if (prog[j] == 0) { return -1; }
+        }
+    }
+    while (true) {
+        if (prog[j] == ']') { d += 1; }
+        if (prog[j] == '[') { d -= 1; }
+        if (d == 0) { return j; }
+        j -= 1;
+        if (j < 0) { return -1; }
+    }
+}
+
+func run(const prog: ref char) -> void {
+    var tape: byte[TAPE_SIZE];
+    ptr := 0;
+    pc := 0;
+    while (prog[pc] != 0) {
+        c := prog[pc];
+        if (c == '>') {
+            ptr += 1;
+        } else if (c == '<') {
+            ptr -= 1;
+        } else if (c == '+') {
+            tape[ptr] += 1;
+        } else if (c == '-') {
+            tape[ptr] -= 1;
+        } else if (c == '.') {
+            putchar((int)tape[ptr]);
+        } else if (c == ',') {
+            tape[ptr] = (byte)getchar();
+        } else if (c == '[') {
+            if (tape[ptr] == 0) { pc = match(prog, pc); }
+        } else if (c == ']') {
+            if (tape[ptr] != 0) { pc = match(prog, pc); }
+        }
+        pc += 1;
+    }
+}
+
+func main() -> int {
+    printf("bf: hello world\n");
+    run("++++++++[>++++[>++>+++>+++>+<<<<-]>+>+>->>+[<]<-]>>.>---.+++++++..+++.>>.<-.<.+++.------.--------.>>+.>++.");
+    return 0;
+}
+

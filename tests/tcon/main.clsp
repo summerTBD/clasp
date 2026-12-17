@@ -1,0 +1,69 @@
+package tcon;
+#include "std/libc.clsp"
+
+interface Ord {
+    func cmp(const this, const other: Self) -> int;
+};
+
+interface Show {
+    func show(const this) -> int;
+};
+
+impl Ord for int {
+    func cmp(const this: ref const int, const other: int) -> int {
+        if (deref(this) < other) { return -1; }
+        if (deref(this) > other) { return 1; }
+        return 0;
+    }
+};
+
+impl Show for int {
+    func show(const this: ref const int) -> int { return deref(this); }
+};
+
+class Point { x: int; y: int; };
+
+impl Ord for Point {
+    func cmp(const this: ref const Point, const other: Point) -> int {
+        if (this.x < other.x) { return -1; }
+        if (this.x > other.x) { return 1; }
+        return 0;
+    }
+};
+
+func max<T>(const a: T, const b: T) -> T where [T: Ord] {
+    if (a.cmp(b) < 0) { return b; }
+    return a;
+}
+
+func max3<T>(const a: T, const b: T, const c: T) -> T where [T: Ord] {
+    return max(max(a, b), c);
+}
+
+func show_max<T>(const a: T, const b: T) -> int where [T: Ord, T: Show] {
+    var m: T = max(a, b);
+    return m.show();
+}
+
+class Box<T> where [T: Ord] {
+    v: T;
+    func set(const this: ref Box<T>, const x: T) -> void { this.v = x; }
+    func larger(const this: ref Box<T>, const x: T) -> T {
+        if (this.v.cmp(x) < 0) { return x; }
+        return this.v;
+    }
+};
+
+func main() -> int {
+    printf("max=%d\n", max(3, 9));
+    printf("max3=%d\n", max3(5, 2, 7));
+    printf("show_max=%d\n", show_max(3, 9));
+    var p1: Point; p1.x = 4;
+    var p2: Point; p2.x = 6;
+    q := max(p1, p2);
+    printf("pmax=%d\n", q.x);
+    var b: Box<int>;
+    b.set(10);
+    printf("larger=%d\n", b.larger(4));
+    return 0;
+}

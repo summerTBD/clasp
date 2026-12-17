@@ -1,42 +1,25 @@
 package point;
 
-extern int printf(ref char fmt, ...);
+extern "C" printf(const fmt: ref char, ...) -> int;
 
 class Point {
-    int x;
-    int y;
-    void init(this, int x, int y);
-    int  sum(this);
-    void scale(this, int k);
+    x: int;
+    y: int;
+    func init(const this: ref Point, const x: int, const y: int) -> void { this.x = x; this.y = y; }
+    func sum(const this: ref Point) -> int { return this.x + this.y; }
+    func scale(const this: ref Point, const k: int) -> void { this.x = this.x * k; this.y = this.y * k; }
 };
 
-void Point::init(this, int x, int y)
+func main() -> int
 {
-    this.x = x;
-    this.y = y;
-}
-
-int Point::sum(this)
-{
-    return this.x + this.y;
-}
-
-void Point::scale(this, int k)
-{
-    this.x = this.x * k;
-    this.y = this.y * k;
-}
-
-int main(void)
-{
-    Point p;
+    var p: Point;
     p.init(3, 4);
     printf("sum = %d\n", p.sum());
     p.scale(10);
     printf("scaled = %d\n", p.sum());
 
-    int i = 0;
-    int acc = 0;
+    var i: int = 0;
+    var acc: int = 0;
     while (i < 5) {
         if (i == 3) {
             acc = acc + 100;

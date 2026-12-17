@@ -1,0 +1,8 @@
+package bad_c_style_local;
+
+class F { a: int; };
+
+func main() -> int {
+    F f;
+    return 0;
+}

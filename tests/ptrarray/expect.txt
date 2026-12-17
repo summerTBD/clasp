@@ -1,0 +1,4 @@
+c=21
+p=2,6
+sum_clasp=116
+sum_ptr=116

@@ -83,6 +83,7 @@ int main(int argc, char **argv)
 
     lex(src, input);
     parse_top();
+    validate_pure_functions();
 
     std::string ll;
     if (is_pkg) {
@@ -114,7 +115,7 @@ int main(int argc, char **argv)
     /* 默认输出:与源文件同名的 .exe */
     std::string exebuf;
     if (!output) {
-        /* 默认产物名 = 包名(目录名),不是输入的路径 */
+        /* 默认产物名 = 输入目录的末级名字。package 名可以不同于目录名。 */
         exebuf = input;
         {
             std::string t = exebuf;
@@ -133,7 +134,7 @@ int main(int argc, char **argv)
             while (pp.size() > 1 && (pp.back() == '/' || pp.back() == '\\')) pp.pop_back();
             size_t sl = pp.find_last_of("/\\");
             std::string parent = (sl == std::string::npos) ? "" : pp.substr(0, sl + 1);
-            exebuf = parent + (g_pkg_name ? std::string(g_pkg_name) : t);
+            exebuf = parent + t;
         }
         size_t sep = exebuf.find_last_of("/\\");
         size_t dot = exebuf.find_last_of('.');
@@ -142,15 +143,19 @@ int main(int argc, char **argv)
         output = exebuf.c_str();
     }
     std::string cmd;
+    /* 后端用的 clang 必须和链接的 LLVM 库同版本:新版打印的常量语法
+     * (比如 f0x…)旧版 clang 解析不了。可以用 CLASP_CLANG 指定。 */
+    const char *clang_bin = getenv("CLASP_CLANG");
+    if (!clang_bin || !*clang_bin) clang_bin = "clang";
     if (nmain == 0) {
         /* 没有入口:这是一个库,只产出目标文件 */
         std::string obj = std::string(input) + ".obj";
 
-        cmd = "clang -c \"" + ll + "\" -o \"" + obj + "\" -Wno-override-module";
+        cmd = std::string(clang_bin) + " -c \"" + ll + "\" -o \"" + obj + "\" -Wno-override-module";
         fprintf(stderr, "clasp: no main() in this package -- compiled to %s (library)\n", obj.c_str());
         return system(cmd.c_str()) == 0 ? 0 : 1;
     }
-    cmd = "clang \"" + ll + "\" -o \"" + output + "\" -Wno-override-module " + std::string(link_flags);
+    cmd = std::string(clang_bin) + " \"" + ll + "\" -o \"" + output + "\" -Wno-override-module " + std::string(link_flags);
     printf("%s\n", cmd.c_str());
     int rc = system(cmd.c_str());
     return rc == 0 ? 0 : 1;

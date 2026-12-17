@@ -65,6 +65,7 @@ static Node *new_node(int kind, Type *ty)
 static bool is_char_mismatch(Type *to, Type *from, Node *rhs)
 {
     if (!to || !from) return false;
+    if (to->is_bool || from->is_bool) return false;
     if (to->kind != TY_I8 && from->kind != TY_I8) return false;
     if (to->kind == TY_I8 && from->kind == TY_I8 && to->is_char == from->is_char) return false;
     if (rhs && rhs->kind == ND_NUM) return false;
@@ -81,6 +82,70 @@ static void expect_lvalue(Node *n)
         type_err(n->line, "expected an assignable location (variable, field, or *pointer)");
 }
 
+/* Const is a shallow qualifier on the value; reading a const struct field keeps
+ * that top-level const. Array elements follow the existing pointer-like model. */
+static Type *const_type(Type *t)
+{
+    if (!t) return t;
+    if (t->is_const && t->kind != TY_ARRAY) return t;
+    Type *c = xmalloc(sizeof(Type));
+    *c = *t;
+    c->is_const = true;
+    if (t->kind == TY_ARRAY) c->base = const_type(t->base);
+    return c;
+}
+
+/* `:=` 推断出来的绑定默认可变:去掉右值顶层的 const 绑定,但保留 ref const T
+ * 这种指向对象上的 const。 */
+static Type *unconst_type(Type *t)
+{
+    if (!t || !t->is_const) return t;
+    Type *c = xmalloc(sizeof(Type));
+    *c = *t;
+    c->is_const = false;
+    return c;
+}
+
+static void require_mutable(Node *n)
+{
+    if (n->ty && n->ty->kind == TY_ARRAY)
+        type_err(n->line, "arrays are not assignable");
+    if (n->ty && n->ty->is_const)
+        type_err(n->line, "cannot assign to a const value");
+    expect_lvalue(n);
+}
+
+/* Compare qualifier placement through pointer/array levels. */
+static bool type_quals_equal(Type *a, Type *b)
+{
+    if (!a || !b) return a == b;
+    if (a->kind != b->kind) return false;
+    if (a->is_const != b->is_const) return false;
+    if (a->kind == TY_PTR || a->kind == TY_ARRAY)
+        return type_quals_equal(a->base, b->base);
+    return true;
+}
+
+/* Implicit pointer conversion:
+ * - adding const to the destination's pointed-to data is always safe;
+ * - otherwise the const placement must match exactly;
+ * - explicit casts bypass this check. */
+static bool ptr_implicit_ok(Type *dst, Type *src)
+{
+    if (!dst || !src || dst->kind != TY_PTR) return false;
+    if (src->kind != TY_PTR && src->kind != TY_ARRAY) return false;
+    Type *db = dst->base;
+    Type *sb = src->base;
+    if (!db || !sb) return false;
+    if (db->kind == TY_VOID || sb->kind == TY_VOID) {
+        if (db->is_const) return true;
+        return db->is_const == sb->is_const;
+    }
+    if (!type_eq(db, sb)) return false;
+    if (db->is_const) return true;
+    return type_quals_equal(db, sb);
+}
+
 static NodeList *push(NodeList *l, Node *n)
 {
     NodeList *x = xmalloc(sizeof(NodeList));
@@ -95,11 +160,537 @@ static NodeList *push(NodeList *l, Node *n)
 static bool is_type_start(Token *t)
 {
     if (t->kind != TK_IDENT) return false;
-    static const char *kw[] = {"void", "char", "short", "int", "long", "struct", "unsigned", "signed", "auto", "typeof", "ref", "fn", "double", "float", "bool", NULL};
+static const char *kw[] = {"void", "char", "short", "int", "long", "unsigned", "signed", "typeof", "ref", "fn", "double", "float", "bool", NULL};
     for (int i = 0; kw[i]; i++)
         if (strcmp(t->text, kw[i]) == 0) return true;
     return find_class(t->text) != NULL || find_alias(t->text) != NULL;
 }
+
+/* ================================================================== */
+/* 泛型 class<T>:定义时只记 token 范围,用到的时候按 T 的绑定重解析一遍   */
+/* ================================================================== */
+
+struct GenericDef {
+    char *name;
+    std::vector<char *> params;
+    std::vector<std::vector<char *>> cons;  /* 每个类型参数的约束接口(where 子句) */
+    bool is_func;               /* 泛型函数(而不是泛型类) */
+    bool is_class;              /* 泛型类:class 还是 struct */
+    bool is_pure;               /* 泛型函数:pure */
+    bool is_readonly;           /* 泛型函数:readonly */
+    bool is_inline;             /* 泛型函数:inline */
+    int  vis;                   /* 定义点的 public/private 标记(-1 未写) */
+    const char *pkg;            /* 定义所在包(可见性检查用) */
+    std::vector<std::string> nss; /* 定义时的 namespace 路径(实例化 body 时恢复) */
+    int body_start;   /* class:第一个成员 token;func:'(' 的位置 */
+    int body_end;     /* '}' 的位置 */
+    /* 泛型函数的签名模式(用占位 Type 表示 T);类不用 */
+    Type **pat_params;
+    int    pat_nparams;
+    Type  *pat_ret;
+};
+static std::vector<GenericDef> g_generics;
+
+struct GenericInst {
+    char *name;
+    Type *ty;
+};
+static std::vector<GenericInst> g_generic_insts;
+struct GenericFInst {
+    char *name;
+    Func *fn;
+};
+static std::vector<GenericFInst> g_generic_finsts;
+
+struct TypeBind {
+    std::vector<char *> names;
+    std::vector<Type *>  tys;
+    std::vector<std::vector<char *>> cons;
+};
+static std::vector<TypeBind> g_tbinds;
+static int g_generic_depth;
+static int g_gt_pending;    /* '>>' 拆开解析时,第二个 '>' 还欠着 */
+
+/* 接口方法签名里的 Self:对 impl 来说 = 实现类型;对约束的泛型体来说 = T */
+static Type ty_self = {.kind = TY_STRUCT, .name = (char *)"Self", .is_self = true};
+static Type *g_self_type;
+
+/* 接口签名里的 Self 换成具体类型再比较 */
+static bool type_eq_self(Type *conc, Type *pat, Type *self)
+{
+    if (pat && (pat == &ty_self || pat->is_self)) return type_eq(conc, self);
+    if (!pat || !conc) return conc == pat;
+    if (pat->kind == TY_PTR && conc->kind == TY_PTR)
+        return type_eq_self(conc->base, pat->base, self);
+    if (pat->kind == TY_ARRAY && conc->kind == TY_ARRAY)
+        return pat->alen == conc->alen && type_eq_self(conc->base, pat->base, self);
+    if (pat->kind == TY_FUNC && conc->kind == TY_FUNC) {
+        if (pat->nparams != conc->nparams) return false;
+        if (!type_eq_self(conc->ret, pat->ret, self)) return false;
+        for (int i = 0; i < pat->nparams; i++)
+            if (!type_eq_self(conc->params[i], pat->params[i], self)) return false;
+        return true;
+    }
+    return type_eq(conc, pat);
+}
+
+static bool type_has_self(Type *t)
+{
+    if (!t) return false;
+    if (t == &ty_self || t->is_self) return true;
+    if (t->kind == TY_PTR || t->kind == TY_ARRAY) return type_has_self(t->base);
+    if (t->kind == TY_FUNC) {
+        if (type_has_self(t->ret)) return true;
+        for (int i = 0; i < t->nparams; i++)
+            if (type_has_self(t->params[i])) return true;
+    }
+    return false;
+}
+
+static GenericDef *find_generic_exact(const char *n)
+{
+    for (size_t i = 0; i < g_generics.size(); i++)
+        if (!g_generics[i].is_func && strcmp(g_generics[i].name, n) == 0) return &g_generics[i];
+    return NULL;
+}
+
+static GenericDef *find_generic(const char *n)
+{
+    if (strchr(n, '$') || strchr(n, ':')) {
+        std::string e;
+        for (const char *p = n; *p; p++) {
+            if (p[0] == ':' && p[1] == ':') { e += '$'; p++; }
+            else e += *p;
+        }
+        return find_generic_exact(e.c_str());
+    }
+    for (int k = (int)g_ns_stack.size(); k >= 0; k--) {
+        std::string s;
+        for (int i = 0; i < k; i++) { s += g_ns_stack[i]; s += '$'; }
+        s += n;
+        if (GenericDef *g = find_generic_exact(s.c_str())) return g;
+        if (ns_import_boundary(k)) break;
+    }
+    return NULL;
+}
+
+static Type *find_tparam(const char *n)
+{
+    if (g_tbinds.empty()) return NULL;
+    TypeBind &b = g_tbinds.back();
+    for (size_t i = 0; i < b.names.size(); i++)
+        if (strcmp(b.names[i], n) == 0) return b.tys[i];
+    return NULL;
+}
+
+/* 类型的唯一名字(无空格):impl 符号、约束查找、实例名都用它。
+ * class 用类名;内建类型用 i8/u8/char/bool/i32/u32/... */
+static char *type_key(Type *t)
+{
+    switch (t->kind) {
+    case TY_STRUCT: return t->name;
+    case TY_PTR: return fmt("P%s", type_key(t->base));
+    case TY_ARRAY: return fmt("A%d_%s", t->alen, type_key(t->base));
+    case TY_FUNC: {
+        std::string s = "F";
+        s += type_key(t->ret);
+        for (int i = 0; i < t->nparams; i++) { s += "_"; s += type_key(t->params[i]); }
+        return fmt("%s", s.c_str());
+    }
+    case TY_I8:  return t->is_bool ? (char *)"c_bool" : (t->is_char ? (char *)"char" : (t->is_unsigned ? (char *)"u8" : (char *)"i8"));
+    case TY_I16: return t->is_unsigned ? (char *)"u16" : (char *)"i16";
+    case TY_I32: return t->is_bool ? (char *)"bool" : (t->is_unsigned ? (char *)"u32" : (char *)"i32");
+    case TY_I64: return t->is_unsigned ? (char *)"u64" : (char *)"i64";
+    case TY_F64: return (char *)"f64";
+    case TY_F32: return (char *)"f32";
+    case TY_VOID: return (char *)"void";
+    }
+    return (char *)"x";
+}
+
+/* 泛型实参拼进实例名:class 加 C 前缀,避免和 i32 这种内建名撞 */
+static char *gen_arg_name(Type *t)
+{
+    if (t->kind == TY_STRUCT) return fmt("C%s", t->name);
+    return type_key(t);
+}
+
+static char *type_seg(Type *t);
+
+/* ABI 类型 key:
+ *   struct:   原样 <name>(不修饰)
+ *   class/interface: 编译器内部名 $<name>
+ *   泛型类实例: $<base> + 每个类型参数段 $$<len>_<key>
+ *   构造类型用带点的标签(源码标识符里没有 '.'): ptr. / arr.<len>. / fn.<n>. */
+static char *type_abi_key(Type *t)
+{
+    switch (t->kind) {
+    case TY_STRUCT:
+        return t->sym ? t->sym : t->name;
+    case TY_PTR: return fmt("ptr.%s", type_seg(t->base));
+    case TY_ARRAY: return fmt("arr.%d.%s", t->alen, type_seg(t->base));
+    case TY_FUNC: {
+        std::string s = fmt("fn.%d.%s", t->nparams, type_seg(t->ret));
+        for (int i = 0; i < t->nparams; i++) s += type_seg(t->params[i]);
+        return fmt("%s", s.c_str());
+    }
+    case TY_I8:  return t->is_bool ? (char *)"c_bool" : (t->is_char ? (char *)"char" : (t->is_unsigned ? (char *)"u8" : (char *)"i8"));
+    case TY_I16: return t->is_unsigned ? (char *)"u16" : (char *)"i16";
+    case TY_I32: return t->is_bool ? (char *)"bool" : (t->is_unsigned ? (char *)"u32" : (char *)"i32");
+    case TY_I64: return t->is_unsigned ? (char *)"u64" : (char *)"i64";
+    case TY_F64: return (char *)"f64";
+    case TY_F32: return (char *)"f32";
+    case TY_VOID: return (char *)"void";
+    }
+    return (char *)"x";
+}
+
+/* 符号里的类型段:$$<len>_<typekey> —— 读到 $$ 和长度就知道它能有多长 */
+static char *type_seg(Type *t)
+{
+    char *k = type_abi_key(t);
+    return fmt("$$%d_%s", (int)strlen(k), k);
+}
+
+/* 方法符号:类路径 + 方法名 + 类型参数(类型参数放在最后,类名本身不被“修饰”) */
+static char *method_sym(Type *st, const char *mn)
+{
+    std::string s = "$";
+    s += (st && st->gbase) ? st->gbase : (st ? st->name : "?");
+    s += "$";
+    s += mn;
+    if (st)
+        for (size_t i = 0; i < st->gargs.size(); i++) s += type_seg(st->gargs[i]);
+    return fmt("%s", s.c_str());
+}
+
+/* 所有 clasp 生成的符号以 $ 开头;C 的裸名字只留给 extern "C" 和 main。
+ * 源码里写不出 $,所以两类符号不可能撞名。 */
+static char *clasp_sym(const char *name) { return fmt("$%s", name); }
+
+/* 当前是否处在用户手写的 namespace 里(import 自动包出的 namespace 不算) */
+static bool in_user_namespace(void)
+{
+    for (size_t i = 0; i < g_ns_stack.size(); i++)
+        if (i >= g_ns_import.size() || !g_ns_import[i]) return true;
+    return false;
+}
+
+static bool is_c_abi_type_name(const char *n)
+{
+    static const char *names[] = {
+        "c_char", "c_schar", "c_uchar", "c_short", "c_ushort",
+        "c_int", "c_uint", "c_long", "c_ulong", "c_longlong", "c_ulonglong",
+        "c_float", "c_double", "c_size_t", "c_ssize_t", "c_ptrdiff_t", "c_bool",
+        NULL};
+    for (int i = 0; names[i]; i++)
+        if (strcmp(n, names[i]) == 0) return true;
+    return false;
+}
+
+/* class/struct/interface 在同一个限定名里不能重定义;nm 是源码名,qnm 是按当前
+ * namespace 拼出的完整路径($ 分隔)。 */
+static void check_type_redef(const char *nm, const char *qnm)
+{
+    if (is_c_abi_type_name(nm))
+        die("'%s' is a built-in C ABI type name and cannot be redefined", nm);
+    static const char *reserved[] = {
+        "i8", "u8", "i16", "u16", "i32", "u32", "i64", "u64", "f32", "f64",
+        "char", "bool", "void", "int", "long", "short", "double", "float",
+        "ref", "fn", "Self", NULL};
+    for (int i = 0; reserved[i]; i++)
+        if (strcmp(nm, reserved[i]) == 0)
+            die("'%s' is a built-in type keyword and cannot be used as a class/struct/interface name",
+                nm);
+    if (find_class_exact(qnm) || find_generic_exact(qnm))
+        die("redefinition of type '%s'", qnm);
+}
+
+/* 诊断里显示函数名时去掉内部符号的 $ 前缀 */
+static const char *func_label(const char *n)
+{
+    if (!n) return "?";
+    return n[0] == '$' ? n + 1 : n;
+}
+
+/* extern "C" 的签名只能出现 C 能理解的值类型:内建和 struct(不能是 class/interface) */
+static void check_c_abi_sig(Func *f)
+{
+    for (int i = 0; i < f->nparams; i++) {
+        Type *t = f->params[i];
+        if (t && t->kind == TY_STRUCT && (t->is_class || t->is_iface))
+            die("extern \"C\" function %s takes %s by value; "
+                "C can only see structs and builtin types (use a struct or a pointer)",
+                func_label(f->name), type_name(t));
+    }
+    if (f->ret && f->ret->kind == TY_STRUCT && (f->ret->is_class || f->ret->is_iface))
+        die("extern \"C\" function %s returns %s by value; "
+            "C can only see structs and builtin types (use a struct or a pointer)",
+            func_label(f->name), type_name(f->ret));
+}
+
+static const char *current_package_name(void)
+{
+    for (size_t i = 0; i < g_ns_stack.size(); i++)
+        if (i < g_ns_import.size() && g_ns_import[i]) return g_ns_stack[i].c_str();
+    return g_pkg_name ? g_pkg_name : "";
+}
+
+static bool same_package(const char *pkg)
+{
+    if (!pkg) return true;
+    return strcmp(pkg, current_package_name()) == 0;
+}
+
+static Func *visible_func(Func *f, const char *asked)
+{
+    if (!f) return NULL;
+    if (f->is_method || f->is_c_abi || f->is_public || !f->pkg || same_package(f->pkg))
+        return f;
+    die("function '%s' is private to package '%s'; mark it @[public] to import it",
+        asked, f->pkg);
+    return NULL;
+}
+
+/* 按源码名字找函数:先 plain(extern "C"/main/legacy extern),再 $ 前缀(clasp 函数) */
+static Func *find_clasp_func(const char *name)
+{
+    if (strchr(name, '$') || strchr(name, ':')) {
+        std::string e;
+        for (const char *p = name; *p; p++) {
+            if (p[0] == ':' && p[1] == ':') { e += '$'; p++; }
+            else e += *p;
+        }
+        if (Func *f = find_func(e.c_str())) return visible_func(f, name);
+        if (Func *f = find_func(clasp_sym(e.c_str()))) return visible_func(f, name);
+        return visible_func(find_func(name), name);
+    }
+    for (int k = (int)g_ns_stack.size(); k >= 0; k--) {
+        std::string prefix;
+        for (int i = 0; i < k; i++) { prefix += g_ns_stack[i]; prefix += '$'; }
+        std::string plain = prefix + name;
+        if (Func *f = find_func(plain.c_str())) return visible_func(f, name);
+        if (Func *f = find_func(clasp_sym(plain.c_str()))) return visible_func(f, name);
+        if (ns_import_boundary(k)) break;
+    }
+    /* extern "C" names (and main) are deliberately global. */
+    return visible_func(find_func(name), name);
+}
+
+/* 内建类型名 -> Type*(给 impl 用) */
+static Type *find_builtin_type(const char *n)
+{
+    if (strcmp(n, "int") == 0) return &ty_i32;
+    if (strcmp(n, "long") == 0) return &ty_i64;
+    if (strcmp(n, "short") == 0) return &ty_i16;
+    if (strcmp(n, "double") == 0) return &ty_f64;
+    if (strcmp(n, "float") == 0) return &ty_f32;
+    if (strcmp(n, "void") == 0) return &ty_void;
+    if (strcmp(n, "bool") == 0) {
+        Type *b = xmalloc(sizeof(Type));
+        *b = ty_i32;
+        b->is_bool = true;
+        return b;
+    }
+    if (strcmp(n, "char") == 0) {
+        Type *c = xmalloc(sizeof(Type));
+        *c = ty_i8;
+        c->is_char = true;
+        return c;
+    }
+    return NULL;
+}
+
+/* 给诊断上下文用:"Vec<class Res>" */
+static char *generic_what(const char *name, std::vector<Type *> &args)
+{
+    std::string s = name;
+    s += "<";
+    for (size_t i = 0; i < args.size(); i++) {
+        if (i) s += ", ";
+        s += type_name(args[i]);
+    }
+    s += ">";
+    return fmt("%s", s.c_str());
+}
+
+/* ---- 约束与泛型函数 ---- */
+
+static GenericDef *find_gfunc(const char *n)
+{
+    for (size_t i = 0; i < g_generics.size(); i++)
+        if (g_generics[i].is_func && strcmp(g_generics[i].name, n) == 0) return &g_generics[i];
+    return NULL;
+}
+
+static GenericDef *find_gfunc_scoped(const char *n)
+{
+    if (strchr(n, '$') || strchr(n, ':')) {
+        std::string e;
+        for (const char *p = n; *p; p++) {
+            if (p[0] == ':' && p[1] == ':') { e += '$'; p++; }
+            else e += *p;
+        }
+        return find_gfunc(e.c_str());
+    }
+    for (int k = (int)g_ns_stack.size(); k >= 0; k--) {
+        std::string s;
+        for (int i = 0; i < k; i++) { s += g_ns_stack[i]; s += '$'; }
+        s += n;
+        if (GenericDef *g = find_gfunc(s.c_str())) return g;
+        if (ns_import_boundary(k)) break;
+    }
+    return NULL;
+}
+
+/* 有没有 impl <iface> for T */
+static bool has_impl(Type *t, const char *iface)
+{
+    char *k = type_key(t);
+    for (ImplGen *q = g_impls; q; q = q->next)
+        if (strcmp(q->iface, iface) == 0 && strcmp(q->type, k) == 0) return true;
+    return false;
+}
+
+static void check_type_constraints(GenericDef *g, std::vector<Type *> &args)
+{
+    for (size_t i = 0; i < g->params.size(); i++) {
+        for (size_t j = 0; j < g->cons[i].size(); j++) {
+            const char *iface = g->cons[i][j];
+            Type *it = find_class(iface);
+            if (!it || !it->is_iface)
+                die("type parameter %s of %s: '%s' is not an interface",
+                    g->params[i], g->name, iface);
+            if (!has_impl(args[i], iface))
+                die("%s requires %s: %s, but %s does not implement %s",
+                    g->name, g->params[i], iface, type_name(args[i]), iface);
+        }
+    }
+}
+
+/* 用实参类型反推泛型函数的类型参数 */
+static bool unify_pat(Type *pat, Type *arg, GenericDef *g, std::vector<Type *> &bound)
+{
+    if (pat && pat->is_tparam) {
+        for (size_t i = 0; i < g->params.size(); i++)
+            if (strcmp(g->params[i], pat->name) == 0) {
+                if (!bound[i]) { bound[i] = arg; return true; }
+                return type_eq(bound[i], arg);
+            }
+        return false;
+    }
+    if (!pat || !arg) return pat == arg;
+    if (pat->kind == TY_PTR && (arg->kind == TY_PTR || arg->kind == TY_ARRAY))
+        return unify_pat(pat->base, arg->base, g, bound);
+    if (pat->kind == TY_ARRAY && arg->kind == TY_ARRAY)
+        return pat->alen == arg->alen && unify_pat(pat->base, arg->base, g, bound);
+    return type_eq(pat, arg);
+}
+
+/* 泛型体里 `x.m(...)` 且 x 的类型来自某个带约束的类型参数 T:静态解析到 T$I$m */
+static Func *find_constrained_method(Type *st, const char *nm)
+{
+    if (g_tbinds.empty()) return NULL;
+    TypeBind &tb = g_tbinds.back();
+    for (size_t i = 0; i < tb.names.size(); i++) {
+        if (!tb.tys[i] || !type_eq(tb.tys[i], st)) continue;
+        if (i >= tb.cons.size()) continue;
+        for (size_t j = 0; j < tb.cons[i].size(); j++) {
+            const char *iface = tb.cons[i][j];
+            Type *it = find_class(iface);
+            if (!it || !it->is_iface) continue;
+            for (size_t m = 0; m < it->imeths.size(); m++)
+                if (strcmp(it->imeths[m].name, nm) == 0) {
+                    Func *f = find_func(sym3(type_seg(tb.tys[i]), iface, nm));
+                    if (f) return f;
+                    die("impl %s for %s is missing method %s", iface, type_name(tb.tys[i]), nm);
+                }
+        }
+    }
+    return NULL;
+}
+
+static Func *instantiate_gfunc(GenericDef *g, std::vector<Type *> &args);
+
+/* 当前 token 序列从 i 开始是不是一个类型开头(含 T、Vec<...>) */
+static bool is_type_start_at(int i)
+{
+    if (i < 0 || i >= ntok) return false;
+    if (toks[i].kind == TK_IDENT && find_tparam(toks[i].text)) return true;
+    if (toks[i].kind == TK_IDENT && g_self_type && strcmp(toks[i].text, "Self") == 0) return true;
+    if (toks[i].kind == TK_IDENT && find_generic(toks[i].text) &&
+        is_punct(&toks[i + 1], "<"))
+        return true;
+    if (toks[i].kind == TK_IDENT && i + 2 < ntok && is_punct(&toks[i + 1], "::") &&
+        toks[i + 2].kind == TK_IDENT) {
+        std::string p = toks[i].text;
+        int j = i + 1;
+        while (j + 1 < ntok && is_punct(&toks[j], "::") && toks[j + 1].kind == TK_IDENT) {
+            p += "$";
+            p += toks[j + 1].text;
+            j += 2;
+        }
+        if (is_punct(&toks[j], "<") && find_generic(p.c_str())) return true;
+        if (find_class(p.c_str()) || find_alias(p.c_str())) return true;
+    }
+    return is_type_start(&toks[i]);
+}
+
+/* 类型位置上的名字路径:a::b::c → a$b$c;单个名字原样返回 */
+static char *read_type_path(void)
+{
+    char *first = expect_ident();
+    if (!is_punct(peek(), "::")) return first;
+    char *mapped = resolve_import_alias_here(first);
+    if (mapped) first = mapped;
+    std::string s = first;
+    while (is_punct(peek(), "::") && toks[tok_i + 1].kind == TK_IDENT) {
+        next(); /* :: */
+        s += "$";
+        s += expect_ident();
+    }
+    return fmt("%s", s.c_str());
+}
+
+/* 吃一个 '>';'>>' 拆成两次吃(第一个先欠着),这样 Vec<Vec<int>> 不用空格 */
+static bool accept_gt(void)
+{
+    if (g_gt_pending) { g_gt_pending--; return true; }
+    if (is_punct(peek(), ">")) { next(); return true; }
+    if (is_punct(peek(), ">>")) { g_gt_pending = 1; next(); return true; }
+    return false;
+}
+
+/* where [T: Ord, T: Show, U: Num] —— 约束只写在这里,不写在 <...> 里 */
+static char *read_type_path(void);
+
+static void parse_where_clause(GenericDef &gd)
+{
+    if (!is_ident(peek(), "where")) return;
+    next();
+    if (!is_punct(peek(), "["))
+        die("write constraints in brackets:  where [T: I]  (for example: where [T: Ord])");
+    next(); /* [ */
+    if (accept("]")) die("where[...] is empty");
+    for (;;) {
+        char *pn = expect_ident();
+        if (!accept(":")) die("expected ':' after %s in where[...]", pn);
+        char *in = read_type_path();
+        int pi = -1;
+        for (size_t i = 0; i < gd.params.size(); i++)
+            if (strcmp(gd.params[i], pn) == 0) { pi = (int)i; break; }
+        if (pi < 0)
+            die("where: '%s' is not a type parameter of %s", pn, gd.name);
+        Type *ift = find_class(in);
+        gd.cons[pi].push_back(ift ? ift->name : in);
+        if (!accept(",")) break;
+    }
+    expect("]");
+}
+
+static Type *instantiate_generic(GenericDef *g, std::vector<Type *> &args, int line);
+static void parse_class_body(Type *st, char *nm, bool is_class, int vis);
+static void skip_braces(void);
 
 static bool type_is_unsigned(Type *t)
 {
@@ -122,14 +713,6 @@ static Type *declspec(void)
 {
     Type *ty = NULL;
     bool  uns = false;
-    bool  cst = false;
-    if (is_ident(peek(), "const") &&
-        (is_type_start(&toks[tok_i + 1]) || is_ident(&toks[tok_i + 1], "unsigned") ||
-         is_ident(&toks[tok_i + 1], "signed") || is_ident(&toks[tok_i + 1], "struct") ||
-         is_ident(&toks[tok_i + 1], "ref") || is_ident(&toks[tok_i + 1], "typeof"))) {
-        next();
-        cst = true;
-    }
     if (is_ident(peek(), "fn") && is_punct(&toks[tok_i + 1], "(")) {
         next();
         next();
@@ -157,7 +740,10 @@ static Type *declspec(void)
     }
     if (is_ident(peek(), "ref")) {
         next();
-        return ptr_to(declspec());
+        bool c = accept("const");
+        Type *base = declspec();
+        if (c) base = const_type(base);
+        return ptr_to(base);
     }
     if (is_ident(peek(), "typeof")) {
         next();
@@ -172,11 +758,7 @@ static Type *declspec(void)
         if (is_ident(peek(), "unsigned")) uns = true;
         next();
     }
-    if (accept("struct")) {
-        char *n = expect_ident();
-        ty = find_class(n);
-        if (!ty) die("unknown struct %s", n);
-    } else if (accept("void")) ty = &ty_void;
+    if (accept("void")) ty = &ty_void;
     else if (accept("double")) ty = &ty_f64;
     else if (accept("float")) ty = &ty_f32;
     else if (accept("bool")) {
@@ -195,19 +777,52 @@ static Type *declspec(void)
     else if (accept("int")) ty = &ty_i32;
     else if (accept("long")) ty = &ty_i64;
     else if (uns) ty = &ty_i32;
+    else if (peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], "::")) {
+        char *full = read_type_path();
+        if (is_punct(peek(), "<")) {
+            GenericDef *gf = find_generic(full);
+            if (!gf) die("unknown generic class '%s'", full);
+            next(); /* < */
+            std::vector<Type *> args;
+            for (;;) {
+                args.push_back(declspec());
+                if (!accept(",")) break;
+            }
+            if (!accept_gt()) die("expected '>' to close the type arguments of %s", full);
+            ty = instantiate_generic(gf, args, peek()->line);
+        } else {
+            Type *ct = find_class(full);
+            if (!ct) ct = find_alias(full);
+            if (!ct) die("unknown type '%s'", full);
+            ty = ct;
+        }
+    }
+    else if (peek()->kind == TK_IDENT && find_tparam(peek()->text)) ty = find_tparam(next()->text);
+    else if (peek()->kind == TK_IDENT && g_self_type && is_ident(peek(), "Self")) {
+        next();
+        ty = g_self_type;
+    }
+    else if (peek()->kind == TK_IDENT && find_generic(peek()->text) &&
+             is_punct(&toks[tok_i + 1], "<")) {
+        char *gn = next()->text;
+        next(); /* < */
+        std::vector<Type *> args;
+        for (;;) {
+            args.push_back(declspec());
+            if (!accept(",")) break;
+        }
+        if (!accept_gt()) die("expected '>' to close the type arguments of %s", gn);
+        ty = instantiate_generic(find_generic(gn), args, peek()->line);
+    }
     else if (peek()->kind == TK_IDENT && find_alias(peek()->text)) ty = find_alias(next()->text); /* unsigned 单独出现 = unsigned int */
     else if (peek()->kind == TK_IDENT && find_class(peek()->text)) ty = find_class(next()->text);
+    else if (peek()->kind == TK_IDENT && find_generic(peek()->text))
+        die("'%s' is a generic class: write %s<...>", peek()->text, peek()->text);
     else die("expected a type, got '%s'", peek()->text);
     /* 指针只用 ref 表示;* 只为乘法而生 */
     if (uns) {
         ty = make_unsigned(ty);
         ty->is_char = false; /* unsigned char 不是 char */
-    }
-    if (cst) {
-        Type *c = xmalloc(sizeof(Type));
-        *c = *ty;
-        c->is_const = true;
-        ty = c;
     }
     return ty;
 }
@@ -217,17 +832,17 @@ static void check_call_args(Node *call, Func *f)
     int na = 0;
     for (NodeList *l = call->args; l; l = l->next) na++;
     if (na < f->nparams)
-        type_err(call->line, "%s expects %d arguments, got %d", f->name, f->nparams, na);
+        type_err(call->line, "%s expects %d arguments, got %d", func_label(f->name), f->nparams, na);
     if (!f->variadic && na > f->nparams)
-        type_err(call->line, "%s accepts %d arguments, got %d", f->name, f->nparams, na);
+        type_err(call->line, "%s accepts %d arguments, got %d", func_label(f->name), f->nparams, na);
     int i = 0;
     for (NodeList *l = call->args; l && i < f->nparams; l = l->next, i++) {
         Type *pt = f->params[i], *at = l->node->ty;
-        bool to_void = (pt->kind == TY_PTR && pt->base->kind == TY_VOID);
-        bool decay = to_void ? (at->kind == TY_PTR || at->kind == TY_ARRAY)
-                             : (pt->kind == TY_PTR && at->kind == TY_ARRAY && type_eq(pt->base, at->base));
-        if (!decay && !type_eq(pt, at) && !(is_int(pt) && is_int(at)))
-            type_err(l->node->line, "argument %d of %s should be %s, got %s", i + 1, f->name,
+        bool ok = type_eq(pt, at) || (is_int(pt) && is_int(at));
+        if (pt->kind == TY_PTR && (at->kind == TY_PTR || at->kind == TY_ARRAY))
+            ok = ptr_implicit_ok(pt, at);
+        if (!ok)
+            type_err(l->node->line, "argument %d of %s should be %s, got %s", i + 1, func_label(f->name),
                      type_name(pt), type_name(at));
     }
 }
@@ -242,16 +857,508 @@ static bool always_returns(Node *n)
         return always_returns(last);
     }
     if (n->kind == ND_IF) return n->els && always_returns(n->then) && always_returns(n->els);
+    /* while (true) / for (;;) 永远不会"落到结尾",所以不算缺 return */
+    if (n->kind == ND_WHILE && n->cond && n->cond->kind == ND_NUM && n->cond->ival != 0)
+        return true;
+    if (n->kind == ND_FOR && !n->cond) return true;
+    if (n->kind == ND_DOWHILE && n->cond && n->cond->kind == ND_NUM && n->cond->ival != 0)
+        return true;
     return false;
 }
 
 static void check_body(Func *f)
 {
     if (f->ret->kind == TY_VOID || !f->body) return;
+    /* 用了 result 的函数允许走到结尾(返回 result,零初始化 —— Nim 语义) */
+    if (f->uses_result) return;
     if (!always_returns(f->body))
-        type_err(f->body->line, "%s returns %s, but not all paths return a value", f->name,
+    type_err(f->body->line, "%s returns %s, but not all paths return a value", func_label(f->name),
                  type_name(f->ret));
 }
+
+/* ================================================================== */
+/* pure / readonly 分档检查                                           */
+/* ================================================================== */
+
+static int func_tier(Func *f)
+{
+    return f->is_pure ? 2 : (f->is_readonly ? 1 : 0);
+}
+
+static int iface_method_tier(IfaceMethod *m)
+{
+    return m->is_pure ? 2 : (m->is_readonly ? 1 : 0);
+}
+
+/* B 档(pure)禁止指针;递归检查聚合/数组/函数指针。接口值内部有两个指针。 */
+static bool type_has_pointer_rec(Type *t, std::vector<Type *> &seen)
+{
+    if (!t) return false;
+    for (size_t i = 0; i < seen.size(); i++)
+        if (seen[i] == t) return false;
+    seen.push_back(t);
+    switch (t->kind) {
+    case TY_PTR:
+    case TY_FUNC:
+        return true;
+    case TY_ARRAY:
+        return type_has_pointer_rec(t->base, seen);
+    case TY_STRUCT:
+        if (t->is_iface) return true;
+        for (size_t i = 0; i < t->fields.size(); i++)
+            if (type_has_pointer_rec(t->fields[i].ty, seen)) return true;
+        return false;
+    default:
+        return false;
+    }
+}
+
+static bool type_has_pointer(Type *t)
+{
+    std::vector<Type *> seen;
+    return type_has_pointer_rec(t, seen);
+}
+
+/* A 档(readonly)要求每个数据指针的指向对象在每一层都带 const。
+ * 接口值在语言层是不透明句柄,其内部 self/vt 指针不作为可写数据暴露;
+ * readonly 接口方法本身也受 A2 检查,实现方法必须 readonly。 */
+static bool type_deep_const_ok_rec(Type *t, std::vector<Type *> &seen)
+{
+    if (!t) return true;
+    for (size_t i = 0; i < seen.size(); i++)
+        if (seen[i] == t) return true;
+    seen.push_back(t);
+    switch (t->kind) {
+    case TY_PTR:
+        return t->base && t->base->is_const && type_deep_const_ok_rec(t->base, seen);
+    case TY_ARRAY:
+        return type_deep_const_ok_rec(t->base, seen);
+    case TY_STRUCT:
+        if (t->is_iface) return true;   /* 不透明句柄,见上 */
+        for (size_t i = 0; i < t->fields.size(); i++)
+            if (!type_deep_const_ok_rec(t->fields[i].ty, seen)) return false;
+        return true;
+    case TY_FUNC:
+        return true;                    /* 函数不是可写数据;间接调用另由 P2 禁止 */
+    default:
+        return true;
+    }
+}
+
+static bool type_deep_const_ok(Type *t)
+{
+    std::vector<Type *> seen;
+    return type_deep_const_ok_rec(t, seen);
+}
+
+static void pure_expr(Func *f, Node *n);
+static void pure_stmt(Func *f, Node *n);
+
+static const char *tier_word(Func *f)
+{
+    return f->is_pure ? "pure" : "readonly";
+}
+
+static void pure_err(Func *f, int line, const char *fmt, ...)
+{
+    char buf[512];
+    va_list ap;
+    const char *saved = g_file;
+    if (f->file) g_file = f->file;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    type_err(line, "%s function '%s': %s", tier_word(f), func_label(f->name), buf);
+    g_file = saved;
+}
+
+static const char *pure_local_name(Local *l)
+{
+    return (l && l->name) ? l->name : "?";
+}
+
+static void pure_check_type(Func *f, Type *t, int line, const char *what)
+{
+    if (!t) return;
+    if (f->is_pure) {
+        if (type_has_pointer(t))
+            pure_err(f, line, "%s uses pointer-containing type %s; pure (B) functions must be pointer-free",
+                     what, type_name(t));
+    } else if (f->is_readonly) {
+        if (!type_deep_const_ok(t))
+            pure_err(f, line, "%s uses type %s whose pointer targets are not recursively const; "
+                     "readonly (A) functions require deep const pointers", what, type_name(t));
+    }
+}
+
+/* P1: only parameters, locals, and constexpr literals. A non-constexpr static/global
+ * binding is a storage object the pure function must not touch. */
+static void pure_check_var(Func *f, Node *n)
+{
+    Local *l = n->local;
+    if (!l) return;
+    if (l->is_static && !l->is_constexpr)
+        pure_err(f, n->line,
+                 "accesses non-constexpr global/static variable '%s'; only parameters, locals, "
+                 "and constexpr literals are allowed", pure_local_name(l));
+}
+
+/* Return the stack binding whose storage an lvalue refers to without following a
+ * pointer.  p.x where p is a pointer is not the storage of the local binding p. */
+static Local *root_storage_local(Node *n)
+{
+    while (n) {
+        if (n->kind == ND_VAR) return n->local;
+        if (n->kind == ND_MEMBER || n->kind == ND_INDEX) {
+            if (n->lhs && n->lhs->ty && n->lhs->ty->kind == TY_PTR) return NULL;
+            n = n->lhs;
+            continue;
+        }
+        if (n->kind == ND_CAST) { n = n->lhs; continue; }
+        return NULL;
+    }
+    return NULL;
+}
+
+/* A1 escape: an array-typed stack subobject implicitly decays to a pointer when used
+ * as a call argument, a pointer initializer, or a cast.  A mutable binding that does
+ * this is explicitly treated as escaping and rejected. */
+static void array_escape_expr(Func *f, Node *e)
+{
+    if (!e) return;
+    if (e->kind == ND_COND) {
+        array_escape_expr(f, e->then);
+        array_escape_expr(f, e->els);
+        return;
+    }
+    Local *l = root_storage_local(e);
+    if (l && !(l->ty && l->ty->is_const) && !l->is_constexpr)
+        pure_err(f, e->line,
+                 "mutable binding '%s' escapes through array-to-pointer decay; declare it const",
+                 pure_local_name(l));
+}
+
+/* P3: a cast may not discard const on any pointer level.  Top-level value const is a
+ * binding property, not pointee qualifier, so ordinary numeric casts are untouched. */
+static bool cast_drops_const(Type *s, Type *d)
+{
+    if (!s || !d) return false;
+    if (s->kind == TY_ARRAY) {
+        if (d->kind == TY_PTR) {
+            if (s->is_const && !d->base->is_const) return true;
+            return cast_drops_const(s->base, d->base);
+        }
+        return false;
+    }
+    if (s->kind != TY_PTR) return false;
+    if (d->kind != TY_PTR) return true;   /* pointer->integer/other: the const target is lost */
+    if (s->base && s->base->is_const && d->base && !d->base->is_const) return true;
+    if (!s->base || !d->base) return false;
+    return cast_drops_const(s->base, d->base);
+}
+
+static void check_call_arg_arrays(Func *f, Node *call, Type **params, int nparams, bool variadic)
+{
+    int i = 0;
+    for (NodeList *a = call->args; a; a = a->next, i++) {
+        Node *arg = a->node;
+        if (!arg || !arg->ty || arg->ty->kind != TY_ARRAY) continue;
+        bool pointer_context = i < nparams && params[i] &&
+                               (params[i]->kind == TY_PTR || params[i]->kind == TY_ARRAY);
+        if (!pointer_context && i >= nparams && variadic) pointer_context = true;
+        if (pointer_context) array_escape_expr(f, arg);
+    }
+}
+
+static void pure_expr(Func *f, Node *n)
+{
+    if (!n) return;
+    pure_check_type(f, n->ty, n->line, "expression");
+    switch (n->kind) {
+    case ND_NUM:
+    case ND_STR:
+    case ND_FPTR:
+        return;
+    case ND_VAR:
+        pure_check_var(f, n);
+        return;
+    case ND_ASSIGN:
+        if (n->rhs && n->rhs->ty && n->rhs->ty->kind == TY_ARRAY &&
+            n->lhs && n->lhs->ty && n->lhs->ty->kind == TY_PTR)
+            array_escape_expr(f, n->rhs);
+        pure_expr(f, n->lhs);
+        pure_expr(f, n->rhs);
+        return;
+    case ND_POSTINC:
+    case ND_POSTDEC:
+        pure_expr(f, n->lhs);
+        return;
+    case ND_CALL:
+        if (!n->fn)
+            pure_err(f, n->line, "calls an unresolved function");
+        if (func_tier(n->fn) < func_tier(f)) {
+            if (func_tier(n->fn) == 0)
+                pure_err(f, n->line, "calls '%s', which is neither readonly nor pure",
+                         func_label(n->fn->name));
+            pure_err(f, n->line, "calls %s function '%s'; %s functions may only call same-tier "
+                     "or higher-tier functions", tier_word(n->fn), func_label(n->fn->name),
+                     tier_word(f));
+        }
+        check_call_arg_arrays(f, n, n->fn->params, n->fn->nparams, n->fn->variadic);
+        for (NodeList *a = n->args; a; a = a->next) pure_expr(f, a->node);
+        return;
+    case ND_ICALL:
+        pure_err(f, n->line,
+                 "cannot call a function pointer: P2 tier closure is not part of the function type");
+        return;
+    case ND_IFACE_CALL:
+    {
+        Type *t = n->lhs ? n->lhs->ty : NULL;
+        if (t && t->kind == TY_PTR) t = t->base;
+        if (!t || !t->is_iface || n->field < 0 || n->field >= (int)t->imeths.size()) {
+            pure_err(f, n->line, "cannot resolve interface method '%s'", n->name ? n->name : "?");
+            return;
+        }
+        IfaceMethod *m = &t->imeths[n->field];
+        if (iface_method_tier(m) < func_tier(f))
+            pure_err(f, n->line, "calls interface method '%s' whose tier is lower than the caller's; "
+                     "P2 requires same-tier or higher-tier", n->name ? n->name : "?");
+        pure_expr(f, n->lhs);
+        check_call_arg_arrays(f, n, m->params, m->nparams, false);
+        for (NodeList *a = n->args; a; a = a->next) pure_expr(f, a->node);
+        return;
+    }
+    case ND_ADDR:
+    {
+        Local *l = root_storage_local(n->lhs);
+        if (l && l->is_constexpr)
+            pure_err(f, n->line, "cannot take the address of constexpr binding '%s'; "
+                     "constexpr in tiered functions is a literal", pure_local_name(l));
+        if (l && !(l->ty && l->ty->is_const) && !l->is_constexpr)
+            pure_err(f, n->line,
+                     "mutable binding '%s' escapes: its address is taken; declare it const",
+                     pure_local_name(l));
+        pure_expr(f, n->lhs);
+        return;
+    }
+    case ND_CAST:
+        if (cast_drops_const(n->lhs ? n->lhs->ty : NULL, n->ty))
+            pure_err(f, n->line, "cast drops const; P3 forbids const-dropping casts");
+        if (n->lhs && n->lhs->ty && n->lhs->ty->kind == TY_ARRAY && n->ty && n->ty->kind == TY_PTR)
+            array_escape_expr(f, n->lhs);
+        pure_expr(f, n->lhs);
+        return;
+    case ND_MEMBER:
+    case ND_DEREF:
+    case ND_NEG:
+    case ND_BNOT:
+        pure_expr(f, n->lhs);
+        return;
+    case ND_INDEX:
+    case ND_ADD:
+    case ND_SUB:
+    case ND_MUL:
+    case ND_DIV:
+    case ND_MOD:
+    case ND_EQ:
+    case ND_NE:
+    case ND_LT:
+    case ND_LE:
+    case ND_GT:
+    case ND_GE:
+    case ND_LAND:
+    case ND_LOR:
+    case ND_AND:
+    case ND_OR:
+    case ND_XOR:
+    case ND_SHL:
+    case ND_SHR:
+        pure_expr(f, n->lhs);
+        pure_expr(f, n->rhs);
+        return;
+    case ND_COND:
+        pure_expr(f, n->cond);
+        pure_expr(f, n->then);
+        pure_expr(f, n->els);
+        return;
+    case ND_EXPR:
+        pure_expr(f, n->lhs);
+        pure_expr(f, n->rhs);
+        return;
+    case ND_BLOCKEXPR:
+        for (NodeList *l = n->list; l; l = l->next) pure_stmt(f, l->node);
+        return;
+    case ND_DECL:
+    case ND_BLOCK:
+    case ND_IF:
+    case ND_WHILE:
+    case ND_FOR:
+    case ND_DOWHILE:
+    case ND_RETURN:
+        pure_stmt(f, n);
+        return;
+    case ND_BREAK:
+    case ND_CONTINUE:
+        return;
+    case ND_DEFER:
+        pure_stmt(f, n->lhs);
+        return;
+    default:
+        pure_err(f, n->line, "contains an unsupported operation");
+        return;
+    }
+}
+
+static void pure_stmt(Func *f, Node *n)
+{
+    if (!n) return;
+    switch (n->kind) {
+    case ND_BLOCK:
+        for (NodeList *l = n->list; l; l = l->next) pure_stmt(f, l->node);
+        return;
+    case ND_IF:
+        pure_expr(f, n->cond);
+        pure_stmt(f, n->then);
+        pure_stmt(f, n->els);
+        return;
+    case ND_WHILE:
+        pure_expr(f, n->cond);
+        pure_stmt(f, n->then);
+        return;
+    case ND_DOWHILE:
+        pure_stmt(f, n->then);
+        pure_expr(f, n->cond);
+        return;
+    case ND_FOR:
+        pure_stmt(f, n->lhs);
+        if (n->cond) pure_expr(f, n->cond);
+        if (n->rhs) pure_expr(f, n->rhs);
+        pure_stmt(f, n->then);
+        return;
+    case ND_RETURN:
+        if (n->lhs) {
+            if (n->lhs->ty && n->lhs->ty->kind == TY_ARRAY &&
+                f->ret && f->ret->kind == TY_PTR)
+                array_escape_expr(f, n->lhs);
+            pure_expr(f, n->lhs);
+        }
+        return;
+    case ND_DECL:
+        if (n->local) {
+            if (n->local->is_static && !n->local->is_constexpr)
+                pure_err(f, n->line,
+                         "declares static/global binding '%s'; only constexpr literals are allowed",
+                         pure_local_name(n->local));
+            pure_check_type(f, n->local->ty, n->line, "local variable");
+        }
+        if (n->rhs) {
+            if (n->rhs->ty && n->rhs->ty->kind == TY_ARRAY && n->local &&
+                n->local->ty && n->local->ty->kind == TY_PTR)
+                array_escape_expr(f, n->rhs);
+            pure_expr(f, n->rhs);
+        }
+        return;
+    case ND_EXPR:
+        if (n->lhs) pure_expr(f, n->lhs);
+        if (n->rhs) pure_expr(f, n->rhs);
+        return;
+    case ND_BREAK:
+    case ND_CONTINUE:
+        return;
+    case ND_DEFER:
+        pure_stmt(f, n->lhs);
+        return;
+    default:
+        pure_expr(f, n);
+        return;
+    }
+}
+
+/* 解析函数/方法签名后立即检查签名本身的档位合法性。这样 pure 方法、
+ * readonly 的浅 const 接收者等错误不会被文件后面的无关语法错误抢先。 */
+static void check_pure_signature(Func *f)
+{
+    if (!func_tier(f)) return;
+    if (f->is_pure && f->is_method && f->nparams > 0 && f->params[0] &&
+        f->params[0]->kind == TY_PTR)
+        pure_err(f, f->line,
+                 "pure (B) methods are impossible: 'this' is a pointer; mark the method readonly");
+    for (int i = 0; i < f->nparams; i++) {
+        Type *pt = f->params[i];
+        const char *nm = (f->param_names && f->param_names[i]) ? f->param_names[i] : "?";
+        if (!pt || !pt->is_const)
+            pure_err(f, f->line, "parameter '%s' must be declared const", nm);
+        char what[128];
+        snprintf(what, sizeof what, "parameter '%s'", nm);
+        pure_check_type(f, pt, f->line, what);
+    }
+    pure_check_type(f, f->ret, f->line, "return type");
+}
+
+static void check_pure_func(Func *f)
+{
+    if (!func_tier(f)) return;
+    check_pure_signature(f);
+    if (!f->body) return;
+    pure_stmt(f, f->body);
+}
+
+static void validate_pure_functions(void)
+{
+    for (Func *f = g_funcs; f; f = f->next) check_pure_func(f);
+}
+
+/* 类值 -> 接口:自动插入 X_as_I(&x)。全语言只有这一种隐式转换,
+ * 所以检查点唯一:找不到 impl 就在这里报错。 */
+static Node *coerce_to_iface(Type *want, Node *e, int line)
+{
+    if (!want || !e || !e->ty) return e;
+    if (!want->is_iface || e->ty == want) return e;
+
+    Type *st = NULL;
+    bool  is_ptr = false;
+    if (e->ty->kind == TY_STRUCT && !e->ty->is_iface) st = e->ty;
+    else if (e->ty->kind == TY_PTR && e->ty->base->kind == TY_STRUCT &&
+             !e->ty->base->is_iface) { st = e->ty->base; is_ptr = true; }
+    else if (e->ty->kind == TY_I8 || e->ty->kind == TY_I16 || e->ty->kind == TY_I32 ||
+             e->ty->kind == TY_I64 || e->ty->kind == TY_F64 || e->ty->kind == TY_F32) st = e->ty;
+    if (!st) return e;
+
+    char *fname = fmt("%s_as_%s", type_key(st), want->name);
+    Func *f = find_func(fname);
+    if (!f)
+        type_err(line, "%s does not implement interface %s "
+                       "(write  impl %s for %s { ... })",
+                 type_name(st), want->name, want->name,
+                 st->kind == TY_STRUCT ? st->name : type_name(st));
+
+    Node *arg = NULL;
+    if (is_ptr) {
+        arg = e;
+    } else {
+        if (!(e->kind == ND_VAR || e->kind == ND_MEMBER || e->kind == ND_INDEX ||
+              e->kind == ND_DEREF))
+            type_err(line, "cannot convert a temporary %s to interface %s; "
+                           "store it in a variable first",
+                     type_name(e->ty), type_name(want));
+        arg = new_node(ND_ADDR, ptr_to(st));
+        arg->lhs = e;
+    }
+    Node *call = new_node(ND_CALL, want);
+    call->fn   = f;
+    call->name = f->name;
+    call->args = push(NULL, arg);
+    return call;
+}
+
+/* 按被调函数的形参表,把每个实参做一次接口转换 */
+static void coerce_call_args(Node *call, Type **params, int nparams)
+{
+    int i = 0;
+    for (NodeList *l = call->args; l; l = l->next, i++)
+        if (i < nparams) l->node = coerce_to_iface(params[i], l->node, l->node->line);
+}
+
 static Node *primary(void)
 {
     if (accept("(")) {
@@ -273,7 +1380,9 @@ static Node *primary(void)
         }
         Node *n = new_node(ND_NUM, lt);
         n->ival = t->ival;
-        if ((isdigit((unsigned char)t->text[0]) || t->text[0] == '.') &&
+        /* 十六进制字面量里也可能有 'e'/'E'(0xE0 不是浮点) */
+        bool is_hex = (t->text[0] == '0' && (t->text[1] == 'x' || t->text[1] == 'X'));
+        if (!is_hex && (isdigit((unsigned char)t->text[0]) || t->text[0] == '.') &&
             (strchr(t->text, '.') || strchr(t->text, 'e') || strchr(t->text, 'E'))) {
             size_t tl = strlen(t->text);
             n->ty   = (tl > 0 && (t->text[tl - 1] == 'f' || t->text[tl - 1] == 'F')) ? &ty_f32 : &ty_f64;
@@ -296,17 +1405,73 @@ static Node *primary(void)
     if (t->kind == TK_IDENT) {
         next();
         char *name = t->text;
-        /* math.abs(5) —— 名字是命名空间就用 . 走限定查找,和成员访问同一个符号 */
-        while (is_punct(peek(), ".") && toks[tok_i + 1].kind == TK_IDENT && is_namespace(name)) {
-            next();
-            char *part = expect_ident();
-            name = sym2(name, part);
+        /* value { ... } —— 块表达式。第一句必须声明它的返回值:
+         *     value { __ret: int; ... }
+         * 类型和"这里花了一个槽"都写在源码里,编译器也不用猜。 */
+        if (strcmp(name, "value") == 0 && is_punct(peek(), "{")) {
+            next();                       /* { */
+            scope_enter();
+            Node *b = new_node(ND_BLOCKEXPR, nullptr);
+            if (!(peek()->kind == TK_IDENT && strcmp(peek()->text, "__ret") == 0) ||
+                !is_punct(&toks[tok_i + 1], ":"))
+                die("a value block must start by declaring its result:  __ret: <type>;");
+            next();                       /* __ret */
+            expect(":");
+            Type *ty = declspec();
+            expect(";");
+            Local *rl = add_local((char *)"__ret", ty);
+            Node *d = new_node(ND_DECL, ty);
+            d->name  = (char *)"__ret";
+            d->local = rl;
+            b->list = push(b->list, d);   /* 走正常的声明路径:零初始化 */
+            g_blocks.push_back(BlockVal{ty, rl});
+            while (!accept("}")) {
+                if (peek()->kind == TK_EOF) die("unterminated block expression");
+                b->list = push(b->list, stmt());
+            }
+            g_blocks.pop_back();
+            scope_leave();
+            b->ty    = ty;
+            b->local = rl;
+            return b;
         }
+        /* 命名空间只能用 :: 访问;`.` 只留给成员和枚举。
+         * 除非这个名字同时是个局部变量(那就仍按成员访问走)。 */
+        if (is_namespace(name) && is_punct(peek(), ".") && toks[tok_i + 1].kind == TK_IDENT &&
+            !find_local(name))
+            die("'%s' is a namespace: write %s::%s (namespaces use ::, not .)",
+                name, name, toks[tok_i + 1].text);
         /* a::b::c -> a_b_c —— 编译期解析,不经过符号表的隐式规则 */
+        if (is_punct(peek(), "::")) {
+            char *mapped = resolve_import_alias_here(name);
+            if (mapped) name = mapped;
+        }
         while (is_punct(peek(), "::") && toks[tok_i + 1].kind == TK_IDENT) {
             next();
             char *part = expect_ident();
             name = sym2(name, part);
+        }
+        /* 块表达式里的 `__ret`:就是块开头声明的那一个(内层遮蔽外层) */
+        if (strcmp(name, "__ret") == 0 && !g_blocks.empty() && g_blocks.back().local &&
+            !is_punct(peek(), "(")) {
+            BlockVal &bv = g_blocks.back();
+            Node *rn = new_node(ND_VAR, bv.ty);
+            rn->name  = (char *)"__ret";
+            rn->local = bv.local;
+            return rn;
+        }
+        /* `result` —— Nim 风格的隐式返回变量:类型 = 返回类型,初值二进制零。
+         * 不是魔法:它就是一个普通局部变量,只是由编译器预先声明。 */
+        if (strcmp(name, "__ret") == 0 && g_pfn && g_pfn->ret &&
+            g_pfn->ret->kind != TY_VOID && !is_punct(peek(), "(")) {
+            if (!g_pfn->result) {
+                g_pfn->result = add_local((char *)"__ret", g_pfn->ret);
+                g_pfn->uses_result = true;
+            }
+            Node *rn = new_node(ND_VAR, g_pfn->ret);
+            rn->name  = (char *)"__ret";
+            rn->local = g_pfn->result;
+            return rn;
         }
         if (strcmp(name, "_Generic") == 0 && is_punct(peek(), "(")) {
             next();
@@ -393,14 +1558,10 @@ static Node *primary(void)
             n->lhs = x;
             return n;
         }        if (strcmp(name, "move") == 0 && is_punct(peek(), "(")) {
-            next();
-            Node *in = assign();
-            expect(")");
-            if (in->ty->kind != TY_STRUCT || !in->ty->has_dtor)
-                die("move() requires a resource type (a class with ~Name())");
-            Node *m = new_node(ND_MOVE, in->ty);
-            m->lhs = in;
-            return m;
+            Func *mf = find_clasp_func(name);
+            if (!mf)
+                die("'move' is not part of clasp: struct values are copied bytewise; "
+                    "use '=' (and release resources yourself, like C)");
         }
         if (is_punct(peek(), "(")) {
             Local *fl = find_local(name);
@@ -414,27 +1575,59 @@ static Node *primary(void)
                     } while (accept(","));
                     expect(")");
                 }
+                coerce_call_args(call, fl->ty->params, fl->ty->nparams);
                 return call;
             }
             next();
             Node *call = new_node(ND_CALL, NULL);
             call->name = name;
-            call->fn   = find_func(qualified(name));
-            if (!call->fn) call->fn = find_func(name);
-            if (!call->fn) die("undeclared function '%s'", name);
+            call->fn   = find_clasp_func(name);
+            if (!call->fn) {
+                GenericDef *gf = find_gfunc_scoped(name);
+                if (gf) {
+                    if (!accept(")")) {
+                        do {
+                            call->args = push(call->args, assign());
+                        } while (accept(","));
+                        expect(")");
+                    }
+                    std::vector<Type *> bound(gf->params.size(), NULL);
+                    int ai = 0;
+                    for (NodeList *l = call->args; l; l = l->next, ai++) {
+                        if (ai >= gf->pat_nparams)
+                            die("%s takes %d argument(s), got more", gf->name, gf->pat_nparams);
+                        if (!unify_pat(gf->pat_params[ai], l->node->ty, gf, bound))
+                            die("cannot deduce the type parameters of %s: argument %d has type %s, "
+                                "but the parameter is %s", gf->name, ai + 1,
+                                type_name(l->node->ty), type_name(gf->pat_params[ai]));
+                    }
+                    if (ai != gf->pat_nparams)
+                        die("%s takes %d argument(s), got %d", gf->name, gf->pat_nparams, ai);
+                    for (size_t i = 0; i < bound.size(); i++)
+                        if (!bound[i])
+                            die("cannot deduce type parameter %s of %s from the arguments",
+                                gf->params[i], gf->name);
+                    call->fn = instantiate_gfunc(gf, bound);
+                    call->ty = call->fn->ret;
+                    coerce_call_args(call, call->fn->params, call->fn->nparams);
+                    check_call_args(call, call->fn);
+                    return call;
+                }
+                die("undeclared function '%s'", name);
+            }
             if (!accept(")")) {
                 do {
                     call->args = push(call->args, assign());
                 } while (accept(","));
                 expect(")");
             }
+            coerce_call_args(call, call->fn->params, call->fn->nparams);
             check_call_args(call, call->fn);
             call->ty = call->fn->ret;
             call->ty = call->fn->ret;
             return call;
         }
-        Func *pf = find_func(qualified(name));
-        if (!pf) pf = find_func(name);
+        Func *pf = find_clasp_func(name);
         if (pf) {
             Node *fp = new_node(ND_FPTR, func_type(pf->ret, pf->params, pf->nparams));
             fp->fn = pf;
@@ -461,7 +1654,32 @@ static Node *primary(void)
                 }
             }
         }
-        if (!l) die("undeclared variable '%s'", name);
+        if (!l) {
+            bool type_name = find_class(name) != NULL || find_alias(name) != NULL ||
+                             find_builtin_type(name) != NULL ||
+                             strcmp(name, "unsigned") == 0 || strcmp(name, "signed") == 0;
+            bool decl_follows = peek()->kind == TK_IDENT && tok_i + 1 < ntok &&
+                                (is_punct(&toks[tok_i + 1], ";") ||
+                                 is_punct(&toks[tok_i + 1], "=") ||
+                                 is_punct(&toks[tok_i + 1], ",") ||
+                                 is_punct(&toks[tok_i + 1], "[") ||
+                                 is_punct(&toks[tok_i + 1], ")"));
+            if (type_name && decl_follows)
+                die("'%s' is a type, not a variable: C-style declarations are removed; "
+                    "write  var %s: %s;  (or a const declaration)",
+                    name, peek()->text, name);
+            if (is_punct(peek(), "<")) {
+                GenericDef *gf = find_gfunc_scoped(name);
+                if (gf && gf->is_func)
+                    die("generic function '%s' cannot take explicit type arguments; "
+                        "type parameters are inferred from the call arguments: write  %s(...)",
+                        name, name);
+            }
+            die("undeclared variable '%s'", name);
+        }
+        if (l->pkg && !l->is_public && !same_package(l->pkg))
+            die("global '%s' is private to package '%s'; mark it @[public] to import it",
+                name, l->pkg);
         Node *n = new_node(ND_VAR, l->ty);
         n->name  = name;
         n->local = l;
@@ -477,7 +1695,7 @@ static Node *postfix_tail(Node *n)
         if (is_punct(peek(), "++") || is_punct(peek(), "--")) {
             int  inc = is_punct(peek(), "++");
             next();
-            expect_lvalue(n);
+            require_mutable(n);
             Node *x = new_node(inc ? ND_POSTINC : ND_POSTDEC, n->ty);
             x->lhs = n;
             n = x;
@@ -503,6 +1721,7 @@ static Node *postfix_tail(Node *n)
         /* p.x 里 p 是指针时自动退一层(和 Go 一样,codegen 早就支持了) */
         bool  was_ptr = (n->ty->kind == TY_PTR);
         Type *st  = was_ptr ? n->ty->base : n->ty;
+        bool  st_const = st->is_const;
         int idx = -1;
         for (int i = 0; i < st->fields.size(); i++)
             if (strcmp(st->fields[i].name, nm) == 0) idx = i;
@@ -513,6 +1732,16 @@ static Node *postfix_tail(Node *n)
             for (int i = 0; i < st->imeths.size(); i++)
                 if (strcmp(st->imeths[i].name, nm) == 0) mi = i;
             if (mi < 0) die("interface %s has no method %s", st->name, nm);
+            /* 带 Self 参数/返回的方法不是对象安全的:只能通过约束静态调用 */
+            {
+                IfaceMethod &imm = st->imeths[mi];
+                bool bad = type_has_self(imm.ret);
+                for (int k = 0; k < imm.nparams && !bad; k++)
+                    if (type_has_self(imm.params[k])) bad = true;
+                if (bad)
+                    die("method %s of interface %s uses Self; it cannot be called through "
+                        "an interface value -- use a generic constraint instead", nm, st->name);
+            }
             next();
             Node *call = new_node(ND_IFACE_CALL, st->imeths[mi].ret);
             call->lhs            = n;
@@ -525,13 +1754,15 @@ static Node *postfix_tail(Node *n)
                 } while (accept(","));
                 expect(")");
             }
+            coerce_call_args(call, st->imeths[mi].params, st->imeths[mi].nparams);
             n = call;
             continue;
         }
         if (is_punct(peek(), "(")) {
             if (idx >= 0) die("%s is a field, not a method", nm);
-            char *irn = sym2(st->name, nm);
+            char *irn = method_sym(st, nm);
             Func *f = find_func(irn);
+            if (!f) f = find_constrained_method(st, nm);
             if (!f) die("class %s has no method %s", st->name, nm);
             next();
             Node *call = new_node(ND_CALL, f->ret);
@@ -550,6 +1781,7 @@ static Node *postfix_tail(Node *n)
                 } while (accept(","));
                 expect(")");
             }
+            coerce_call_args(call, f->params, f->nparams);
             check_call_args(call, f);
             n = call;
             continue;
@@ -557,7 +1789,8 @@ static Node *postfix_tail(Node *n)
         if (idx < 0) die("class %s has no field %s", st->name, nm);
         if (idx < 0) die("class %s has no field %s", st->name, nm);
         Node *d = n;   /* gen_addr 会处理指针接收者 */
-        Node *m = new_node(ND_MEMBER, st->fields[idx].ty);
+        Type *mty = st_const ? const_type(st->fields[idx].ty) : st->fields[idx].ty;
+        Node *m = new_node(ND_MEMBER, mty);
         m->lhs  = d;
         m->field = idx;
         m->name = nm;
@@ -612,7 +1845,7 @@ static Node *unary(void)
     if (is_ident(peek(), "sizeof")) {
         next();
         Type *ty;
-        if (is_punct(peek(), "(") && is_type_start(&toks[tok_i + 1])) {
+        if (is_punct(peek(), "(") && is_type_start_at(tok_i + 1)) {
             next();
             ty = declspec();
             expect(")");
@@ -623,7 +1856,7 @@ static Node *unary(void)
         n->ival = ty->size;
         return n;
     }
-    if (is_punct(peek(), "(") && is_type_start(&toks[tok_i + 1])) {
+    if (is_punct(peek(), "(") && is_type_start_at(tok_i + 1)) {
         next();
         Type *ty = declspec();
         expect(")");
@@ -634,7 +1867,7 @@ static Node *unary(void)
     }
     if (accept("++")) {
         Node *x = unary();
-        expect_lvalue(x);
+        require_mutable(x);
         Node *bin = bin_int(x, one_node(), ND_ADD, "++");
         Node *a   = new_node(ND_ASSIGN, x->ty);
         a->lhs = x;
@@ -643,7 +1876,7 @@ static Node *unary(void)
     }
     if (accept("--")) {
         Node *x = unary();
-        expect_lvalue(x);
+        require_mutable(x);
         Node *bin = bin_int(x, one_node(), ND_SUB, "--");
         Node *a   = new_node(ND_ASSIGN, x->ty);
         a->lhs = x;
@@ -882,7 +2115,7 @@ static Node *assign(void)
         else if (is_punct(peek(), ">>=")) op = ND_SHR;
         if (op >= 0) {
             next();
-            expect_lvalue(n);
+            require_mutable(n);
             Node *r   = assign();
             Node *bin = new_node(op, n->ty);
             bin->lhs  = n;
@@ -894,39 +2127,23 @@ static Node *assign(void)
         }
     }
     if (is_punct(peek(), "<-"))
-        die("'<-' was removed; use '=' to assign, and ':=' to declare a new name");
+        die("'<-' is not part of clasp; use '=' to assign, ':=' to declare a new name");
     if (accept("=") || accept(":=")) {
-        if (n->ty && n->ty->is_const)
-            type_err(n->line, "cannot assign to a const value");
-        expect_lvalue(n);
+        require_mutable(n);
         Node *r = assign();
+        r = coerce_to_iface(n->ty, r, n->line);
         if (is_char_mismatch(n->ty, r->ty, r))
             type_err(n->line, "cannot implicitly convert '%s' to '%s'; write a cast like (%s)expr",
                      type_name(r->ty), type_name(n->ty), type_name(n->ty));
-        if (!type_eq(n->ty, r->ty) && !(is_int(n->ty) && is_int(r->ty)) &&
-            !(n->ty->kind == TY_PTR && r->ty->kind == TY_PTR))
+        bool assign_ok = type_eq(n->ty, r->ty) || (is_int(n->ty) && is_int(r->ty));
+        if (n->ty->kind == TY_PTR && (r->ty->kind == TY_PTR || r->ty->kind == TY_ARRAY))
+            assign_ok = ptr_implicit_ok(n->ty, r->ty);
+        if (!assign_ok)
             type_err(n->line, "assignment type mismatch: %s = %s", type_name(n->ty),
                      type_name(r->ty));
-        if (n->ty->kind == TY_STRUCT && n->ty->has_dtor)
-            type_err(n->line, "%s is a resource type; use move() to transfer ownership",
-                     type_name(n->ty));
         Node *x = new_node(ND_ASSIGN, n->ty);
         x->lhs = n;
         x->rhs = r;
-        return x;
-    }
-    struct { const char *op; int kind; } ops[] = {
-        {"+=", ND_ADD}, {"-=", ND_SUB}, {"*=", ND_MUL}, {"/=", ND_DIV}, {"%=", ND_MOD},
-        {"&=", ND_AND}, {"|=", ND_OR},  {"^=", ND_XOR}, {"<<=", ND_SHL}, {">>=", ND_SHR},
-    };
-    for (int i = 0; i < 10; i++) {
-        if (peek()->kind != TK_PUNCT || strcmp(peek()->text, ops[i].op) != 0) continue;
-        next();
-        expect_lvalue(n);
-        Node *bin = bin_int(n, assign(), ops[i].kind, ops[i].op);
-        Node *x   = new_node(ND_ASSIGN, n->ty);
-        x->lhs = n;
-        x->rhs = bin;
         return x;
     }
     return n;
@@ -944,8 +2161,41 @@ static Node *expr(void)
     return n;
 }
 
+/* defer 里不允许 return/break/continue,也不允许嵌套 defer:
+ * 这些控制流会绕过"把语句抄到出口"的展开点。 */
+/* `<-` 已经删掉了:在它可能出现的每个位置给一句准确的提示,而不是 "expected ';'" */
+static void reject_arrow(void)
+{
+    if (is_punct(peek(), "<-"))
+        die("'<-' is not part of clasp; use '=' to assign, ':=' to declare a new name");
+}
+
+static bool has_abrupt(Node *n)
+{
+    if (!n) return false;
+    if (n->kind == ND_RETURN || n->kind == ND_BREAK || n->kind == ND_CONTINUE ||
+        n->kind == ND_DEFER) return true;
+    if (has_abrupt(n->lhs) || has_abrupt(n->rhs) || has_abrupt(n->cond) ||
+        has_abrupt(n->then) || has_abrupt(n->els) || has_abrupt(n->init) ||
+        has_abrupt(n->step)) return true;
+    for (NodeList *l = n->list; l; l = l->next) if (has_abrupt(l->node)) return true;
+    for (NodeList *l = n->args; l; l = l->next) if (has_abrupt(l->node)) return true;
+    return false;
+}
+
 static Node *stmt(void)
 {
+    /* defer stmt;  —— 离开当前作用域时执行(逆序),零运行时开销:
+     * 它只是把这条语句抄到每个出口前面,不产生任何簿记指令。 */
+    if (is_ident(peek(), "defer")) {
+        next();
+        Node *d = new_node(ND_DEFER, NULL);
+        d->lhs = stmt();
+        /* 里面的控制流会绕开"抄写点",直接拒掉 */
+        if (has_abrupt(d->lhs))
+            die("defer cannot contain return/break/continue/defer");
+        return d;
+    }
     if (is_punct(peek(), "{")) {
         expect("{");
         scope_enter();
@@ -963,17 +2213,20 @@ static Node *stmt(void)
         char *nm = expect_ident();
         expect(":");
         Type *ty = declspec();
-        if (find_local(nm)) type_err(peek()->line, "redeclaration of '%s'", nm);
+        if (strcmp(nm, "__ret") == 0)
+            die("'__ret' is reserved: every function with a return type has it implicitly");
+    if (find_local(nm)) type_err(peek()->line, "redeclaration of '%s'", nm);
         Local *l = add_local(nm, ty);
         long long v = 0;
-        if (accept("<-") || accept("=")) {
+        reject_arrow();
+        if (accept("=")) {
             Node *rhs = assign();
             if (!eval_const(rhs, &v))
                 die("static '%s' must be initialised with a constant expression", nm);
         }
         expect(";");
         l->is_static = true;
-        l->ir = fmt("@st%d", (int)g_statics.size());
+        l->ir = fmt("@$st%d", (int)g_statics.size());
         g_statics.push_back(StaticVar{l->ir, ty, v});
         Node *d = new_node(ND_DECL, ty);
         d->name  = nm;
@@ -1064,22 +2317,31 @@ static Node *stmt(void)
         return n;
     }
     if (accept("return")) {
+        if (!g_blocks.empty())
+            type_err(peek()->line, "cannot return from inside a block expression");
         Node *n = new_node(ND_RETURN, NULL);
         if (!is_punct(peek(), ";")) n->lhs = expr();
+        if (g_pfn && n->lhs) n->lhs = coerce_to_iface(g_pfn->ret, n->lhs, n->line);
         expect(";");
         if (g_pfn) {
             Type *ret = g_pfn->ret;
             if (!n->lhs) {
-                if (ret->kind != TY_VOID)
-                    type_err(n->line, "%s must return %s; bare return", g_pfn->name,
-                             type_name(ret));
+                /* 裸 return = return result(Nim 语义);非 void 函数因此需要一个 result 槽 */
+                if (ret->kind != TY_VOID && !g_pfn->result) {
+                    g_pfn->result     = add_local((char *)"__ret", ret);
+                    g_pfn->uses_result = true;
+                }
             } else if (ret->kind == TY_VOID) {
                 type_err(n->line, "%s returns void, cannot return a value of type %s", g_pfn->name,
                          type_name(n->lhs->ty));
-            } else if (!type_eq(n->lhs->ty, ret) && !(is_int(n->lhs->ty) && is_int(ret)) &&
-                !(ret->kind == TY_PTR && n->lhs->ty->kind == TY_PTR)) {
-                type_err(n->line, "%s returns %s, got %s", g_pfn->name, type_name(ret),
-                         type_name(n->lhs->ty));
+            } else {
+                bool ret_ok = type_eq(n->lhs->ty, ret) || (is_int(n->lhs->ty) && is_int(ret));
+                if (ret->kind == TY_PTR &&
+                    (n->lhs->ty->kind == TY_PTR || n->lhs->ty->kind == TY_ARRAY))
+                    ret_ok = ptr_implicit_ok(ret, n->lhs->ty);
+                if (!ret_ok)
+                    type_err(n->line, "%s returns %s, got %s", g_pfn->name, type_name(ret),
+                             type_name(n->lhs->ty));
             }
         }
         return n;
@@ -1095,8 +2357,9 @@ static Node *stmt(void)
             if (!l->dead && l->depth == g_sdepth && strcmp(l->name, nm) == 0)
                 type_err(peek()->line, "no new variables on left side of ':=' ('%s' already declared)",
                          nm);
-        Local *l = add_local(nm, r->ty);
-        Node  *d = new_node(ND_DECL, r->ty);
+        Type *lt = unconst_type(r->ty);
+        Local *l = add_local(nm, lt);
+        Node  *d = new_node(ND_DECL, lt);
         d->name  = nm;
         d->local = l;
         d->rhs   = r;
@@ -1108,9 +2371,12 @@ static Node *stmt(void)
         char *nm = expect_ident();
         next();
         Node *r = assign();
-        if (find_local(nm)) type_err(peek()->line, "redeclaration of '%s'", nm);
-        Local *l = add_local(nm, r->ty);
-        Node *d = new_node(ND_DECL, r->ty);
+        if (strcmp(nm, "__ret") == 0)
+            die("'__ret' is reserved: every function with a return type has it implicitly");
+    if (find_local(nm)) type_err(peek()->line, "redeclaration of '%s'", nm);
+        Type *lt = unconst_type(r->ty);
+        Local *l = add_local(nm, lt);
+        Node *d = new_node(ND_DECL, lt);
         d->name  = nm;
         d->local = l;
         d->rhs   = r;
@@ -1118,11 +2384,34 @@ static Node *stmt(void)
         return d;
     }
     if (peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], ":")) {
+        die("variable declarations need 'var' or 'const': write  var %s: ...  or  const %s: ...",
+            peek()->text, peek()->text);
+    }
+    if (is_ident(peek(), "const") && toks[tok_i + 1].kind == TK_IDENT &&
+        is_punct(&toks[tok_i + 2], ":")) {
         Node *d = decl_core();
         expect(";");
         return d;
     }
     if (is_ident(peek(), "const") && toks[tok_i + 1].kind == TK_IDENT &&
+        is_punct(&toks[tok_i + 2], ":=")) {
+        next(); /* const */
+        char *nm = expect_ident();
+        next(); /* := */
+        Node *r = assign();
+        for (Local *l = g_locals; l; l = l->next)
+            if (!l->dead && l->depth == g_sdepth && strcmp(l->name, nm) == 0)
+                type_err(peek()->line, "redeclaration of '%s'", nm);
+        Type *ct = const_type(r->ty);
+        Local *l = add_local(nm, ct);
+        Node *d = new_node(ND_DECL, ct);
+        d->name  = nm;
+        d->local = l;
+        d->rhs   = r;
+        expect(";");
+        return d;
+    }
+    if (is_ident(peek(), "var") && toks[tok_i + 1].kind == TK_IDENT &&
         is_punct(&toks[tok_i + 2], ":")) {
         Node *d = decl_core();
         expect(";");
@@ -1133,22 +2422,9 @@ static Node *stmt(void)
         expect(";");
         return d;
     }
-    if (is_ident(peek(), "auto")) {
-        Node *d = decl_core();
-        expect(";");
-        return d;
-    }
-    if (is_type_start(peek())) {
-        int   save = tok_i;
-        (void)declspec();
-        int is_decl = (peek()->kind == TK_IDENT);
-        tok_i = save;
-        if (is_decl) {
-            Node *d = decl_core();
-            expect(";");
-            return d;
-        }
-    }
+    /* auto 已删除:它是 C23 的拼写,和 := 完全重合 */
+    if (is_ident(peek(), "auto") && toks[tok_i + 1].kind == TK_IDENT)
+        die("'auto' was removed: use  x := expr  (or write the type:  var x: T = expr)");
     if (accept("for")) {
         expect("(");
         scope_enter();
@@ -1158,20 +2434,25 @@ static Node *stmt(void)
                 char *vn = expect_ident();
                 next(); /* := */
                 Node *r  = assign();
-                Local *lv = add_local(vn, r->ty);
-                Node  *d  = new_node(ND_DECL, r->ty);
+                Type *lt = unconst_type(r->ty);
+                Local *lv = add_local(vn, lt);
+                Node  *d  = new_node(ND_DECL, lt);
                 d->name  = vn;
                 d->local = lv;
                 d->rhs   = r;
                 n->lhs   = d;
             } else {
-            int   save = tok_i;
-            Type *ty   = (is_type_start(peek()) && !is_ident(peek(), "auto")) ? declspec() : NULL;
-            int   is_decl = (ty && peek()->kind == TK_IDENT) ||
-                            (peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], ":"));
-            tok_i = save;
-            if (is_decl) {
+            if (is_ident(peek(), "auto") && toks[tok_i + 1].kind == TK_IDENT)
+                die("'auto' was removed: use  x := expr  (or write the type:  var x: T = expr)");
+            bool  prefixed = ((is_ident(peek(), "const") || is_ident(peek(), "var")) &&
+                              toks[tok_i + 1].kind == TK_IDENT &&
+                              is_punct(&toks[tok_i + 2], ":")) ||
+                             is_ident(peek(), "constexpr");
+            if (prefixed) {
                 n->lhs = decl_core();
+            } else if (peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], ":")) {
+                die("variable declarations need 'var' or 'const': write  var %s: ...",
+                    peek()->text);
             } else {
                 Node *s = new_node(ND_EXPR, NULL);
                 s->lhs = expr();
@@ -1202,7 +2483,11 @@ static Node *decl_core(void)
         char *nm = expect_ident();
         expect(":");
         Type *ty = declspec();
-        if (!(accept("<-") || accept("="))) die("constexpr needs an initialiser");
+        ty = const_type(ty);
+        if (!is_int(ty))
+            die("constexpr '%s' must have an integer type", nm);
+        reject_arrow();
+        if (!accept("=")) die("constexpr needs an initialiser");
         Node *r = assign();
         long long v = 0;
         if (!eval_const(r, &v))
@@ -1218,10 +2503,18 @@ static Node *decl_core(void)
         d->rhs   = cv;
         return d;
     }
-    if ((peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], ":")) ||
-        (is_ident(peek(), "const") && toks[tok_i + 1].kind == TK_IDENT &&
-         is_punct(&toks[tok_i + 2], ":"))) {
-        bool cst2 = accept("const");
+    bool cst2 = false;
+    if (is_ident(peek(), "const") && toks[tok_i + 1].kind == TK_IDENT &&
+        is_punct(&toks[tok_i + 2], ":")) {
+        next();
+        cst2 = true;
+    } else if (is_ident(peek(), "var") && toks[tok_i + 1].kind == TK_IDENT &&
+               is_punct(&toks[tok_i + 2], ":")) {
+        next();
+    } else {
+        die("variable declarations need 'var' or 'const': write  var name: type = ...");
+    }
+    if (peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], ":")) {
         char *nm  = expect_ident();
         expect(":");
         Type *ty = declspec();
@@ -1237,16 +2530,16 @@ static Node *decl_core(void)
             }
         }
         if (cst2) {
-            Type *c = xmalloc(sizeof(Type));
-            *c = *ty;
-            c->is_const = true;
-            ty = c;
+            ty = const_type(ty);
         }
-        if (find_local(nm)) type_err(peek()->line, "redeclaration of '%s'", nm);
+        if (strcmp(nm, "__ret") == 0)
+            die("'__ret' is reserved: every function with a return type has it implicitly");
+    if (find_local(nm)) type_err(peek()->line, "redeclaration of '%s'", nm);
         Local *l = add_local(nm, ty);
         Node  *n = new_node(ND_DECL, ty);
         n->name  = nm;
         n->local = l;
+        reject_arrow();
         if (is_punct(peek(), "=") || is_punct(peek(), ":=")) {
             next();
             if (is_punct(peek(), "{")) {
@@ -1278,6 +2571,7 @@ static Node *decl_core(void)
                         mb->name = fname;
                         mb->field = fidx;
                         Node *as = new_node(ND_ASSIGN, fty);
+                        as->init_assign = true;
                         as->lhs  = mb;
                         as->rhs  = val;
                         Node *ex = new_node(ND_EXPR, NULL);
@@ -1302,6 +2596,7 @@ static Node *decl_core(void)
                     ei->lhs   = vn;
                     ei->rhs   = ix;
                     Node *as  = new_node(ND_ASSIGN, ty->base);
+                    as->init_assign = true;
                     as->lhs   = ei;
                     as->rhs   = val;
                     Node *ex  = new_node(ND_EXPR, NULL);
@@ -1313,95 +2608,81 @@ static Node *decl_core(void)
                 return blk;
             }
             n->rhs  = assign();
+            n->rhs  = coerce_to_iface(ty, n->rhs, n->line);
             Type *rt = n->rhs->ty;
-            if (!(ty->kind == TY_STRUCT && type_eq(ty, rt)) && ty->kind != TY_ARRAY && !type_eq(ty, rt) && !(ty->kind == TY_PTR && ty->base->kind == TY_VOID && (rt->kind == TY_PTR || rt->kind == TY_ARRAY)) &&
-                !(ty->kind == TY_PTR && rt->kind == TY_PTR && rt->base->kind == TY_VOID) &&
-                !(is_int(ty) && is_int(rt)))
+            if (ty->kind == TY_ARRAY)
+                type_err(n->line, "array initialiser must use { ... }");
+            bool init_ok = type_eq(ty, rt) || (is_int(ty) && is_int(rt));
+            if (ty->kind == TY_PTR && (rt->kind == TY_PTR || rt->kind == TY_ARRAY))
+                init_ok = ptr_implicit_ok(ty, rt);
+            if (!init_ok && ty->kind != TY_ARRAY)
                 type_err(n->line, "cannot initialise %s with %s", type_name(ty), type_name(rt));
         }
         return n;
     }
-    bool  is_auto = is_ident(peek(), "auto");
-    if (is_auto) next(); /* C23 auto:类型由初始化式推导 */
-    Type *ty = is_auto ? NULL : declspec();
-    if (peek()->kind != TK_IDENT) die("expected a variable name");
-    char *nm = expect_ident();
-    while (!is_auto && accept("[")) {
-        {   /* 长度可以是任意编译期常量表达式 */
-            Node *len = expr();
-            long long lv = 0;
-            if (!eval_const(len, &lv))
-                die("array length must be a compile-time constant");
-            if (lv <= 0) die("array length must be positive, got %lld", lv);
-            expect("]");
-            ty = array_of(ty, (int)lv);
-        }
-    }
-    if (find_local(nm)) type_err(peek()->line, "redeclaration of '%s'", nm);
-    if (is_auto) {
-        expect("=");
-        Node *r = assign();
-        ty      = r->ty;
-        Local *l = add_local(nm, ty);
-        Node  *n = new_node(ND_DECL, ty);
-        n->name  = nm;
-        n->local = l;
-        n->rhs   = r;
-        return n;
-    }
-    Local *l = add_local(nm, ty);
-    Node  *n = new_node(ND_DECL, ty);
-    n->name  = nm;
-    n->local = l;
-    if (accept("=")) {
-        n->rhs = assign();
-        Type *rt = n->rhs->ty;
-        if (!(ty->kind == TY_STRUCT && type_eq(ty, rt)) && ty->kind != TY_ARRAY && !type_eq(ty, rt) && !(ty->kind == TY_PTR && ty->base->kind == TY_VOID && (rt->kind == TY_PTR || rt->kind == TY_ARRAY)) &&
-                !(ty->kind == TY_PTR && rt->kind == TY_PTR && rt->base->kind == TY_VOID) &&
-            !(is_int(ty) && is_int(rt)))
-            type_err(n->line, "cannot initialise %s with %s", type_name(ty), type_name(rt));
-    }
-    return n;
+    die("expected  name: type  in declaration");
+    return NULL;
 }
 
 /* ================================================================== */
 /* 顶层解析                                                            */
 /* ================================================================== */
 
+/* C-style parameter declarators that end in arrays decay like C:
+ *   int a[]        -> ref int
+ *   int a[][30]    -> ref int[30]
+ *   int a[4][30]   -> ref int[30]   (the outer 4 is irrelevant in a parameter)
+ * The first dimension may be empty; later dimensions must be sized. */
+static Type *param_type(void)
+{
+    Type *ty = declspec();
+    long long dims[16];
+    int nd = 0;
+    while (accept("[")) {
+        if (accept("]")) {
+            if (nd != 0)
+                die("only the outermost array parameter dimension may be empty");
+            dims[nd++] = -1;
+            continue;
+        }
+        Node *len = expr();
+        long long lv = 0;
+        if (!eval_const(len, &lv))
+            die("array length must be a compile-time constant");
+        if (lv <= 0)
+            die("array length must be positive, got %lld", lv);
+        expect("]");
+        if (nd >= 16) die("too many array dimensions");
+        dims[nd++] = lv;
+    }
+    if (nd > 0) {
+        for (int i = nd - 1; i >= 1; --i) {
+            if (dims[i] < 0)
+                die("only the outermost array parameter dimension may be empty");
+            ty = array_of(ty, (int)dims[i]);
+        }
+        ty = ptr_to(ty);
+    } else if (ty->kind == TY_ARRAY) {
+        /* An array typedef used as a parameter type decays by one dimension. */
+        ty = ptr_to(ty->base);
+    }
+    return ty;
+}
+
 static void parse_params(Func *f, Type *this_ty)
 {
     Type *ps[64];
     char *pn[64];
     int   n = 0;
+    f->file = (tok_i < ntok && tok_files[tok_i]) ? tok_files[tok_i] : g_file;
+    f->line = peek()->line;
     expect("(");
-    if (!this_ty) {
-        if (accept(")")) {
-            f->nparams = 0;
-            return;
-        }
-        if (is_ident(peek(), "void") && is_punct(&toks[tok_i + 1], ")")) {
-            next();
-            expect(")");
-            f->nparams = 0;
-            return;
-        }
-    }
-    if (this_ty && is_punct(peek(), ")"))
-        die("a method must name its receiver: write  func %s(this: ref %s, ...) -> ret",
-            f->name, type_name(this_ty));
-    /* 方法的第一个参数写成 this,类型由 class 决定;
-     * 但写成 "名字: 类型" 时它就是普通参数 —— 想叫 this、self、me 都行。 */
-    if (this_ty && !(peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], ":"))) {
-        bool had_this = is_ident(peek(), "this");
-        if (had_this) next();
-        ps[n] = ptr_to(this_ty);
-        pn[n] = (char *)"this";
-        n++;
-        if (is_punct(peek(), ")")) {
-            next();
-            goto done;
-        }
-        if (had_this) expect(","); /* 显式 this 后面才有逗号 */
+    if (accept(")")) {
+        if (this_ty)
+            die("a method must name its receiver: write  const this: ref %s  (or var this: ref %s)",
+                type_name(this_ty), type_name(this_ty));
+        f->nparams = 0;
+        return;
     }
     for (;;) {
         if (is_punct(peek(), ".")) {
@@ -1411,47 +2692,25 @@ static void parse_params(Func *f, Type *this_ty)
             f->variadic = true;
             break;
         }
-        /* 顶层 constexpr:编译期常量,同时有一个只读的全局存储 */
-        if (is_ident(peek(), "constexpr")) {
-            next();
-            char *cn = expect_ident();
-            if (accept(":")) (void)declspec();
-            long long cv = 0;
-            if (accept("=") || accept("<-")) {
-                Node *rhs = assign();
-                if (!eval_const(rhs, &cv))
-                    die("constexpr '%s' must be a compile-time constant", cn);
-            } else die("constexpr needs a value");
-            expect(";");
-            Type *ct = xmalloc(sizeof(Type));
-            *ct = ty_i32;
-            ct->is_const = true;
-            Local *cl = add_local(cn, ct);
-            cl->is_static    = true;
-            cl->is_constexpr = true;
-            cl->cval         = cv;
-            cl->ir           = fmt("@%s", cn);
-            g_globals.push_back(cl);
-            g_global_defs.push_back(GlobalVar{cn, ct, cv, false});
-            g_locals = cl->next;
-            continue;
+        bool cst = false;
+        if (accept("const")) cst = true;
+        else if (accept("var")) cst = false;
+        else die("function parameters must start with const or var: write  const name: type  or  var name: type");
+        if (peek()->kind != TK_IDENT) die("expected a parameter name after const/var");
+        char *m2 = expect_ident();
+        Type *t2;
+        if (accept(":")) {
+            t2 = param_type();
+        } else if (this_ty && strcmp(m2, "this") == 0) {
+            t2 = ptr_to(this_ty);
+        } else {
+            die("parameter '%s' needs ':' and a type", m2);
         }
-        if (peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], ":")) {
-            char *m2 = expect_ident();
-            next(); /* ':' */
-            Type *t2 = declspec();
-            if (n < 64) { ps[n] = t2; pn[n] = m2; n++; }
-            if (!accept(",")) break;
-            continue;
-        }
-        Type *t  = declspec();
-        char *nm = NULL;
-        if (peek()->kind == TK_IDENT) nm = expect_ident();
-        if (n < 64) { ps[n] = t; pn[n] = nm; n++; }
+        if (cst) t2 = const_type(t2);
+        if (n < 64) { ps[n] = t2; pn[n] = m2; n++; }
         if (!accept(",")) break;
     }
     expect(")");
-done:
     f->nparams = n;
     f->params  = xmalloc((size_t)n * sizeof(Type *));
     f->param_names = xmalloc((size_t)n * sizeof(char *));
@@ -1459,7 +2718,9 @@ done:
     memcpy(f->param_names, pn, (size_t)n * sizeof(char *));
     /* 参数进作用域,函数体里能直接引用 */
     for (int i = 0; i < n; i++)
-        if (pn[i]) add_local(pn[i], ps[i]);
+        if (pn[i]) {
+            (void)add_local(pn[i], ps[i]);
+        }
 }
 
 /* 入口必须写在 main.clsp —— 机械规则,编译器不用去猜谁带 main */
@@ -1495,6 +2756,345 @@ struct DeferredBody {
     Type *cur_class;
 };
 
+/* struct 字段只能是 C 可见的值类型:内建、struct、数组(元素也合法)、指针/函数指针。
+ * class/interface 按值不能塞进 C struct;指针作为不透明句柄可以。 */
+static bool c_struct_field_ok(Type *t)
+{
+    if (!t) return false;
+    switch (t->kind) {
+    case TY_ARRAY: return c_struct_field_ok(t->base);
+    case TY_PTR:
+    case TY_FUNC: return true;
+    case TY_STRUCT: return is_c_struct(t);
+    case TY_VOID: return false;
+    default: return true;
+    }
+}
+
+/* 解析类体:调用时 tok_i 指向第一个成员 token('{' 已经吃掉)。
+ * 类里的方法体先记下位置,整个类闭合后才回来解析,于是方法之间可以任意互相调用。 */
+struct DeclAttrs {
+    bool any;
+    int  vis;
+    bool pure;
+    bool readonly;
+    bool inline_;
+};
+
+/* @[public], @[readonly, inline], or several @[...] groups in sequence.
+ * '@' is not a C preprocessor directive, so this survives clang -E. */
+static DeclAttrs parse_decl_attrs(void)
+{
+    if (is_ident(peek(), "pure") || is_ident(peek(), "readonly") || is_ident(peek(), "inline"))
+        die("'%s' is no longer a prefix modifier; write @[%s] before the declaration",
+            peek()->text, peek()->text);
+    DeclAttrs a;
+    a.any = false;
+    a.vis = -1;
+    a.pure = false;
+    a.readonly = false;
+    a.inline_ = false;
+    while (is_punct(peek(), "@")) {
+        next();
+        expect("[");
+        for (;;) {
+            if (peek()->kind != TK_IDENT)
+                die("expected an attribute name inside @[...]");
+            char *name = next()->text;
+            if (strcmp(name, "public") == 0) a.vis = 1;
+            else if (strcmp(name, "private") == 0) a.vis = 0;
+            else if (strcmp(name, "pure") == 0) a.pure = true;
+            else if (strcmp(name, "readonly") == 0) a.readonly = true;
+            else if (strcmp(name, "inline") == 0) a.inline_ = true;
+            else die("unknown attribute '%s' (expected public, private, pure, readonly, inline)", name);
+            if (accept(",")) continue;
+            break;
+        }
+        expect("]");
+        a.any = true;
+    }
+    return a;
+}
+
+static void parse_class_body(Type *st, char *nm, bool is_class, int vis)
+{
+    std::vector<DeferredBody> pending;
+    while (!accept("}")) {
+        if (is_class && is_punct(peek(), "~"))
+            die("clasp has no destructors: '~Name();' is not supported; "
+                "release resources explicitly, like C");
+        DeclAttrs ma = parse_decl_attrs();
+        if (ma.vis != -1)
+            die("@[public]/@[private] can only be used on top-level declarations, not class members");
+        bool mpure = ma.pure;
+        bool mreadonly = ma.readonly;
+        bool minline = ma.inline_;
+        if (mpure && mreadonly)
+            die("'pure' and 'readonly' are mutually exclusive");
+        if ((mpure || mreadonly || minline) && !(is_ident(peek(), "func") || is_ident(peek(), "fn")))
+            die("@[pure], @[readonly] and @[inline] can only be applied to methods "
+                "(use  @[readonly] func name(...) -> ...)");
+        char *mn;
+        Type *fty;
+        bool  math_method = false;
+        if ((is_ident(peek(), "func") || is_ident(peek(), "fn")) &&
+            toks[tok_i + 1].kind == TK_IDENT && is_punct(&toks[tok_i + 2], "("))
+        {
+            next();   /* 方法定义可以写 func / fn 开头 */
+            math_method = true;
+        }
+        if ((is_ident(peek(), "func") || is_ident(peek(), "fn")))
+            die("class methods must be written  func name(...) -> ret;");
+        if (math_method) {
+            mn          = expect_ident(); /* name(...) -> ret */
+            fty         = NULL;
+        } else if (peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], ":")) {
+            mn = expect_ident();
+            next(); /* ':' */
+            fty = declspec();
+            while (accept("[")) {   /* 数组字段:int arr[MAXLEN] */
+                Node *len = expr();
+                long long lv = 0;
+                if (!eval_const(len, &lv)) die("array length must be a compile-time constant");
+                if (lv <= 0) die("array length must be positive, got %lld", lv);
+                expect("]");
+                fty = array_of(fty, (int)lv);
+            }
+        } else {
+            die("class fields must be written  name: type;  methods  func name(...) -> ret;");
+        }
+        if (is_punct(peek(), "(")) {
+            /* 方法:声明或内联定义 */
+            if (!is_class) die("a struct cannot have methods");
+            if (!math_method)
+                die("class methods must be written  func name(...) -> ret;");
+            Func *f      = add_func(method_sym(st, mn));
+            f->is_method = true;
+            f->cls       = nm;
+            if (mpure) f->is_pure = true;
+            if (mreadonly) f->is_readonly = true;
+            if (minline) f->is_inline = true;
+            f->ret       = fty;
+            g_locals    = NULL;
+            g_sdepth    = 0;
+            g_cur_class = st;
+            parse_params(f, st);
+            expect("->");
+            f->ret = declspec();
+            check_pure_signature(f);
+            if (accept(";")) {
+                g_cur_class = NULL;
+                continue;
+            }
+            g_pfn = f;
+            if (f->defined) die("redefinition of '%s'", func_label(f->name));
+            f->defined = true;
+            f->is_extern = false; /* 有函数体就是定义 */
+            if (vis >= 0) f->is_public = (vis == 1);
+            pending.push_back(DeferredBody{f, tok_i, g_locals, g_sdepth, st});
+            skip_braces();          /* 只跳过,等类闭合后再解析 */
+            g_cur_class = NULL;
+            continue;
+        }
+        /* 字段,可能一次声明多个:int a, b; */
+        if (!is_class && !c_struct_field_ok(fty))
+            die("struct field '%s' has type %s: a C struct field must be a C-visible value type "
+                "(class/interface by value are not allowed; use a pointer)", mn, type_name(fty));
+        for (;;) {
+            st->fields.push_back(Field{mn, fty, 0});
+            if (!accept(",")) break;
+            mn = expect_ident();
+        }
+        expect(";");
+    }
+    accept(";");
+    int after_class = tok_i;   /* 重放会移动 tok_i,先存好 */
+    for (size_t k = 0; k < pending.size(); k++) {
+        tok_i       = pending[k].tok;
+        g_locals    = pending[k].locals;
+        g_sdepth    = pending[k].sdepth;
+        g_cur_class = pending[k].cur_class;
+        g_pfn       = pending[k].f;
+        pending[k].f->body   = stmt();
+        pending[k].f->locals = g_locals;
+        check_body(pending[k].f);
+    }
+    tok_i = after_class;
+    g_cur_class = NULL;
+    g_pfn       = NULL;
+    int off = 0, align = 1;
+    for (int i = 0; i < (int)st->fields.size(); i++) {
+        int a = st->fields[i].ty->align;
+        if (a > align) align = a;
+        off = (off + a - 1) / a * a;
+        st->fields[i].offset = off;
+        off += st->fields[i].ty->size;
+    }
+    off = (off + align - 1) / align * align;
+    st->size  = off;
+    st->align = align;
+}
+
+static Type *instantiate_generic(GenericDef *g, std::vector<Type *> &args, int line)
+{
+    if (!g) die("internal error: unknown generic");
+    std::vector<std::string> sv_ns = g_ns_stack;
+    g_ns_stack = g->nss;
+    if (args.size() != g->params.size())
+        die("'%s' takes %d type argument%s, got %d", g->name, (int)g->params.size(),
+            g->params.size() == 1 ? "" : "s", (int)args.size());
+    for (size_t i = 0; i < args.size(); i++)
+        if (args[i] && args[i]->is_tparam)
+            die("%s<%s>: a generic function signature cannot instantiate a generic class "
+                "with an unresolved type parameter yet", g->name, args[i]->name);
+    check_type_constraints(g, args);
+    std::string disp = g->name;
+    std::string nm   = g->name;   /* 符号名:sym */
+    for (size_t i = 0; i < args.size(); i++) {
+        disp += "$";
+        disp += gen_arg_name(args[i]);
+        nm += type_seg(args[i]);
+    }
+    for (size_t i = 0; i < g_generic_insts.size(); i++)
+        if (strcmp(g_generic_insts[i].name, nm.c_str()) == 0) {
+            Type *hit = g_generic_insts[i].ty;
+            g_ns_stack = sv_ns;
+            return hit;
+        }
+    if (g_generic_depth > 32)
+        die("type %s instantiates itself too deeply", disp.c_str());
+    const char *uf = (tok_i < ntok && tok_files[tok_i]) ? tok_files[tok_i] : g_file;
+    int         ul = (tok_i < ntok) ? toks[tok_i].line : g_cur_line;
+
+    Type *st = new_class(fmt("%s", disp.c_str()));
+    st->gbase    = g->name;
+    st->gargs    = args;
+    st->is_class = g->is_class;
+    {
+        std::string sym = fmt("$%s", g->name);
+        for (size_t i = 0; i < args.size(); i++) sym += type_seg(args[i]);
+        st->sym = fmt("%s", sym.c_str());
+    }
+    g_generic_insts.push_back(GenericInst{fmt("%s", nm.c_str()), st});
+
+    TypeBind tb;
+    tb.names = g->params;
+    tb.tys   = args;
+    tb.cons  = g->cons;
+    g_tbinds.push_back(tb);
+
+    int     sv_tok    = tok_i;
+    Local  *sv_locals = g_locals;
+    int     sv_sdepth = g_sdepth;
+    Type   *sv_class  = g_cur_class;
+    Func   *sv_pfn    = g_pfn;
+    g_generic_depth++;
+    diag_ctx_push(generic_what(g->name, args), uf, ul);
+    tok_i = g->body_start;
+    parse_class_body(st, st->name, g->is_class, g->vis);
+    g_generic_depth--;
+    tok_i       = sv_tok;
+    g_locals    = sv_locals;
+    g_sdepth    = sv_sdepth;
+    g_cur_class = sv_class;
+    g_pfn       = sv_pfn;
+    g_tbinds.pop_back();
+    diag_ctx_pop();
+    g_ns_stack = sv_ns;
+    (void)line;
+    return st;
+}
+
+static Func *instantiate_gfunc(GenericDef *g, std::vector<Type *> &args)
+{
+    std::vector<std::string> sv_ns = g_ns_stack;
+    g_ns_stack = g->nss;
+    std::string nm = fmt("$%s", g->name);
+    for (size_t i = 0; i < args.size(); i++) {
+        nm += type_seg(args[i]);
+    }
+    for (size_t i = 0; i < g_generic_finsts.size(); i++)
+        if (strcmp(g_generic_finsts[i].name, nm.c_str()) == 0) {
+            Func *hit = g_generic_finsts[i].fn;
+            g_ns_stack = sv_ns;
+            return hit;
+        }
+    if (g_generic_depth > 32) die("%s instantiates itself too deeply", nm.c_str());
+    check_type_constraints(g, args);
+    const char *uf = (tok_i < ntok && tok_files[tok_i]) ? tok_files[tok_i] : g_file;
+    int         ul = (tok_i < ntok) ? toks[tok_i].line : g_cur_line;
+
+    Func *f = add_func(fmt("%s", nm.c_str()));
+    f->pkg = g->pkg;
+    if (g->vis >= 0) f->is_public = (g->vis == 1);
+    f->is_pure   = g->is_pure;
+    f->is_readonly = g->is_readonly;
+    f->is_inline = g->is_inline;
+    g_generic_finsts.push_back(GenericFInst{f->name, f});
+
+    TypeBind tb;
+    tb.names = g->params;
+    tb.tys   = args;
+    tb.cons  = g->cons;
+    g_tbinds.push_back(tb);
+
+    int     sv_tok    = tok_i;
+    Local  *sv_locals = g_locals;
+    int     sv_sdepth = g_sdepth;
+    Type   *sv_class  = g_cur_class;
+    Func   *sv_pfn    = g_pfn;
+    g_generic_depth++;
+    diag_ctx_push(generic_what(g->name, args), uf, ul);
+    tok_i = g->body_start;
+    g_locals = NULL;
+    g_sdepth = 0;
+    g_cur_class = NULL;
+    parse_params(f, NULL);
+    expect("->");
+    f->ret = declspec();
+    if (is_ident(peek(), "where")) {
+        /* 实例化时约束已经查过,这里只是跳过并重新校验一遍语法 */
+        GenericDef tmp;
+        tmp.name   = g->name;
+        tmp.params = g->params;
+        tmp.cons.assign(g->params.size(), std::vector<char *>());
+        parse_where_clause(tmp);
+    }
+    check_pure_signature(f);
+    g_pfn = f;
+    f->defined = true;
+    f->is_extern = false;
+    f->body = stmt();
+    f->locals = g_locals;
+    check_body(f);
+    g_generic_depth--;
+    tok_i       = sv_tok;
+    g_locals    = sv_locals;
+    g_sdepth    = sv_sdepth;
+    g_cur_class = sv_class;
+    g_pfn       = sv_pfn;
+    g_tbinds.pop_back();
+    diag_ctx_pop();
+    g_ns_stack = sv_ns;
+    return f;
+}
+
+/* 顶层 pure/inline 后面只允许跟函数定义/声明形式;不允许修饰类、变量或外部 C 声明。 */
+static bool starts_function_after_quals(void)
+{
+    if (is_ident(peek(), "func") || is_ident(peek(), "fn")) return true;
+    if (is_ident(peek(), "declare") && toks[tok_i + 1].kind == TK_IDENT &&
+        is_punct(&toks[tok_i + 2], "("))
+        return true;
+    if (is_ident(peek(), "extern") && toks[tok_i + 1].kind == TK_STR &&
+        toks[tok_i + 2].kind == TK_IDENT && is_punct(&toks[tok_i + 3], "("))
+        return true;
+    if (peek()->kind == TK_IDENT &&
+        (is_punct(&toks[tok_i + 1], "(") || is_punct(&toks[tok_i + 1], "::")))
+        return true;
+    return false;
+}
+
 static void parse_top(void)
 {
     bool is_extern_prefix = false;
@@ -1506,52 +3106,88 @@ _start:
         if (is_punct(peek(), "}") && !g_ns_stack.empty()) {
             next();
             g_ns_stack.pop_back();
+            if (!g_ns_import.empty()) g_ns_import.pop_back();
             continue;
         }
-        if (is_ident(peek(), "namespace")) {
+        /* extern "C" { ... } 的右括号 */
+        if (is_punct(peek(), "}") && g_extern_c_block > 0) {
+            next();
+            g_extern_c_block--;
+            continue;
+        }
+        if (is_ident(peek(), "namespace") ||
+            (is_ident(peek(), "import_ns") && toks[tok_i + 1].kind == TK_IDENT)) {
+            bool imported = is_ident(peek(), "import_ns");
             next();
             char *ns = expect_ident();
             expect("{");
             g_ns_names.push_back(qualified(ns));   /* 完整名:math$bits */
             g_ns_stack.push_back(ns);
+            g_ns_import.push_back(imported);
             continue;
         }
         if (is_ident(peek(), "extern") &&
             (is_ident(&toks[tok_i + 1], "func") || is_ident(&toks[tok_i + 1], "fn")))
             die("'extern' already means 'declared elsewhere, no body', so drop 'func': "
-                "write  extern name(params) -> ret;  or  func name(params) -> ret { ... }");
-        int vis = -1; /* -1 未声明(沿用原值),1 public,0 private */
-        if (accept("public")) vis = 1;
-        else if (accept("private")) vis = 0;
+                "write  extern \"C\" name(params) -> ret;  or  func name(params) -> ret { ... }");
+        DeclAttrs qa = parse_decl_attrs();
+        int vis = qa.vis; /* -1 未声明(沿用原值),1 public,0 private */
+        bool qual_pure = qa.pure;
+        bool qual_readonly = qa.readonly;
+        bool qual_inline = qa.inline_;
+        if (qual_pure && qual_readonly)
+            die("'pure' and 'readonly' are mutually exclusive");
+        if ((qual_pure || qual_readonly || qual_inline) && !starts_function_after_quals())
+            die("@[pure], @[readonly] and @[inline] can only be applied to functions "
+                "(use  @[readonly] func f(...) -> ...)");
+        if (qual_pure) g_pending_pure = true;
+        if (qual_readonly) g_pending_readonly = true;
+        if (qual_inline) g_pending_inline = true;
         /* 顶层 constexpr:编译期常量,同时有一个只读的全局存储 */
         if (is_ident(peek(), "constexpr")) {
             next();
             char *cn = expect_ident();
-            if (accept(":")) (void)declspec();
+            Type *declared = &ty_i32;
+            if (accept(":")) {
+                declared = declspec();
+                if (!is_int(declared))
+                    die("constexpr '%s' must have an integer type", cn);
+            }
             long long cv = 0;
-            if (accept("=") || accept("<-")) {
+            if (accept("=")) {
                 Node *rhs = assign();
                 if (!eval_const(rhs, &cv))
                     die("constexpr '%s' must be a compile-time constant", cn);
             } else die("constexpr needs a value");
             expect(";");
-            Type *ct = xmalloc(sizeof(Type));
-            *ct = ty_i32;
-            ct->is_const = true;
-            Local *cl = add_local(cn, ct);
+            Type *ct = const_type(declared);
+            char *qcn = qualified(cn);
+            Local *cl = add_local(qcn, ct);
             cl->is_static    = true;
             cl->is_constexpr = true;
             cl->cval         = cv;
-            cl->ir           = fmt("@%s", cn);
+            cl->ir           = fmt("@$%s", qcn);
+            cl->pkg          = current_package_name();
+            cl->is_public    = (vis == 1);
             g_globals.push_back(cl);
-            g_global_defs.push_back(GlobalVar{cn, ct, cv, false});
+            g_global_defs.push_back(GlobalVar{fmt("$%s", qcn), ct, cv, vis == 1});
             g_locals = cl->next;
             continue;
         }
-        if (peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], ":")) {
+        bool gconst = false;
+        bool gprefixed = false;
+        if ((is_ident(peek(), "var") || is_ident(peek(), "const")) &&
+            toks[tok_i + 1].kind == TK_IDENT && is_punct(&toks[tok_i + 2], ":")) {
+            gconst = is_ident(peek(), "const");
+            next();
+            gprefixed = true;
+        } else if (peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], ":")) {
+            die("global variable declarations need 'var' or 'const': write  var %s: ...",
+                peek()->text);
+        }
+        if (gprefixed) {
             char *gn = expect_ident();
             expect(":");
-            (void)accept("const");
             Type *gt = declspec();
             /* 数组后缀:dx: int[4] —— 顶层数组要先知道长度才能分配存储 */
             while (accept("[")) {
@@ -1561,9 +3197,13 @@ _start:
                 expect("]");
                 gt = array_of(gt, (int)lv);
             }
+            if (gconst) {
+                gt = const_type(gt);
+            }
             long long gv = 0;
             std::vector<long long> ginit;
-            if (accept("<-") || accept("=")) {
+            reject_arrow();
+            if (accept("=")) {
                 if (gt->kind == TY_ARRAY && accept("{")) {
                     while (!accept("}")) {
                         Node *e = assign();
@@ -1579,11 +3219,14 @@ _start:
                 }
             }
             expect(";");
-            Local *gl = add_local(gn, gt);
+            char *qgn = qualified(gn);
+            Local *gl = add_local(qgn, gt);
             gl->is_static = true;
-            gl->ir = fmt("@%s", gn);
+            gl->ir = fmt("@$%s", qgn);
+            gl->pkg = current_package_name();
+            gl->is_public = (vis == 1);
             g_globals.push_back(gl);
-            g_global_defs.push_back(GlobalVar{gn, gt, gv, vis == 1, ginit});
+            g_global_defs.push_back(GlobalVar{fmt("$%s", qgn), gt, gv, vis == 1, ginit});
             g_locals = gl->next;   /* 别让它留在函数作用域里 */
             continue;
         }
@@ -1593,12 +3236,15 @@ _start:
             expect(";");
             if (!g_pkg_name) g_pkg_name = pn;
             else if (strcmp(g_pkg_name, pn) != 0)
-                die("file declares 'package %s;' but this package is '%s' (that name comes from main.clsp)", pn, g_pkg_name);
+                die("file declares 'package %s;' but this package is '%s' (that name comes from another file in this package)", pn, g_pkg_name);
             continue;
         }
         if (is_ident(peek(), "enum")) {
             next();
             char *en = expect_ident();
+            if (is_c_abi_type_name(en))
+                die("'%s' is a built-in C ABI type name and cannot be redefined", en);
+            char *qen = qualified(en);
             Type *under = &ty_i32;
             if (accept(":")) under = declspec();
             expect("{");
@@ -1609,21 +3255,34 @@ _start:
                     Node *e = assign();
                     if (!eval_const(e, &ev)) die("enum value must be a constant expression");
                 }
-                g_enums.push_back(EnumConst{cn, ev, under, en});
+                g_enums.push_back(EnumConst{cn, ev, under, qen});
                 ev += 1;
                 if (!accept(",")) { expect("}"); break; }
             }
             expect(";");
-            add_alias(en, under);
+            add_alias(qen, under);
             continue;
         }
         if (is_ident(peek(), "alias")) {
             next();
             char *alias = expect_ident();
+            if (is_c_abi_type_name(alias))
+                die("'%s' is a built-in C ABI type name and cannot be redefined", alias);
+            char *qalias = qualified(alias);
             expect("=");
             Type *ty = declspec();
+            while (accept("[")) {
+                Node *len = expr();
+                long long lv = 0;
+                if (!eval_const(len, &lv))
+                    die("array length must be a compile-time constant");
+                if (lv <= 0)
+                    die("array length must be positive, got %lld", lv);
+                expect("]");
+                ty = array_of(ty, (int)lv);
+            }
             expect(";");
-            add_alias(alias, ty);
+            add_alias(qalias, ty);
             continue;
         }
         /* extern 允许新形状:extern name(params) -> ret;  —— 走数学形式 */
@@ -1638,6 +3297,17 @@ _start:
             g_pending_c_abi  = true;
             goto math_form;
         }
+        /* extern "C" { ... } —— 块里的每个函数都按 C ABI 处理(块形式只是省得重复写) */
+        if (is_ident(peek(), "extern") && toks[tok_i + 1].kind == TK_STR &&
+            is_punct(&toks[tok_i + 2], "{")) {
+            next();          /* extern */
+            if (strcmp(toks[tok_i].str, "C") != 0)
+                die("only extern \"C\" is supported");
+            next();          /* "C" */
+            next();          /* { */
+            g_extern_c_block++;
+            continue;
+        }
         /* 裸 extern 不再接受:ABI 必须写清楚 */
         if (is_ident(peek(), "extern") && toks[tok_i + 1].kind == TK_IDENT &&
             is_punct(&toks[tok_i + 2], "("))
@@ -1650,55 +3320,88 @@ _start:
             is_extern_prefix = true;
             goto math_form;
         }
-        if (accept("extern")) {
-            Type *ty = declspec();
-            char *nm = expect_ident();
-            Func *f  = find_func(nm);
-            if (!f) f = add_func(nm);
-            f->ret       = ty;
-            if (!f->defined) f->is_extern = true; /* 已定义的函数不被 extern 覆盖 */
-            parse_params(f, NULL);
-            expect(";");
-            continue;
+        if (is_ident(peek(), "extern")) {
+            die("external C functions must be declared with extern \"C\": "
+                "extern \"C\" name(params) -> ret;   or   extern \"C\" { ... }");
         }
         if (accept("interface")) {
             char *nm = expect_ident();
-            Type *st = new_class(nm);
-        g_ns_names.push_back(nm);
+            if (vis != -1)
+                die("an interface cannot have public/private visibility: "
+                    "types are internal; use visibility on top-level functions/globals");
+            char *qnm = qualified(nm);
+            check_type_redef(nm, qnm);
+            Type *st = new_class(qnm);
+            st->sym = clasp_sym(qnm);
             g_ns_names.push_back(nm);   /* class 也能当 namespace */
             st->is_iface = true;
             st->size     = 16;
             st->align    = 8;
+            Type *saved_self = g_self_type;
+            g_self_type      = &ty_self;   /* 接口签名里的 Self 是占位类型 */
             expect("{");
             while (!accept("}")) {
-                bool math = is_ident(peek(), "func") || is_ident(peek(), "fn");
-                if (math) next();
-                Type *ty = math ? NULL : declspec();
+                DeclAttrs ia = parse_decl_attrs();
+                bool mpure = ia.pure;
+                bool mreadonly = ia.readonly;
+                if (ia.vis != -1 || ia.inline_)
+                    die("@[public]/@[private]/@[inline] are not allowed on interface methods");
+                if (mpure && mreadonly)
+                    die("'pure' and 'readonly' are mutually exclusive");
+                if (mpure)
+                    die("pure (B) interface methods are impossible: 'this' is a pointer; "
+                        "mark the method readonly or leave it unmarked");
+                if (!(is_ident(peek(), "func") || is_ident(peek(), "fn")))
+                    die("interface methods must be written  func name(...) -> ret;"
+                        " (mark it @[readonly])");
+                next();
                 char *mn = expect_ident();
                 expect("(");
+                bool this_const = false;
+                if (accept("const")) this_const = true;
+                else if (accept("var")) this_const = false;
+                else die("interface parameter must start with const or var; write  const this, ...");
                 if (!is_ident(peek(), "this"))
                     die("first parameter of an interface method must be this");
                 next();
-                if (math && accept(":")) (void)declspec();   /* this: ref T —— 类型只是占位 */
+                Type *this_ty = NULL;
+                if (accept(":")) this_ty = declspec();   /* this: ref T —— 类型只是占位 */
+                if (mreadonly) {
+                    if (!this_const)
+                        die("readonly interface method '%s': the receiver must be const", mn);
+                    if (this_ty && !type_deep_const_ok(this_ty))
+                        die("readonly interface method '%s': the receiver type must be "
+                            "recursively const", mn);
+                }
                 Type *ps[16];
                 int   np = 0;
                 if (accept(",")) {
                     for (;;) {
-                        Type *pt;
-                        if (math) {
-                            (void)expect_ident();
-                            expect(":");
-                            pt = declspec();
-                        } else {
-                            pt = declspec();
-                            if (peek()->kind == TK_IDENT) expect_ident();
+                        bool cst = false;
+                        if (accept("const")) cst = true;
+                        else if (accept("var")) cst = false;
+                        else die("interface method parameters must start with const or var");
+                        char *aname = expect_ident();
+                        expect(":");
+                        Type *pt = declspec();
+                        if (cst) pt = const_type(pt);
+                        if (mreadonly) {
+                            if (!cst)
+                                die("readonly interface method '%s': parameter '%s' must be const",
+                                    mn, aname);
+                            if (!type_deep_const_ok(pt))
+                                die("readonly interface method '%s': parameter '%s' must be "
+                                    "recursively const", mn, aname);
                         }
                         if (np < 16) ps[np++] = pt;
                         if (!accept(",")) break;
                     }
                 }
                 expect(")");
-                if (math) { expect("->"); ty = declspec(); }
+                expect("->");
+                Type *ty = declspec();
+                if (mreadonly && !type_deep_const_ok(ty))
+                    die("readonly interface method '%s': return type must be recursively const", mn);
                 expect(";");
                 IfaceMethod m = {0};
                 m.name    = mn;
@@ -1706,9 +3409,12 @@ _start:
                 m.nparams = np;
                 m.params  = xmalloc((size_t)np * sizeof(Type *));
                 memcpy(m.params, ps, (size_t)np * sizeof(Type *));
+                m.is_pure = mpure;
+                m.is_readonly = mreadonly;
 
                 st->imeths.push_back(m);
             }
+            g_self_type = saved_self;
             expect(";");
             /* 布局就是 { void *self; const Vtbl *vt; } */
             st->fields.clear();
@@ -1716,6 +3422,85 @@ _start:
             st->fields.push_back(Field{(char *)"self", ptr_to(&ty_void), 0});
             st->fields.push_back(Field{(char *)"vt", ptr_to(&ty_void), 8});
             continue;
+        }
+        /* func name<T, U>(...) -> ret where [T: I] { ... } —— 泛型函数定义。
+         * 定义时把签名按占位类型(is_tparam)解析一遍得到模式,记下 token 范围;
+         * 调用时从实参推 T,再把这段 token 按绑定重解析出真正的函数。 */
+        {
+            int save = tok_i;
+            int save_pending = g_gt_pending;
+            if (is_ident(peek(), "func") || is_ident(peek(), "fn")) next();
+            if (peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], "<")) {
+                char *gnm = next()->text;
+                next(); /* < */
+                std::vector<char *> ps;
+                bool ok = true;
+                for (;;) {
+                    if (peek()->kind != TK_IDENT) { ok = false; break; }
+                    ps.push_back(next()->text);
+                    if (is_punct(peek(), ":"))
+                        die("constraints go in a 'where [T: I]' clause after the header");
+                    if (!accept(",")) break;
+                }
+                if (ok && !ps.empty() && accept_gt() && is_punct(peek(), "(")) {
+                    char *nm = (g_pending_c_abi || g_extern_c_block > 0) ? gnm : qualified(gnm);
+                    GenericDef gd;
+                    gd.name        = nm;
+                    gd.params      = ps;
+                    gd.cons.assign(ps.size(), std::vector<char *>());
+                    gd.is_func     = true;
+                    gd.is_class    = false;
+                    gd.is_pure     = qual_pure || g_pending_pure;
+                    gd.is_readonly = qual_readonly || g_pending_readonly;
+                    gd.is_inline   = qual_inline || g_pending_inline;
+                    g_pending_pure = false;
+                    g_pending_readonly = false;
+                    g_pending_inline = false;
+                    gd.vis         = vis;
+                    gd.pkg         = current_package_name();
+                    gd.nss         = g_ns_stack;
+                    gd.body_start  = tok_i;   /* '(' */
+                    gd.body_end    = 0;
+                    gd.pat_ret     = NULL;
+                    TypeBind tb;
+                    tb.names = ps;
+                    tb.cons  = gd.cons;
+                    for (size_t i = 0; i < ps.size(); i++) {
+                        Type *tp = xmalloc(sizeof(Type));
+                        tp->kind      = TY_STRUCT;
+                        tp->name      = ps[i];
+                        tp->is_tparam = true;
+                        tb.tys.push_back(tp);
+                    }
+                    g_tbinds.push_back(tb);
+                    Local  *sv_locals = g_locals;
+                    int     sv_sdepth = g_sdepth;
+                    Type   *sv_class  = g_cur_class;
+                    Func   *sv_pfn    = g_pfn;
+                    Func   *pat = xmalloc(sizeof(Func));
+                    g_locals = NULL; g_sdepth = 0; g_cur_class = NULL; g_pfn = pat;
+                    parse_params(pat, NULL);
+                    expect("->");
+                    pat->ret = declspec();
+                    gd.pat_params  = pat->params;
+                    gd.pat_nparams = pat->nparams;
+                    gd.pat_ret     = pat->ret;
+                    g_locals    = sv_locals;
+                    g_sdepth    = sv_sdepth;
+                    g_cur_class = sv_class;
+                    g_pfn       = sv_pfn;
+                    g_tbinds.pop_back();
+                    parse_where_clause(gd);
+                    if (!is_punct(peek(), "{"))
+                        die("generic function %s needs a body: func %s<...>(...) -> ret { ... }",
+                            nm, gnm);
+                    skip_braces();
+                    g_generics.push_back(gd);
+                    continue;
+                }
+            }
+            tok_i = save;
+            g_gt_pending = save_pending;
         }
         /* func name(...) -> ret  /  fn name(...) -> ret —— 函数定义的关键字形式 */
         if ((is_ident(peek(), "func") || is_ident(peek(), "fn")) &&
@@ -1726,41 +3511,68 @@ _start:
         if (is_ident(peek(), "extern") &&
             (is_ident(&toks[tok_i + 1], "func") || is_ident(&toks[tok_i + 1], "fn")))
             die("'extern' already means 'declared elsewhere, no body', so drop 'func': "
-                "write  extern name(params) -> ret;  or  func name(params) -> ret { ... }");
+                "write  extern \"C\" name(params) -> ret;  or  func name(params) -> ret { ... }");
         bool ext_prefix = is_ident(peek(), "extern") && toks[tok_i + 1].kind == TK_IDENT &&
                           is_punct(&toks[tok_i + 2], "(");
         if (ext_prefix) next();
         if (peek()->kind == TK_IDENT &&
             (is_punct(&toks[tok_i + 1], "(") || is_punct(&toks[tok_i + 1], "::")) &&
             strcmp(peek()->text, "class") != 0) {
-            char *fn = qualified(expect_ident());
+            /* extern "C" 是 C 链接:符号名不参与命名空间改写(不然 import 进来的
+             * 包里声明的 printf 会变成 pkg$printf,链接时找不到)。 */
+            char *nm0 = expect_ident();
+            bool  cabi_here = (g_pending_c_abi || g_extern_c_block > 0);
+            char *fn;
+            if (cabi_here) fn = nm0;
+            else if (strcmp(nm0, "main") == 0 && g_ns_stack.empty()) fn = (char *)"main";
+            else fn = clasp_sym(qualified(nm0));
             /* func a::b::f —— 名字本身就是限定路径(和 namespace 块前缀叠加) */
             while (is_punct(peek(), "::") && toks[tok_i + 1].kind == TK_IDENT) {
+                Type *dst = find_class(nm0);
+                if (dst && dst->kind == TY_STRUCT && !dst->is_iface && !dst->is_class)
+                    die("'%s' is a struct, not a class: a struct is a C struct and cannot have methods",
+                        nm0);
                 next();
                 fn = sym2(fn, expect_ident());
             }
             Func *f  = find_func(fn);
             if (!f) f = add_func(fn);
+            f->pkg = current_package_name();
+            bool use_pure = qual_pure || g_pending_pure;
+            bool use_readonly = qual_readonly || g_pending_readonly;
+            bool use_inline = qual_inline || g_pending_inline;
+            g_pending_pure = false;
+            g_pending_readonly = false;
+            g_pending_inline = false;
+            if (use_pure) f->is_pure = true;
+            if (use_readonly) f->is_readonly = true;
+            if (use_inline) f->is_inline = true;
             g_locals    = NULL;
-            if (g_pending_c_abi) { f->is_c_abi = true; g_pending_c_abi = false; }
+            bool in_c_block = (g_extern_c_block > 0);
+            if (g_pending_c_abi || in_c_block) {
+                f->is_c_abi = true;
+                g_pending_c_abi = false;
+            }
             g_sdepth    = 0;
             g_cur_class = NULL;
             parse_params(f, NULL);
             expect("->");
             f->ret = declspec();
+            if (f->is_c_abi) check_c_abi_sig(f);
+            check_pure_signature(f);
             g_pfn = f;
             if (accept(";")) {   /* 只有声明:不产生代码;链接时到 C 库找 */
-                bool is_ext = ext_prefix || is_extern_prefix;
+                bool is_ext = ext_prefix || is_extern_prefix || in_c_block;
                 is_extern_prefix = false;
                 if (!is_ext)
-                    die("'%s' has no body, so it is a declaration: write  extern %s(...) -> ret;"
-                        "   or give it a body with func %s(...) -> ret { ... }",
-                        f->name, f->name, f->name);
+                    die("'%s' has no body: write  extern \"C\" %s(...) -> ret;  "
+                        "or declare %s(...) -> ret;  or give it a body with func %s(...) -> ret { ... }",
+                        func_label(f->name), func_label(f->name), func_label(f->name), func_label(f->name));
                 f->is_extern = true;
                 if (vis >= 0) f->is_public = (vis == 1);
                 continue;
             }
-            if (f->defined) die("redefinition of '%s'", f->name);
+            if (f->defined) die("redefinition of '%s'", func_label(f->name));
             f->defined = true;
             f->is_extern = false; /* 有函数体就是定义 */
             if (strcmp(f->name, "main") == 0 && !is_main_file(g_file))
@@ -1772,42 +3584,106 @@ _start:
             continue;
         }
         if (accept("impl")) {
-            char *iface = expect_ident();
+            char *iface = read_type_path();
             if (!accept("for")) die("impl syntax: impl <Interface> for <Class> { ... }");
-            char *tynm = expect_ident();
+            char *tynm = read_type_path();
             Type *it   = find_class(iface);
             Type *st   = find_class(tynm);
+            if (!st) st = find_alias(tynm);
+            if (!st) st = find_builtin_type(tynm);
             if (!it || !it->is_iface) die("%s is not an interface", iface);
-            if (!st || st->is_iface) die("impl is only allowed on a class");
+            iface = it->name;   /* 完整内部路径:符号/约束查表都用它 */
+            if (!st || st->is_iface)
+                die("impl is only allowed on a class or a built-in type, got '%s'", tynm);
+            if (st->kind == TY_STRUCT && !st->is_class)
+                die("impl %s for struct '%s' is not allowed: a struct is a C struct and has no methods",
+                    iface, tynm);
+            char *key = type_key(st);
+            char *tseg = type_seg(st);
+            for (ImplGen *q = g_impls; q; q = q->next)
+                if (strcmp(q->iface, iface) == 0 && strcmp(q->type, key) == 0)
+                    die("duplicate impl %s for %s", iface, tynm);
+            Type *saved_self = g_self_type;
+            g_self_type = st;            /* impl 里的 Self 就是实现类型 */
             expect("{");
             ImplGen *ig = xmalloc(sizeof(ImplGen));
             ig->iface   = iface;
-            ig->type    = tynm;
+            ig->type    = key;
+            ig->type_seg = tseg;
             ig->methods = xmalloc(sizeof(char *) * 32);
-            ig->vtbl_name = sym3(tynm, iface, "vtbl");
+            ig->vtbl_name = sym3(tseg, iface, "vtbl");
             while (!accept("}")) {
-                bool math = is_ident(peek(), "func") || is_ident(peek(), "fn");
-                if (math) next();
-                Type *ty = math ? NULL : declspec();
+        DeclAttrs ia = parse_decl_attrs();
+        if (ia.vis != -1)
+            die("@[public]/@[private] are not allowed on impl methods");
+        bool mpure = ia.pure;
+        bool mreadonly = ia.readonly;
+        bool minline = ia.inline_;
+        if (mpure && mreadonly)
+            die("'pure' and 'readonly' are mutually exclusive");
+                if (!(is_ident(peek(), "func") || is_ident(peek(), "fn")))
+                    die("impl methods must be written  func name(...) -> ret { ... } "
+                        "(mark it with @[...] attributes)");
+                next();
                 char *mn = expect_ident();
-                Func *f  = add_func(sym3(tynm, iface, mn));
+                Func *f  = add_func(sym3(tseg, iface, mn));
                 f->is_method = true;
-                f->cls       = tynm;
-                f->ret       = math ? NULL : ty;
+                f->cls       = key;
+            if (mpure) f->is_pure = true;
+            if (mreadonly) f->is_readonly = true;
+                if (minline) f->is_inline = true;
                 g_locals     = NULL;
                 parse_params(f, st);
-                if (math) { expect("->"); f->ret = declspec(); }
+                expect("->");
+                f->ret = declspec();
+                check_pure_signature(f);
                 g_pfn        = f;
                 f->body   = stmt();
                 f->locals = g_locals;
                 check_body(f);
+
+                /* 签名必须和接口声明完全一致 —— 否则 vtable 调用会按错的 ABI 传参 */
+                IfaceMethod *im = NULL;
+                for (size_t k = 0; k < it->imeths.size(); k++)
+                    if (strcmp(it->imeths[k].name, mn) == 0) im = &it->imeths[k];
+                if (!im)
+                    type_err(g_cur_line, "impl %s for %s: '%s' is not a method of %s",
+                             iface, tynm, mn, iface);
+                {
+                    int imt = im->is_pure ? 2 : (im->is_readonly ? 1 : 0);
+                    int ft  = f->is_pure ? 2 : (f->is_readonly ? 1 : 0);
+                    if (imt && ft < imt)
+                        type_err(g_cur_line,
+                                 "impl %s for %s: %s must be %s (interface says %s)",
+                                 iface, tynm, mn, imt == 2 ? "pure" : "readonly",
+                                 imt == 2 ? "pure" : "readonly");
+                }
+                if (!type_eq_self(f->ret, im->ret, st))
+                    type_err(g_cur_line, "impl %s for %s: %s returns %s, interface says %s",
+                             iface, tynm, mn, type_name(f->ret), type_name(im->ret));
+                if (f->nparams - 1 != im->nparams)
+                    type_err(g_cur_line,
+                             "impl %s for %s: %s takes %d argument(s) besides this, interface says %d",
+                             iface, tynm, mn, f->nparams - 1, im->nparams);
+                for (int k = 0; k < im->nparams; k++)
+                    if (!type_eq_self(f->params[k + 1], im->params[k], st))
+                        type_err(g_cur_line,
+                                 "impl %s for %s: %s argument %d is %s, interface says %s",
+                                 iface, tynm, mn, k + 1, type_name(f->params[k + 1]),
+                                 type_name(im->params[k]));
                 if (ig->n < 32) ig->methods[ig->n++] = mn;
             }
             accept(";");
             {
-                Func *asf = find_func(fmt("%s_as_%s", tynm, iface));   /* 用户要写这个名字,必须可读 */
-                if (!asf) asf = add_func(fmt("%s_as_%s", tynm, iface));
+                /* 接口里每个方法都必须实现 */
+                for (size_t k = 0; k < it->imeths.size(); k++)
+                    if (!find_func(sym3(tseg, iface, it->imeths[k].name)))
+                        type_err(g_cur_line, "impl %s for %s is missing method %s",
+                                 iface, tynm, it->imeths[k].name);
+                Func *asf = find_func(fmt("%s_as_%s", key, iface));   /* 用户要写这个名字,必须可读 */
+                if (!asf) asf = add_func(fmt("%s_as_%s", key, iface));
                 asf->as_wrapper = true;
+                asf->ir_name = clasp_sym(asf->name);   /* 源码名可读,符号仍以 $ 开头 */
                 asf->ret     = it;
                 asf->nparams = 1;
                 asf->params  = xmalloc(sizeof(Type *));
@@ -1817,160 +3693,77 @@ _start:
             }
             ig->next = g_impls;
             g_impls  = ig;
+            g_self_type = saved_self;
             continue;
         }
         if (is_ident(peek(), "class") || is_ident(peek(), "struct")) {
             bool  is_class = is_ident(peek(), "class");
+            if (vis != -1)
+                die("a class/struct cannot have public/private visibility: "
+                    "types are internal; use visibility on top-level functions/globals");
             next(); /* class / struct */
             char *nm = expect_ident();
-            Type *st = new_class(nm);
-        g_ns_names.push_back(nm);
-            g_ns_names.push_back(nm);   /* class 也能当 namespace */
-            expect("{");
-            std::vector<DeferredBody> pending;   /* 推迟解析的方法体 */
-            while (!accept("}")) {
-                if (is_class && accept("~")) {
-                    char *dn = expect_ident();
-                    if (strcmp(dn, nm) != 0)
-                        die("destructor must be named ~%s", nm);
-                    expect("(");
-                    expect(")");
-                    expect(";");
-                    st->has_dtor = true;
-                    continue;
-                }
-                char *mn;
-                Type *fty;
-                bool  math_method = false;
-                if ((is_ident(peek(), "func") || is_ident(peek(), "fn")) &&
-                    toks[tok_i + 1].kind == TK_IDENT && is_punct(&toks[tok_i + 2], "("))
-                    next();   /* 方法定义可以写 func / fn 开头 */
-                if (peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], "(")) {
-                    mn          = expect_ident(); /* name(...) -> ret */
-                    fty         = NULL;
-                    math_method = true;
-                } else if (peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], ":")) {
-                    mn = expect_ident();
-                    next(); /* ':' */
-                    fty = declspec();
-                    while (accept("[")) {   /* 数组字段:int arr[MAXLEN] */
-                        Node *len = expr();
-                        long long lv = 0;
-                        if (!eval_const(len, &lv)) die("array length must be a compile-time constant");
-                        if (lv <= 0) die("array length must be positive, got %lld", lv);
-                        expect("]");
-                        fty = array_of(fty, (int)lv);
-                    }
-                } else {
-                    fty = declspec();
-                    mn  = expect_ident();
-                }
-                if (is_punct(peek(), "(")) {
-                    /* 方法:声明或内联定义 */
-                    if (!is_class) die("a struct cannot have methods");
-                    Func *f      = add_func(sym2(nm, mn));
-                    f->is_method = true;
-                    f->cls       = nm;
-                    f->ret       = fty;
-                    g_locals    = NULL;
-                    g_sdepth    = 0;
-                    g_cur_class = st;
-                    parse_params(f, st);
-                    if (math_method) {
-                        expect("->");
-                        f->ret = declspec();
-                    }
-                    if (accept(";")) {
-                        g_cur_class = NULL;
-                        continue;
-                    }
-                    g_pfn = f;
-                    if (f->defined) die("redefinition of '%s'", f->name);
-                    f->defined = true;
-                    f->is_extern = false; /* 有函数体就是定义 */
-        if (vis >= 0) f->is_public = (vis == 1); /* 最后写的可见性说了算 */
-                    pending.push_back(DeferredBody{f, tok_i, g_locals, g_sdepth, st});
-                    skip_braces();          /* 只跳过,等类闭合后再解析 */
-                    g_cur_class = NULL;
-                    continue;
-                }
-                /* 字段,可能一次声明多个:int a, b; */
+            if (!is_class && in_user_namespace())
+                die("a struct cannot be declared inside a namespace: "
+                    "a struct is a C struct and its name is global");
+            char *qnm = qualified(nm);
+            if (is_punct(peek(), "<")) {
+                if (!is_class)
+                    die("a struct cannot be generic: a struct is a C struct; "
+                        "use class for generic types");
+                check_type_redef(nm, qnm);
+                /* 泛型类:只记下 token 范围,实例化的时候再解析 */
+                next(); /* < */
+                std::vector<char *> ps;
                 for (;;) {
-                    st->fields.push_back(Field{mn, fty, 0});
-
-
-
-
+                    ps.push_back(expect_ident());
+                    if (is_punct(peek(), ":"))
+                        die("constraints go in a 'where [T: I]' clause after the class header");
                     if (!accept(",")) break;
-                    mn = expect_ident();
                 }
-                expect(";");
+                if (!accept_gt()) die("expected '>' after the type parameters of %s", nm);
+                GenericDef gd;
+                gd.name       = qnm;
+                gd.params     = ps;
+                gd.cons.assign(ps.size(), std::vector<char *>());
+                gd.is_func    = false;
+                gd.is_class   = is_class;
+                gd.is_pure    = false;
+                gd.is_readonly = false;
+                gd.is_inline  = false;
+                gd.vis        = vis;
+                gd.pkg        = current_package_name();
+                gd.nss        = g_ns_stack;
+                gd.pat_params = NULL;
+                gd.pat_nparams = 0;
+                gd.pat_ret     = NULL;
+                parse_where_clause(gd);
+                if (!is_punct(peek(), "{")) die("expected '{' after the type parameters of %s", nm);
+                int bs = tok_i + 1;
+                skip_braces();
+                gd.body_start = bs;
+                gd.body_end   = tok_i - 1;
+                g_generics.push_back(gd);
+                accept(";");
+                continue;
             }
-            accept(";");
-            int after_class = tok_i;   /* 重放会移动 tok_i,先存好 */
-            /* 类已完整:现在才解析各个函数体,于是方法之间可以任意互相调用 */
-            for (size_t k = 0; k < pending.size(); k++) {
-                tok_i       = pending[k].tok;
-                g_locals    = pending[k].locals;
-                g_sdepth    = pending[k].sdepth;
-                g_cur_class = pending[k].cur_class;
-                g_pfn       = pending[k].f;
-                pending[k].f->body   = stmt();
-                pending[k].f->locals = g_locals;
-                check_body(pending[k].f);
-            }
-            tok_i = after_class;
-            g_cur_class = NULL;
-            g_pfn       = NULL;
-            int off = 0, align = 1;
-            for (int i = 0; i < st->fields.size(); i++) {
-                int a = st->fields[i].ty->align;
-                if (a > align) align = a;
-                off = (off + a - 1) / a * a;
-                st->fields[i].offset = off;
-                off += st->fields[i].ty->size;
-            }
-            off = (off + align - 1) / align * align;
-            st->size  = off;
-            st->align = align;
+            check_type_redef(nm, qnm);
+            Type *st = new_class(qnm);
+            st->is_class = is_class;
+            st->sym = is_class ? clasp_sym(qnm) : qnm;
+            if (is_class) g_ns_names.push_back(nm);   /* class 也能当 namespace;struct 不行 */
+            expect("{");
+            parse_class_body(st, nm, is_class, vis);
             continue;
         }
 
-        Type *ty = declspec();
-        char *nm = expect_ident();
-        if (accept("::")) {
-            char *mn = expect_ident();
-            char *irn = sym2(nm, mn);
-            Func *f   = find_func(irn);
-            if (!f) {
-                f = add_func(irn);
-                f->is_method = true;
-                f->cls       = nm;
-            }
-            f->ret = ty;
-            g_locals    = NULL;
-            g_cur_class = find_class(nm);
-            parse_params(f, g_cur_class);
-            g_pfn       = f;
-            f->body   = stmt();
-            f->locals = g_locals;
-            check_body(f);
-            g_cur_class = NULL;
-            continue;
-        }
-        Func *f = find_func(nm);
-        if (!f) f = add_func(nm);
-        f->ret   = ty;
-        g_locals = NULL;
-        parse_params(f, NULL);
-        g_pfn = f;
-        if (f->defined) die("redefinition of '%s'", f->name);
-        f->defined   = true;
-        f->is_extern = false;
-        f->body      = stmt();
-        f->locals = g_locals;
-        check_body(f);
+        if (is_type_start_at(tok_i))
+            die("C-style declarations/functions were removed: use  func name(...) -> ret { ... }  "
+                "or  var name: T = ...");
+        die("unexpected '%s' at top level", peek()->text);
     }
+    if (g_extern_c_block > 0)
+        die("unclosed  extern \"C\" { ... }  block");
 }
 
 /* ================================================================== */
@@ -1983,20 +3776,38 @@ static int   g_label;
 static bool  g_terminated;
 static Func *g_cur;
 
-/* 作用域栈:每个块记下本块里声明过的资源类型局部变量,退出时逆序析构 */
+/* 作用域栈:每个块记下本块里登记的 defer 语句,退出时逆序展开 */
 typedef struct {
-    Local *v[512];
-    int    n;
+    Node  *defer[64];      /* 本作用域里登记的 defer 语句,退出时逆序展开 */
+    int    ndefer;
 } Scope;
 static Scope g_scopes[64];
 static int   g_nscope;
 
 static void emit(const char *f, ...);
 
-/* 无隐式析构:编译器不会替你调用任何 dtor。
- * 需要销毁就显式写 Name_dtor(&x);(或 x.dtor(),如果你自己提供了方法)。 */
-static void flush_scope(int i) { (void)i; }
-static void flush_all(void) {}
+static void gen_stmt(Node *n);
+
+/* defer 的展开点:离开作用域时,把登记的语句逆序抄一遍。
+ * 不做任何运行时簿记 —— 代价只在代码体积(和 C++ 的 inline 析构同一个模型)。 */
+static void flush_scope(int i)
+{
+    Scope *s = &g_scopes[i];
+    /* 不清空:同一个作用域可能有很多出口(每个 return 都要抄一遍) */
+    for (int k = s->ndefer - 1; k >= 0; k--) gen_stmt(s->defer[k]);
+}
+
+/* 所有作用域(函数返回时用) */
+static void flush_all(void)
+{
+    for (int i = g_nscope - 1; i >= 0; i--) flush_scope(i);
+}
+
+/* 只展开到第 from 层(break/continue 用) */
+static void flush_to(int from)
+{
+    for (int i = g_nscope - 1; i >= from; i--) flush_scope(i);
+}
 
 static void emit(const char *f, ...)
 {
@@ -2018,4 +3829,3 @@ static void bb(char *l)
     emit("%s:", l);
     g_cur_bb = l;
 }
-

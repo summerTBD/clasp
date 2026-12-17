@@ -1,0 +1,14 @@
+package bad_pure_method;
+
+class F {
+    a: int;
+
+    @[pure] func run(const this: ref F) -> void {
+    }
+};
+
+func main() -> int {
+    F f;
+    f.run();
+    return 0;
+}

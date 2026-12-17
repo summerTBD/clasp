@@ -1,0 +1,30 @@
+package purearray;
+
+#include "std/libc.clsp"
+
+@[pure] func fill() -> int {
+    var a: int[10];
+    for (var i: int = 0; i < 10; ++i) {
+        a[i] = i;
+    }
+    return a[0] + a[9];
+}
+
+@[readonly] func sum_ref(const p: ref const int, const n: int) -> int {
+    var s: int = 0;
+    var i: int = 0;
+    while (i < n) {
+        s = s + p[i];
+        i = i + 1;
+    }
+    return s;
+}
+
+func main() -> int {
+    var a: int[3];
+    a[0] = 1;
+    a[1] = 2;
+    a[2] = 3;
+    printf("%d %d\n", fill(), sum_ref(a, 3));
+    return 0;
+}

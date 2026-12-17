@@ -1,0 +1,1 @@
+non-constexpr global/static variable 'G'

@@ -1,0 +1,115 @@
+#pragma once
+/* std/string.clsp —— 可增长的 NUL 结尾字节串
+ *
+ * String 是 C 语义的字节串：只保证末尾有一个 0，不解释 UTF-8，也没有宽字符。
+ * 需要传给 C 时用 cstr()；想拥有独立副本时用 clone_into()。
+ *
+ * 和 Vec 一样没有析构，赋值/拷贝是浅拷贝：复制出来的两个 String 共用同一块
+ * 内存，只能 free 一次。不是多线程/别名安全的容器。 */
+
+#include "vec.clsp"
+
+class String {
+    chars: Vec<char>;
+
+    func init(const this: ref String, const cap: long) -> void {
+        this.chars.init(cap);
+        this.chars.push(0);
+    }
+
+    func free(const this: ref String) -> void {
+        this.chars.free_vec();
+    }
+
+    func len(const this: ref String) -> long {
+        return this.chars.len() - 1;
+    }
+
+    func is_empty(const this: ref String) -> bool {
+        return this.chars.len() <= 1;
+    }
+
+    func cstr(const this: ref String) -> ref char {
+        return this.chars.begin;
+    }
+
+    func clear(const this: ref String) -> void {
+        this.chars.clear();
+        this.chars.push(0);
+    }
+
+    func append_char(const this: ref String, const c: char) -> void {
+        if (this.chars.len() > 0) { this.chars.pop(); }
+        this.chars.push(c);
+        this.chars.push(0);
+    }
+
+    /* 追加 n 个字节。允许包含 0；但带 0 的内容用 cstr() 交给 C 时会在第一个 0 截断。 */
+    func append_bytes(const this: ref String, const data: ref char, const n: long) -> void {
+        if (this.chars.len() > 0) { this.chars.pop(); }
+        var i: long = 0;
+        while (i < n) {
+            this.chars.push(data[i]);
+            i += 1;
+        }
+        this.chars.push(0);
+    }
+
+    func append_cstr(const this: ref String, const s: ref char) -> void {
+        if (this.chars.len() > 0) { this.chars.pop(); }
+        var i: long = 0;
+        while (s[i] != 0) {
+            this.chars.push(s[i]);
+            i += 1;
+        }
+        this.chars.push(0);
+    }
+
+    func append_string(const this: ref String, const other: ref String) -> void {
+        this.append_cstr(other.cstr());
+    }
+
+    func append_int(const this: ref String, var v: int) -> void {
+        if (v == 0) {
+            this.append_char('0');
+            return;
+        }
+        if (v < 0) {
+            this.append_char('-');
+            v = -v;
+        }
+        var digits: char[16];
+        var n: int = 0;
+        while (v > 0) {
+            digits[n] = (char)('0' + (v % 10));
+            n += 1;
+            v = v / 10;
+        }
+        while (n > 0) {
+            n -= 1;
+            this.append_char(digits[n]);
+        }
+    }
+
+    func set(const this: ref String, const s: ref char) -> void {
+        this.clear();
+        this.append_cstr(s);
+    }
+
+    /* 截断到 n 个字节（不会补内容）；n 超过当前长度时不变。 */
+    func truncate(const this: ref String, var n: long) -> void {
+        if (n < 0) { n = 0; }
+        if (n > this.len()) { n = this.len(); }
+        this.chars.pop();
+        while (this.chars.len() > n) {
+            this.chars.pop();
+        }
+        this.chars.push(0);
+    }
+
+    /* 深拷贝到 dst；dst 必须已 init，且不能是 this。 */
+    func clone_into(const this: ref String, const dst: ref String) -> void {
+        dst.clear();
+        dst.append_cstr(this.cstr());
+    }
+};

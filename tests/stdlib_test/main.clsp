@@ -4,20 +4,50 @@ package stdlib_test;
 #include "std/sort.clsp"
 #include "std/str.clsp"
 
+class Point { v: int; };
+
+impl Ord for Point {
+    @[readonly] func cmp(const this: ref const Point, const other: Point) -> int {
+        if (this.v < other.v) { return -1; }
+        if (this.v > other.v) { return 1; }
+        return 0;
+    }
+};
+
 func main() -> int {
-    a: int[8];
+    var a: int[8];
     a[0] = 42; a[1] = 7;  a[2] = 19; a[3] = 3;
     a[4] = 88; a[5] = 1;  a[6] = 56; a[7] = 23;
 
     sort_ints(a, 8);
-    i: int = 0;
+    var i: int = 0;
     while (i < 8) { printf("%d ", a[i]); i = i + 1; }
     printf("\n");
 
     printf("find 23 -> %d\n", bsearch_int(a, 8, 23));
     printf("find 99 -> %d\n", bsearch_int(a, 8, 99));
 
-    s: char[32];
+    /* 泛型 sort<T>:T = int(由 std/ord.clsp 的 impl Ord for int 提供约束) */
+    var b: int[5];
+    b[0] = 5; b[1] = 1; b[2] = 4; b[3] = 2; b[4] = 3;
+    sort(b, 5);
+    i = 0;
+    while (i < 5) { printf("%d ", b[i]); i = i + 1; }
+    printf("\n");
+    printf("generic find 3 -> %d\n", bsearch(b, 5, 3));
+
+    /* 泛型 sort 用在结构体上:T = Point,靠下面的 impl Ord for Point */
+    var ps: Point[4];
+    ps[0].v = 30; ps[1].v = 10; ps[2].v = 40; ps[3].v = 20;
+    sort(ps, 4);
+    i = 0;
+    while (i < 4) { printf("%d ", ps[i].v); i = i + 1; }
+    printf("\n");
+    var key: Point;
+    key.v = 30;
+    printf("point find 30 -> %d\n", bsearch(ps, 4, key));
+
+    var s: char[32];
     my_strcpy(s, "hello std");
     printf("%s len=%d (libc says %d)\n", s, my_strlen(s), (int)strlen(s));
     return 0;

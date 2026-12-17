@@ -1,0 +1,68 @@
+package blockexpr;
+
+/* value { ... } —— 块表达式。
+ * 第一句必须声明块的返回值:`__ret: <type>;`
+ *   - 类型写在源码里,编译器不用猜;
+ *   - "这里花了一个槽"也写在源码里;
+ *   - 声明走普通变量规则 → 零初始化;
+ *   - 块里不能 `return`(它是表达式,不是函数)。 */
+
+#include "std/libc.clsp"
+
+class Pair { x: int; y: int; };
+
+func make(const a: int, const b: int) -> Pair {
+    __ret.x = a;
+    __ret.y = b;
+}
+
+func main() -> int {
+    /* 1. 最基本 */
+    x := value {
+        __ret: int;
+        __ret = 2;
+        __ret = __ret * 3;
+    };
+    printf("x=%d\n", x);
+
+    /* 2. 分支里赋值 */
+    n := 10;
+    y := value {
+        __ret: int;
+        if (n > 5) {
+            __ret = n + 1;
+        } else {
+            __ret = 0;
+        }
+    };
+    printf("y=%d\n", y);
+
+    /* 3. 带类型标注(和块里声明的类型一致) */
+    var z: int = value { __ret: int; __ret = 7; };
+    printf("z=%d\n", z);
+
+    /* 4. 嵌套:内层的 __ret 遮蔽外层 */
+    w := value {
+        __ret: int;
+        __ret = value { __ret: int; __ret = 5; } + 1;
+    };
+    printf("w=%d\n", w);
+
+    /* 5. 块里的 defer 照常工作 */
+    v := value {
+        __ret: int;
+        __ret = 40;
+        defer printf("  block defer\n");
+        __ret = __ret + 2;
+    };
+    printf("v=%d\n", v);
+
+    /* 6. 结构体:声明类型,整体赋值,之后可以改字段 */
+    p := value {
+        __ret: Pair;
+        __ret = make(1, 2);
+        __ret.x = __ret.x + 10;
+    };
+    printf("p=%d,%d\n", p.x, p.y);
+    return 0;
+}

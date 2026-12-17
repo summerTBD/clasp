@@ -20,17 +20,28 @@
 `generic.go` 971 行 + `comptime.go` 351 行 + `verify.go` 847 行 + `interp.go` 610 行,
 已经远超"最小语言"。**设计文档和代码规模脱节,是野心的直接证据。**
 
-## 为什么 clasp 不畸形
+## 为什么 clasp 不(那么)畸形
 
 因为它只有**一条脊椎**:
 
 ```
-tokens → AST(一个 enum + 一个 struct)→ IR 文本 → clang
+tokens → AST(一个 enum + 一个 struct)→ CIR → LLVM IR → clang
 ```
 
-- 只有一个 `Type` 结构体,一个 `Node` 结构体,一个 `gen_expr`,一个 `gen_stmt`。
-- 没有第二遍、没有第二种表示、没有回边。
-- 每个特性都只是在这条线上加一个分支,所以加完之后总行数还是 2,500。
+- 只有一个 `Type` 结构体、一个 `Node` 结构体、一个 `cir_expr`/`cir_stmt`。
+- 没有第二遍 pass、没有回边；每个新特性只是在这条线上加一个分支。
+  `defer`、`__ret`、`value { }` 全部是**单趟展开**，不需要额外的分析或表示。
+- 代价是规模：从 2,500 长到约 6,500 行（两个后端 + C ABI + 包导入 + 绑定工具）。
+
+### 一条还没还清的债：两套 codegen
+
+`05_gen.cpp`（文本后端，直接印 LLVM IR 文本）比 CIR 更早，现在仍然在生产路径上；
+`07_api.cpp`（AST → CIR → LLVM C++ API）是后来的。**这就是两套表示**——
+VOX 的病。它已经咬过一次：结构体赋值在文本后端报错、在 API 后端却正常，
+直到两边都跑 59 个测试才暴露。
+
+当前的约束：**任何改动必须让两个后端都过**（`tests/run.ps1` + `cir-status.ps1 -Run`）。
+长期目标：让文本后端退休，只留 CIR 一条路。
 
 **判据**:一个特性如果需要"一套新模型"或"一趟新 pass",它就会让架构长歪。
 所以这些一个都没做:
@@ -42,7 +53,7 @@ tokens → AST(一个 enum + 一个 struct)→ IR 文本 → clang
 | 零件 | 位置 | 价值 | 取不取 |
 | --- | --- | --- | --- |
 | 诊断的源位置设计 | `diag.go` 169 | Position + Source 行索引 + Diagnostic | ✅ 已取(思路) |
-| 编译期求值 | `comptime.go` 351 | `constexpr` 的实现骨架:对 AST 求值、缓存结果 | ✅ 取(下一步) |
+| 编译期求值 | `comptime.go` 351 | `constexpr` 的实现骨架:对 AST 求值、缓存结果 | ✅ 已取(`eval_const`) |
 | 包加载器 | `loader.go` 129 | 目录 → 编译单元、入口检查 | ✅ 已自建(更简单) |
 | IR verifier | `verify.go` 847 | 检查 IR 合法性 | ❌ 不取:`clang` 已经替我们验证了 `.ll`,再写一遍是重复 |
 | IR 解释器 | `interp.go` 610 | 不用 clang 就能跑程序 | ❌ 现阶段不取:成本 600 行,收益是"测试快一点" |

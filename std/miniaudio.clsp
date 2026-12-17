@@ -1,0 +1,18 @@
+#pragma once
+/* std/miniaudio.clsp —— miniaudio 0.11.26 的小型 C ABI 入口
+ *
+ * miniaudio 自己会解码 WAV / FLAC / MP3(以及这里启用的 Ogg Vorbis),
+ * 不需要 FFmpeg。播放逻辑在 third_party/miniaudio/clasp_miniaudio.c 里,
+ * 因为 ma_engine / ma_sound 是很大的透明 C struct。
+ */
+
+struct ClaspMaOptions {
+    volume: int;    /* 0..100 */
+    loop: int;      /* 非零则循环播放 */
+};
+
+extern "C" {
+    ma_version_string() -> ref char;
+    ma_result_description(const result: int) -> ref char;
+    clasp_ma_play(const path: ref char, const options: ClaspMaOptions) -> int;
+}

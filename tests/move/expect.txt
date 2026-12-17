@@ -1,1 +1,0 @@
-after move: b.fd=1 a.fd=0

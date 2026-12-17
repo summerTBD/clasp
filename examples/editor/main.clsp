@@ -1,0 +1,132 @@
+package editor;
+
+/* 最小 TUI 编辑器 —— 只用 libc + Win32 控制台,不需要任何第三方库。
+ *
+ *   clasp examples\editor -o editor.exe
+ *   editor.exe [文件名]
+ *
+ * 流程:
+ *   1. 把控制台切成 UTF-8(中文不乱码)+ 打开 ANSI 转义
+ *   2. 文件读进 EditBuf(malloc 的字节缓冲,按 UTF-8 处理)
+ *   3. 循环:ANSI 重画 → _getch 读一个键 → 改缓冲 / 移动光标
+ *   4. Ctrl-S 存盘,Ctrl-Q 退出
+ *
+ * 注意:文件按 UTF-8 读写(和 clasp 源码一致)。GBK 文件会显示成乱码。
+ */
+
+#include "std/libc.clsp"
+#include "std/editbuf.clsp"
+
+/* 控制台:就这几个函数 */
+extern "C" GetStdHandle(const n: int) -> ref void;
+extern "C" GetConsoleMode(const h: ref void, const mode: ref int) -> int;
+extern "C" SetConsoleMode(const h: ref void, const mode: int) -> int;
+extern "C" SetConsoleOutputCP(const cp: int) -> int;
+extern "C" SetConsoleCP(const cp: int) -> int;
+extern "C" _getch() -> int;
+
+constexpr ROWS = 24;
+constexpr COLS = 80;
+
+func console_init() -> void {
+    SetConsoleOutputCP(65001);       /* UTF-8 输出:中文不乱码 */
+    SetConsoleCP(65001);             /* UTF-8 输入 */
+    h := GetStdHandle(-11);          /* STD_OUTPUT_HANDLE */
+    var m: int = 0;
+    if (GetConsoleMode(h, ref(m)) == 0) { return; }
+    SetConsoleMode(h, m | 4);        /* ENABLE_VIRTUAL_TERMINAL_PROCESSING */
+}
+
+func clear_screen() -> void {
+    e := (char)27;
+    printf("%c[2J%c[H", e, e);
+}
+
+func render(const ed: ref EditBuf, const name: ref char) -> void {
+    e := (char)27;
+    cur_line := ed.line_of(ed.cur);
+
+    /* 让光标行尽量待在屏幕中间 */
+    top := cur_line - ROWS / 2;
+    if (top < 0) { top = 0; }
+
+    clear_screen();
+    r := 0;
+    while (r < ROWS - 2) {
+        line := top + r;
+        if (line >= ed.line_count()) { break; }
+        start := ed.line_start(line);
+        n := ed.line_len(line);
+        printf("%3d ", line + 1);
+
+        /* 按**显示宽度**截断(一个汉字两列),字节原样输出 */
+        c := 0;
+        w := 0;
+        while (c < n) {
+            cw := ed.char_width(start + c);
+            if (w + cw > COLS - 6) { break; }
+            printf("%c", ed.data[start + c]);
+            w += cw;
+            c += 1;
+        }
+        printf("\r\n");
+        r += 1;
+    }
+
+    /* 状态栏(反显) */
+    printf("%c[%d;1H%c[7m %s  line %d  Ctrl-S save  Ctrl-Q quit %c[0m",
+           e, ROWS - 1, e, name, cur_line + 1, e);
+
+    /* 光标放回文本区,列数按显示宽度算 */
+    printf("%c[%d;%dH", e, cur_line - top + 1, ed.disp_col(ed.cur) + 5);
+}
+
+func main(const argc: int, const argv: ref ref char) -> int {
+    name := "untitled.txt";
+    if (argc > 1) { name = argv[1]; }
+
+    console_init();
+    var ed: EditBuf;
+    ed.init(65536);
+    ed.load(name);                   /* 打不开就当新文件 */
+
+    while (true) {
+        render(ref(ed), name);
+        k := _getch();
+
+        /* 方向键等扩展键:_getch 先返回 0/224,再返回扫描码 */
+        if (k == 0 || k == 224) {
+            k2 := _getch();
+            if (k2 == 72) { ed.up(); }
+            else if (k2 == 80) { ed.down(); }
+            else if (k2 == 75) { ed.left(); }
+            else if (k2 == 77) { ed.right(); }
+            else if (k2 == 83) { ed.del(); }
+            else if (k2 == 71) { ed.home(); }
+            else if (k2 == 79) { ed.end(); }
+            continue;
+        }
+
+        if (k == -1) { break; }              /* 非交互(重定向)环境直接退出 */
+        if (k == 17) { break; }              /* Ctrl-Q */
+        if (k == 19) { ed.save(name); continue; }   /* Ctrl-S */
+        if (k == 13) { ed.insert('\n'); continue; } /* Enter */
+        if (k == 8) { ed.backspace(); continue; }   /* Backspace */
+        /* IME 有时直接给码点(>255):编成 UTF-8 再插 */
+        if (k > 255) {
+            if (k < 0x800) {
+                ed.insert((char)(0xC0 | (k >> 6)));
+                ed.insert((char)(0x80 | (k & 0x3F)));
+            } else {
+                ed.insert((char)(0xE0 | (k >> 12)));
+                ed.insert((char)(0x80 | ((k >> 6) & 0x3F)));
+                ed.insert((char)(0x80 | (k & 0x3F)));
+            }
+            continue;
+        }
+        if (k >= 32 || k == 9 || (k < 0 && k != -1)) { ed.insert((char)k); }
+    }
+
+    clear_screen();
+    return 0;
+}

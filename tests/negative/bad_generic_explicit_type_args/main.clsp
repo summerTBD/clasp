@@ -1,0 +1,9 @@
+package bad_generic_explicit_type_args;
+
+@[readonly] func foo<T>(const v: T) -> int { return 0; }
+
+func main() -> int {
+    var f: char = 'a';
+    foo<ref const char>((ref const char)ref(f));
+    return 0;
+}

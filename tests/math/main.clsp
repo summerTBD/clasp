@@ -1,18 +1,18 @@
 package math;
 
-extern int printf(ref char fmt, ...);
+extern "C" printf(const fmt: ref char, ...) -> int;
 
-func add(a: int, b: int) -> int {
-    r: int = a + b;
+func add(const a: int, const b: int) -> int {
+    var r: int = a + b;
     return r;
 }
 
 func main() -> int {
-    n: int = add(40, 2);
+    var n: int = add(40, 2);
     printf("sum = %d\n", n);
 
-    i: int = 0;
-    acc: int = 0;
+    var i: int = 0;
+    var acc: int = 0;
     while (i < 5) {
         acc = acc + i;
         i = i + 1;

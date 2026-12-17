@@ -1,0 +1,341 @@
+#pragma once
+/* std/tui_core.clsp —— 平台无关的 TUI core：cell grid + 行级 diff
+ *
+ * 屏幕模型不依赖终端：先往 Screen 写 cell，再调用 render_to()/flush()。
+ * 每次 flush 只把和上一帧不同的行发给终端，不再整屏重画。
+ *
+ * 终端后端在 std/tui_win32.clsp 和 std/tui_posix.clsp；本文件不碰终端。 */
+
+#include "libc.clsp"
+#include "string.clsp"
+
+constexpr TUI_ESC = 27;
+
+constexpr TUI_KEY_EOF = -1;
+constexpr TUI_KEY_UP = -2;
+constexpr TUI_KEY_DOWN = -3;
+constexpr TUI_KEY_LEFT = -4;
+constexpr TUI_KEY_RIGHT = -5;
+constexpr TUI_KEY_DEL = -6;
+constexpr TUI_KEY_HOME = -7;
+constexpr TUI_KEY_END = -8;
+constexpr TUI_KEY_PGUP = -9;
+constexpr TUI_KEY_PGDN = -10;
+
+constexpr TUI_ATTR_BOLD = 1;
+constexpr TUI_ATTR_UNDERLINE = 2;
+constexpr TUI_ATTR_REVERSE = 4;
+
+/* 16 色 ANSI 调色板。attr 高位存前景/背景色:
+ *   bits 8..12  = 前景 0(默认) / 1..8(普通色) / 9..16(亮色)
+ *   bits 13..17 = 背景,编码相同 */
+constexpr TUI_COLOR_BLACK = 1;
+constexpr TUI_COLOR_RED = 2;
+constexpr TUI_COLOR_GREEN = 3;
+constexpr TUI_COLOR_YELLOW = 4;
+constexpr TUI_COLOR_BLUE = 5;
+constexpr TUI_COLOR_MAGENTA = 6;
+constexpr TUI_COLOR_CYAN = 7;
+constexpr TUI_COLOR_WHITE = 8;
+constexpr TUI_COLOR_BRIGHT_BLACK = 9;
+constexpr TUI_COLOR_BRIGHT_RED = 10;
+constexpr TUI_COLOR_BRIGHT_GREEN = 11;
+constexpr TUI_COLOR_BRIGHT_YELLOW = 12;
+constexpr TUI_COLOR_BRIGHT_BLUE = 13;
+constexpr TUI_COLOR_BRIGHT_MAGENTA = 14;
+constexpr TUI_COLOR_BRIGHT_CYAN = 15;
+constexpr TUI_COLOR_BRIGHT_WHITE = 16;
+constexpr TUI_FG_SHIFT = 8;
+constexpr TUI_BG_SHIFT = 13;
+constexpr TUI_COLOR_MASK = 31;
+
+func tui_fg_color(const color: int) -> int {
+    return (color & TUI_COLOR_MASK) << TUI_FG_SHIFT;
+}
+
+func tui_bg_color(const color: int) -> int {
+    return (color & TUI_COLOR_MASK) << TUI_BG_SHIFT;
+}
+
+struct Cell {
+    bytes: char[8];
+    n: int;
+    w: int;
+    attr: int;
+};
+
+func tui_blank_cell() -> Cell {
+    var c: Cell;
+    c.bytes[0] = ' ';
+    c.n = 1;
+    c.w = 1;
+    c.attr = 0;
+    return c;
+}
+
+func tui_cell_eq(const a: Cell, const b: Cell) -> bool {
+    if (a.n != b.n || a.w != b.w || a.attr != b.attr) { return false; }
+    var i: int = 0;
+    while (i < a.n) {
+        if (a.bytes[i] != b.bytes[i]) { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+func tui_emit_esc(const out: ref String) -> void {
+    out.append_char((char)TUI_ESC);
+}
+
+func tui_emit_cursor(const out: ref String, const row: int, const col: int) -> void {
+    tui_emit_esc(out);
+    out.append_char('[');
+    out.append_int(row + 1);
+    out.append_char(';');
+    out.append_int(col + 1);
+    out.append_char('H');
+}
+
+func tui_emit_sgr(const out: ref String, const attr: int) -> void {
+    tui_emit_esc(out);
+    out.append_cstr("[0m");
+    if ((attr & TUI_ATTR_BOLD) != 0) {
+        tui_emit_esc(out);
+        out.append_cstr("[1m");
+    }
+    if ((attr & TUI_ATTR_UNDERLINE) != 0) {
+        tui_emit_esc(out);
+        out.append_cstr("[4m");
+    }
+    if ((attr & TUI_ATTR_REVERSE) != 0) {
+        tui_emit_esc(out);
+        out.append_cstr("[7m");
+    }
+    var fg: int = (attr >> TUI_FG_SHIFT) & TUI_COLOR_MASK;
+    var bg: int = (attr >> TUI_BG_SHIFT) & TUI_COLOR_MASK;
+    if (fg != 0) {
+        tui_emit_esc(out);
+        out.append_char('[');
+        if (fg <= 8) { out.append_int(30 + fg - 1); }
+        else { out.append_int(90 + fg - 9); }
+        out.append_char('m');
+    }
+    if (bg != 0) {
+        tui_emit_esc(out);
+        out.append_char('[');
+        if (bg <= 8) { out.append_int(40 + bg - 1); }
+        else { out.append_int(100 + bg - 9); }
+        out.append_char('m');
+    }
+}
+
+class Screen {
+    cells: Vec<Cell>;
+    prev: Vec<Cell>;
+    rows: int;
+    cols: int;
+    force: int;
+    cursor_row: int;
+    cursor_col: int;
+    cursor_visible: int;
+
+    func init(const this: ref Screen, var rows: int, var cols: int) -> void {
+        if (rows < 1) { rows = 1; }
+        if (cols < 1) { cols = 1; }
+        this.cells.free_vec();
+        this.prev.free_vec();
+        this.rows = rows;
+        this.cols = cols;
+        this.force = 1;
+        this.cursor_row = 0;
+        this.cursor_col = 0;
+        this.cursor_visible = 1;
+        this.cells.init((long)rows * (long)cols);
+        this.prev.init((long)rows * (long)cols);
+        var blank: Cell = tui_blank_cell();
+        var i: long = 0;
+        var total: long = (long)rows * (long)cols;
+        while (i < total) {
+            this.cells.push(blank);
+            this.prev.push(blank);
+            i += 1;
+        }
+    }
+
+    func free(const this: ref Screen) -> void {
+        this.cells.free_vec();
+        this.prev.free_vec();
+        this.rows = 0;
+        this.cols = 0;
+    }
+
+    func resize(const this: ref Screen, const rows: int, const cols: int) -> void {
+        if (rows == this.rows && cols == this.cols) { return; }
+        this.init(rows, cols);
+    }
+
+    func clear(const this: ref Screen) -> void {
+        var blank: Cell = tui_blank_cell();
+        var i: long = 0;
+        var total: long = (long)this.rows * (long)this.cols;
+        while (i < total) {
+            this.cells.set(i, blank);
+            i += 1;
+        }
+    }
+
+    func fill_row(const this: ref Screen, const row: int, const attr: int) -> void {
+        if (row < 0 || row >= this.rows) { return; }
+        var blank: Cell = tui_blank_cell();
+        blank.attr = attr;
+        var j: int = 0;
+        while (j < this.cols) {
+            this.cells.set((long)row * (long)this.cols + (long)j, blank);
+            j += 1;
+        }
+    }
+
+    func set_cursor(const this: ref Screen, var row: int, var col: int) -> void {
+        if (row < 0) { row = 0; }
+        if (row >= this.rows) { row = this.rows - 1; }
+        if (col < 0) { col = 0; }
+        if (col >= this.cols) { col = this.cols - 1; }
+        this.cursor_row = row;
+        this.cursor_col = col;
+    }
+
+    func show_cursor(const this: ref Screen, const visible: int) -> void {
+        this.cursor_visible = visible;
+    }
+
+    /* 写入一段 UTF-8 文本，返回结束列。长度超过行宽的部分会被截断。 */
+    func put_n(const this: ref Screen, const row: int, var col: int, const data: ref char, const len: int, const attr: int) -> int {
+        if (row < 0 || row >= this.rows) { return col; }
+        if (col < 0) { col = 0; }
+        var i: int = 0;
+        var c: int = col;
+        while (i < len && c < this.cols) {
+            var b: int = (int)(byte)data[i];
+            if (b == 0) { i += 1; continue; }
+            var n: int = 1;
+            if (b >= 0xF0) { n = 4; }
+            else if (b >= 0xE0) { n = 3; }
+            else if (b >= 0x80) { n = 2; }
+            if (i + n > len) { n = 1; }
+            var w: int = 1;
+            if (n >= 3) { w = 2; }
+            if (c + w > this.cols) { break; }
+            var cell: Cell;
+            cell.n = n;
+            cell.w = w;
+            cell.attr = attr;
+            var k: int = 0;
+            while (k < n) {
+                cell.bytes[k] = data[i + k];
+                k += 1;
+            }
+            this.cells.set((long)row * (long)this.cols + (long)c, cell);
+            if (w == 2) {
+                var cont: Cell;
+                cont.n = 0;
+                cont.w = 0;
+                cont.attr = attr;
+                this.cells.set((long)row * (long)this.cols + (long)c + 1, cont);
+            }
+            c += w;
+            i += n;
+        }
+        return c;
+    }
+
+    func put(const this: ref Screen, const row: int, const col: int, const text: ref char, const attr: int) -> int {
+        return this.put_n(row, col, text, (int)strlen(text), attr);
+    }
+
+    func row_changed(const this: ref Screen, const row: int) -> bool {
+        if (this.force != 0) { return true; }
+        var j: int = 0;
+        var base: long = (long)row * (long)this.cols;
+        while (j < this.cols) {
+            var a: Cell = this.cells.get(base + (long)j);
+            var b: Cell = this.prev.get(base + (long)j);
+            if (!tui_cell_eq(a, b)) { return true; }
+            j += 1;
+        }
+        return false;
+    }
+
+    func render_row(const this: ref Screen, const out: ref String, const row: int) -> void {
+        tui_emit_cursor(out, row, 0);
+        tui_emit_esc(out);
+        out.append_cstr("[0m");
+        var cur_attr: int = 0;
+        var j: int = 0;
+        var base: long = (long)row * (long)this.cols;
+        while (j < this.cols) {
+            var cell: Cell = this.cells.get(base + (long)j);
+            if (cell.w != 0) {
+                if (cell.attr != cur_attr) {
+                    tui_emit_sgr(out, cell.attr);
+                    cur_attr = cell.attr;
+                }
+                var k: int = 0;
+                while (k < cell.n) {
+                    out.append_char(cell.bytes[k]);
+                    k += 1;
+                }
+            }
+            j += 1;
+        }
+        tui_emit_esc(out);
+        out.append_cstr("[0m");
+        tui_emit_esc(out);
+        out.append_cstr("[K");
+        var q: int = 0;
+        while (q < this.cols) {
+            this.prev.set(base + (long)q, this.cells.get(base + (long)q));
+            q += 1;
+        }
+    }
+
+    /* 把这一帧的增量 ANSI 序列追加到 out。测试可以只看 out，不接终端。 */
+    func render_to(const this: ref Screen, const out: ref String) -> void {
+        var any: bool = false;
+        var r: int = 0;
+        while (r < this.rows) {
+            if (this.row_changed(r)) { any = true; break; }
+            r += 1;
+        }
+        if (any) {
+            tui_emit_esc(out);
+            out.append_cstr("[?25l");
+            r = 0;
+            while (r < this.rows) {
+                if (this.row_changed(r)) {
+                    this.render_row(out, r);
+                }
+                r += 1;
+            }
+        }
+        if (this.cursor_visible != 0) {
+            tui_emit_cursor(out, this.cursor_row, this.cursor_col);
+            tui_emit_esc(out);
+            out.append_cstr("[?25h");
+        } else {
+            tui_emit_esc(out);
+            out.append_cstr("[?25l");
+        }
+        this.force = 0;
+    }
+
+    func flush(const this: ref Screen) -> void {
+        var out: String;
+        out.init(256);
+        this.render_to(ref(out));
+        if (out.len() > 0) {
+            printf("%s", out.cstr());
+            fflush(null);
+        }
+        out.free();
+    }
+};

@@ -1,0 +1,18 @@
+package pureextern;
+
+#include "std/libc.clsp"
+
+@[pure] extern "C" c_add(const a: int, const b: int) -> int;
+
+@[pure] extern "C" c_mul(const a: int, const b: int) -> int {
+    return a * b;
+}
+
+@[pure] func call_both(const a: int) -> int {
+    return c_add(a, 1) + c_mul(a, 2);
+}
+
+func main() -> int {
+    printf("%d\n", call_both(4));
+    return 0;
+}

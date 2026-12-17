@@ -1,0 +1,1 @@
+readonly (A) functions require deep const pointers

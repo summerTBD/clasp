@@ -5,9 +5,11 @@ package constexpr_top;
 constexpr GRID = 20;
 constexpr CELL = 24;
 constexpr MASK = 0x0F;
+constexpr WIDE: long = 3000000000;
 
 func main() -> int {
-    arr: int[GRID];
+    var arr: int[GRID];
     printf("GRID=%d CELL=%d MASK=%d sizeof=%d\n", GRID, CELL, MASK, (int)sizeof(arr));
+    printf("WIDE=%lld size=%d\n", WIDE, (int)sizeof(WIDE));
     return 0;
 }

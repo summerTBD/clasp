@@ -1,0 +1,1 @@
+pure functions may only call same-tier or higher-tier functions

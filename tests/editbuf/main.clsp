@@ -1,0 +1,61 @@
+package editbuf;
+
+/* EditBuf 的无终端测试。
+ * 输出全是 ASCII(字节值用 %02X 打),避免测试脚本被编码问题干扰。 */
+
+#include "std/libc.clsp"
+#include "std/editbuf.clsp"
+
+func main() -> int {
+    var b: EditBuf;
+    b.init(1024);
+    b.set_text("abc\ndef\n");
+    printf("len=%d lines=%d\n", b.len, b.line_count());
+
+    b.right();
+    b.right();
+    b.right();                        /* 光标停在 abc 后面 */
+    printf("cur=%d line=%d col=%d\n", b.cur, b.line_of(b.cur), b.col_of(b.cur));
+
+    b.insert('X');                    /* abcX\ndef\n */
+    printf("after insert: len=%d\n", b.len);
+
+    b.backspace();
+    printf("after backspace: len=%d\n", b.len);
+
+    b.down();                         /* 到第二行同列 */
+    printf("down cur=%d line=%d col=%d\n", b.cur, b.line_of(b.cur), b.col_of(b.cur));
+
+    b.end();
+    b.up();
+    printf("up cur=%d line=%d col=%d\n", b.cur, b.line_of(b.cur), b.col_of(b.cur));
+
+    b.insert('\n');                   /* 在 abc 后断行 */
+    printf("lines=%d\n", b.line_count());
+
+    b.del();
+    printf("after del: lines=%d len=%d\n", b.line_count(), b.len);
+
+    /* ---- UTF-8:一个汉字 = 3 字节 = 2 列 ---- */
+    var u: EditBuf;
+    u.init(1024);
+    u.set_text("中文\nabc\n");
+    printf("utf8 len=%d lines=%d\n", u.len, u.line_count());
+    printf("char_len(0)=%d char_width(0)=%d\n", u.char_len(0), u.char_width(0));
+
+    u.right();                        /* 跳过整个"中" */
+    printf("right cur=%d disp=%d\n", u.cur, u.disp_col(u.cur));
+
+    u.right();                        /* 跨过换行,到第二行行首 */
+    printf("right2 cur=%d disp=%d\n", u.cur, u.disp_col(u.cur));
+
+    u.left();
+    printf("left cur=%d disp=%d\n", u.cur, u.disp_col(u.cur));
+
+    u.backspace();                    /* 删掉整个"中" */
+    printf("bs len=%d cur=%d first=%02X\n", u.len, u.cur, (int)(byte)u.data[0]);
+
+    u.insert('X');
+    printf("ins len=%d cur=%d first=%02X\n", u.len, u.cur, (int)(byte)u.data[0]);
+    return 0;
+}

@@ -1,0 +1,1 @@
+which is neither readonly nor pure

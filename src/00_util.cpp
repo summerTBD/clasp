@@ -96,6 +96,31 @@ static char *fmt(const char *f, ...)
 static int         g_cur_line = 1;
 static const char *g_file     = "?";
 
+/* 诊断上下文:泛型实例化时报错要说清楚"是在实例化谁的时候出错的" */
+struct DiagCtx {
+    char       *what;
+    const char *file;
+    int         line;
+};
+static std::vector<DiagCtx> g_diag_ctx;
+
+static void diag_ctx_push(const char *what, const char *file, int line)
+{
+    g_diag_ctx.push_back(DiagCtx{(char *)what, file, line});
+}
+
+static void diag_ctx_pop(void)
+{
+    if (!g_diag_ctx.empty()) g_diag_ctx.pop_back();
+}
+
+static void diag_ctx_print(void)
+{
+    for (size_t i = g_diag_ctx.size(); i > 0; i--)
+        fprintf(stderr, "  in instantiation of %s, from %s:%d\n",
+                g_diag_ctx[i - 1].what, g_diag_ctx[i - 1].file, g_diag_ctx[i - 1].line);
+}
+
 static void die(const char *f, ...)
 {
     va_list ap;
@@ -104,10 +129,10 @@ static void die(const char *f, ...)
     vfprintf(stderr, f, ap);
     fputc('\n', stderr);
     va_end(ap);
+    diag_ctx_print();
     exit(1);
 }
 
 /* ================================================================== */
 /* 词法                                                                */
 /* ================================================================== */
-

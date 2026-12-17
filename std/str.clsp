@@ -1,19 +1,20 @@
+#pragma once
 /* std/str.clsp — 自举的字符串函数(名字带 my_,和 libc 对照) */
 
-func my_strlen(s: ref char) -> int {
-    n: int = 0;
+func my_strlen(const s: ref char) -> int {
+    var n: int = 0;
     while (s[n] != 0) { n = n + 1; }
     return n;
 }
 
-func my_strcmp(a: ref char, b: ref char) -> int {
-    i: int = 0;
+func my_strcmp(const a: ref char, const b: ref char) -> int {
+    var i: int = 0;
     while (a[i] != 0 && a[i] == b[i]) { i = i + 1; }
     return a[i] - b[i];
 }
 
-func my_strcpy(dst: ref char, src: ref char) -> void {
-    i: int = 0;
+func my_strcpy(const dst: ref char, const src: ref char) -> void {
+    var i: int = 0;
     while (src[i] != 0) {
         dst[i] = src[i];
         i = i + 1;

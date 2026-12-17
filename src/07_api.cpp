@@ -3,6 +3,11 @@
  *
  * 这一层只做"翻译",不做优化。CIR 的定义在 08_cir.cpp。
  * 只有定义了 CLASP_API 时才编译本文件。
+ *
+ * 约定:
+ *   - 源码变量一律是槽(栈上),没有 SSA/phi;
+ *   - 结构体/数组的"值"是它的地址,按值用的地方才 load 成聚合值;
+ *   - 所有类型提升在 CIR 这一层做完,lowering 只负责照抄成指令。
  */
 #ifdef CLASP_API
 
@@ -17,13 +22,33 @@
 struct CirCtx {
     CirFunc *f;
     CirBlock *b;                                  /* 当前块 */
+    Func    *src;                                 /* 源码函数(查 uses_result) */
     std::map<const Local *, CirSlot> slots;       /* 源码变量 -> 槽 */
+    std::vector<std::string> brk;                 /* break 目标 */
+    std::vector<std::string> cont;                /* continue 目标 */
+    std::vector<std::vector<Node *>> dscopes;     /* 各作用域的 defer 语句(退出时逆序展开) */
+    std::vector<size_t> loop_scope;               /* 进入循环时的作用域深度 */
 };
 
 static CirVal cir_expr(CirCtx &c, Node *n);
+static CirVal cir_addr(CirCtx &c, Node *n);
+static void   cir_stmt(CirCtx &c, Node *n);
+static void   cir_flush(CirCtx &c, size_t from);
+
+static bool cir_fp(Type *t)
+{
+    return t && (t->kind == TY_F32 || t->kind == TY_F64);
+}
+
+/* 自动生成的基本块名:必须唯一(用块个数当后缀会和嵌套表达式撞车) */
+static std::string cir_label(CirCtx &c, const char *prefix)
+{
+    return std::string(prefix) + std::to_string(c.f->nextlabel++);
+}
 
 static CirVal cir_num(CirCtx &c, long long v, Type *t)
 {
+    if (!t) t = &ty_i32;
     CirVal d = cir_newval(*c.f, t);
     CirInstr &in = cir_emit(*c.b, CI_CONST);
     in.dst = d;
@@ -31,141 +56,379 @@ static CirVal cir_num(CirCtx &c, long long v, Type *t)
     return d;
 }
 
+static CirVal cir_fnum(CirCtx &c, double v, Type *t)
+{
+    CirVal d = cir_newval(*c.f, t);
+    CirInstr &in = cir_emit(*c.b, CI_CONST);
+    in.dst  = d;
+    in.fimm = v;
+    return d;
+}
+
+/* ---- 槽登记 ---- */
+static CirSlot cir_slot_new(CirCtx &c, Local *l, Type *ty, const char *name, bool global)
+{
+    CirSlot s = cir_newslot(*c.f, ty, name);
+    s.is_global = global;
+    c.f->slots.push_back(s);
+    if (l) c.slots[l] = s;
+    return s;
+}
+
+/* 全局/静态变量用解析器给的符号名(去掉 @),普通局部变量用源码名 */
+static const char *cir_local_slot_name(Local *l, const char *fallback)
+{
+    if (l && l->is_static && l->ir) return l->ir[0] == '@' ? l->ir + 1 : l->ir;
+    return fallback;
+}
+
+/* 变量 -> 槽。不在函数局部表里的就是全局变量。 */
+static CirSlot cir_var_slot(CirCtx &c, Node *n)
+{
+    auto it = c.slots.find(n->local);
+    if (it != c.slots.end()) return it->second;
+    return cir_slot_new(c, n->local, n->ty,
+                        cir_local_slot_name(n->local, n->name), true);
+}
+
+static CirSlot cir_decl_slot(CirCtx &c, Node *n)
+{
+    auto it = c.slots.find(n->local);
+    if (it != c.slots.end()) return it->second;
+    return cir_slot_new(c, n->local, n->local ? n->local->ty : n->ty,
+                        cir_local_slot_name(n->local, n->name),
+                        n->local ? n->local->is_static : true);
+}
+
+/* ---- 类型转换 ---- */
+static CirVal cir_cast1(CirCtx &c, CirVal v, Type *to, int kind)
+{
+    CirVal d = cir_newval(*c.f, to);
+    CirInstr &in = cir_emit(*c.b, CI_CAST);
+    in.dst  = d;
+    in.a    = v;
+    in.cast = kind;
+    return d;
+}
+
+static CirVal cir_cast_to(CirCtx &c, CirVal v, Type *to)
+{
+    if (!to || !v.ty) return v;
+    if (to->kind == TY_VOID) return v;
+    if (to->kind == TY_STRUCT || to->kind == TY_ARRAY) return v;
+    if (v.ty->kind == TY_STRUCT || v.ty->kind == TY_ARRAY) return v;
+    if (v.ty->kind == TY_FUNC || to->kind == TY_FUNC) return v;
+
+    /* bool:任何非零赋值都归一化成 1(和 C 的 _Bool 一样) */
+    if (to->is_bool) {
+        if (v.ty->is_bool) {
+            if (v.ty->kind == to->kind) return v;
+            if (v.ty->size < to->size) return cir_cast1(c, v, to, CV_ZEXT);
+            if (v.ty->size > to->size) return cir_cast1(c, v, to, CV_TRUNC);
+            return CirVal{v.id, to};
+        }
+        CirVal z = cir_fp(v.ty) ? cir_fnum(c, 0.0, v.ty) : cir_num(c, 0, v.ty);
+        CirVal d = cir_newval(*c.f, to);
+        CirInstr &in = cir_emit(*c.b, CI_CMP);
+        in.dst = d;
+        in.a   = v;
+        in.b   = z;
+        in.bop = ND_NE;
+        return d;
+    }
+
+    bool vf = cir_fp(v.ty), tf = cir_fp(to);
+    bool vp = v.ty->kind == TY_PTR, tp = to->kind == TY_PTR;
+
+    if (vp || tp) {
+        if (vp && tp) return v;                  /* 指针互转:IR 不需要指令 */
+        if (vp) {                                /* ptr -> int */
+            CirVal a = cir_cast1(c, v, &ty_i64, CV_PTRTOINT);
+            if (to->size < 8) return cir_cast1(c, a, to, CV_TRUNC);
+            return a;
+        }
+        CirVal a = v;                            /* int -> ptr */
+        if (v.ty->size < 8)
+            a = cir_cast1(c, v, &ty_i64, type_is_unsigned(v.ty) ? CV_ZEXT : CV_SEXT);
+        else if (v.ty->size > 8)
+            a = cir_cast1(c, v, &ty_i64, CV_TRUNC);
+        return cir_cast1(c, a, ptr_to(&ty_void), CV_INTTOPTR);
+    }
+    if (vf && tf) {
+        if (v.ty->kind == to->kind) return v;
+        return cir_cast1(c, v, to, v.ty->size < to->size ? CV_FPEXT : CV_FPTRUNC);
+    }
+    if (vf)
+        return cir_cast1(c, v, to, type_is_unsigned(to) ? CV_FPTOUI : CV_FPTOSI);
+    if (tf)
+        return cir_cast1(c, v, to, type_is_unsigned(v.ty) ? CV_UITOFp : CV_SITOFp);
+
+    /* 同宽整数的转换不需要指令,但**符号性要换掉**(char -> byte 之后再 widen 才有意义) */
+    if (v.ty->kind == to->kind && v.ty->size == to->size) return CirVal{v.id, to};
+    if (v.ty->size > to->size) return cir_cast1(c, v, to, CV_TRUNC);
+    if (v.ty->size < to->size)
+        return cir_cast1(c, v, to, type_is_unsigned(v.ty) ? CV_ZEXT : CV_SEXT);
+    return v;
+}
+
+/* ---- 内存指令 ---- */
+static CirVal cir_loadptr(CirCtx &c, CirVal addr, Type *ty)
+{
+    CirVal d = cir_newval(*c.f, ty);
+    CirInstr &in = cir_emit(*c.b, CI_LOADP);
+    in.dst = d;
+    in.a   = addr;
+    return d;
+}
+
+static void cir_storep(CirCtx &c, CirVal addr, CirVal v)
+{
+    CirInstr &in = cir_emit(*c.b, CI_STOREP);
+    in.a = v;
+    in.b = addr;
+}
+
+static void cir_memcpy(CirCtx &c, CirVal dst, CirVal src, int size)
+{
+    CirInstr &in = cir_emit(*c.b, CI_MEMCPY);
+    in.a   = dst;
+    in.b   = src;
+    in.imm = size;
+}
+
+static void cir_memset0(CirCtx &c, CirVal addr, int size)
+{
+    CirInstr &in = cir_emit(*c.b, CI_MEMSET0);
+    in.a   = addr;
+    in.imm = size;
+}
+
+/* 地址(-- &x / a[i] / p.x / deref(p)) */
+static CirVal cir_addr(CirCtx &c, Node *n)
+{
+    switch (n->kind) {
+    case ND_VAR: {
+        CirSlot s = cir_var_slot(c, n);
+        return CirVal{-s.id, ptr_to(n->ty)};
+    }
+    case ND_DEREF:
+        return cir_expr(c, n->lhs);
+
+    case ND_MEMBER: {
+        CirVal base;
+        Type *st;
+        if (n->lhs->ty && n->lhs->ty->kind == TY_PTR) {
+            base = cir_expr(c, n->lhs);
+            st   = n->lhs->ty->base;
+        } else {
+            base = cir_addr(c, n->lhs);
+            st   = n->lhs->ty;
+        }
+        CirVal d = cir_newval(*c.f, ptr_to(n->ty));
+        CirInstr &g = cir_emit(*c.b, CI_GEP);
+        g.dst    = d;
+        g.a      = base;
+        g.gep_ty = st;
+        g.index  = n->field;
+        return d;
+    }
+
+    case ND_INDEX: {
+        Type *at = n->lhs->ty;
+        CirVal base = (at->kind == TY_PTR) ? cir_expr(c, n->lhs) : cir_addr(c, n->lhs);
+        CirVal idx  = cir_expr(c, n->rhs);
+        CirVal d = cir_newval(*c.f, ptr_to(n->ty));
+        CirInstr &g = cir_emit(*c.b, CI_GEP);
+        g.dst    = d;
+        g.a      = base;
+        g.b      = idx;
+        g.gep_ty = at->base;
+        g.index  = -2;
+        return d;
+    }
+
+    default:
+        die("cir: expected an lvalue");
+    }
+    return CirVal{0, nullptr};
+}
+
 static CirVal cir_expr(CirCtx &c, Node *n)
 {
     switch (n->kind) {
-    case ND_NUM:
-        return cir_num(c, n->ival, n->ty);
-
-    case ND_VAR: {
+    /* 块表达式 value { ... }:语句执行完,result 槽里的值就是它的值 */
+    case ND_BLOCKEXPR: {
+        c.dscopes.push_back(std::vector<Node *>());
+        for (NodeList *l = n->list; l; l = l->next) cir_stmt(c, l->node);
+        cir_flush(c, c.dscopes.size() - 1);
+        c.dscopes.pop_back();
         auto it = c.slots.find(n->local);
-        /* 全局变量(顶层声明):第一次用到时登记成全局槽 */
-        if (it == c.slots.end()) {
-            CirSlot g = cir_newslot(*c.f, n->ty, n->name);
-            g.is_global = true;
-            c.f->slots.push_back(g);
-            c.slots[n->local] = g;
-            it = c.slots.find(n->local);
-        }
+        if (it == c.slots.end()) die("cir: block expression result slot missing");
+        if (n->ty->kind == TY_STRUCT || n->ty->kind == TY_ARRAY)
+            return CirVal{-it->second.id, n->ty};
         CirVal d = cir_newval(*c.f, n->ty);
         CirInstr &in = cir_emit(*c.b, CI_LOAD);
         in.dst  = d;
         in.slot = it->second;
         return d;
     }
+    case ND_NUM:
+        if (cir_fp(n->ty) && n->name) return cir_fnum(c, strtod(n->name, NULL), n->ty);
+        return cir_num(c, n->ival, n->ty);
 
-    case ND_ASSIGN: {
-        CirVal v = cir_expr(c, n->rhs);
-        auto it = c.slots.find(n->lhs->local);
-        /* 全局变量还没被读到过:这里补登记 */
-        if (it == c.slots.end()) {
-            CirSlot g = cir_newslot(*c.f, n->lhs->ty, n->lhs->name);
-            g.is_global = true;
-            c.f->slots.push_back(g);
-            c.slots[n->lhs->local] = g;
-            it = c.slots.find(n->lhs->local);
-        }
-        CirInstr &in = cir_emit(*c.b, CI_STORE);
-        in.slot = it->second;
-        in.a    = v;
-        return v;
-    }
-
-    /* ref(x):变量直接给出它的槽地址(负 id),全局变量也一样 */
-    case ND_ADDR: {
-        if (n->lhs && n->lhs->kind == ND_VAR) {
-            auto it = c.slots.find(n->lhs->local);
-            if (it != c.slots.end()) return CirVal{-it->second.id, ptr_to(it->second.ty)};
-        }
-        return cir_expr(c, n->lhs);   /* 已经是指针就原样返回 */
-    }
-
-    /* deref(p):p 本身就是地址,直接当值用 */
-    case ND_DEREF:
-        return cir_expr(c, n->lhs);
-
-    /* p.x:先拿到 p 的地址,再按字段号取 */
-    case ND_MEMBER: {
-        CirVal base;
-        if (n->lhs->ty->kind == TY_PTR) {
-            base = cir_expr(c, n->lhs);          /* 已经是指针 */
-        } else if (n->lhs->kind == ND_VAR) {
-            auto it = c.slots.find(n->lhs->local);
-            if (it == c.slots.end()) die("cir: member of unknown variable");
-            base = CirVal{-it->second.id, ptr_to(it->second.ty)};
-        } else {
-            die("cir: member base not supported");
-        }
-
-        CirVal d = cir_newval(*c.f, ptr_to(n->ty));
-        CirInstr &g = cir_emit(*c.b, CI_GEP);
-        g.dst   = d;
-        g.a     = base;
-        g.index = n->field;
-
-        CirVal v = cir_newval(*c.f, n->ty);
-        CirInstr &in = cir_emit(*c.b, CI_LOAD);
-        in.dst = v;
-        in.a   = d;
-        return v;
-    }
-
-    /* a[i] */
-    case ND_INDEX: {
-        CirVal base = cir_expr(c, n->lhs);
-        CirVal idx  = cir_expr(c, n->rhs);
-
-        CirVal d = cir_newval(*c.f, ptr_to(n->ty));
-        CirInstr &g = cir_emit(*c.b, CI_GEP);
-        g.dst   = d;
-        g.a     = base;
-        g.b     = idx;
-        g.index = -2;                 /* 动态下标 */
-
-        CirVal v = cir_newval(*c.f, n->ty);
-        CirInstr &in = cir_emit(*c.b, CI_LOAD);
-        in.dst = v;
-        in.a   = d;
-        return v;
-    }
-
-    /* (T)x */
-    case ND_CAST: {
-        CirVal a = cir_expr(c, n->lhs);
-        Type *from = n->lhs->ty, *to = n->ty;
-        CirVal d = cir_newval(*c.f, to);
-        CirInstr &in = cir_emit(*c.b, CI_CAST);
-        in.dst = d;
-        in.a   = a;
-        bool ff = from->kind == TY_F32 || from->kind == TY_F64;
-        bool tf = to->kind == TY_F32 || to->kind == TY_F64;
-        bool fp = from->kind == TY_PTR, tp = to->kind == TY_PTR;
-        if (ff && tf)              in.cast = (from->size < to->size) ? CV_FPEXT : CV_FPTRUNC;
-        else if (ff && !tf)        in.cast = CV_FPTOSI;
-        else if (!ff && tf)        in.cast = CV_SITOFp;
-        else if (fp && !tp)        in.cast = CV_PTRTOINT;
-        else if (!fp && tp)        in.cast = CV_INTTOPTR;
-        else if (from->size > to->size) in.cast = CV_TRUNC;
-        else if (from->size < to->size)
-            in.cast = type_is_unsigned(from) ? CV_ZEXT : CV_SEXT;
-        else in.cast = CV_BITCAST;
+    case ND_STR: {
+        CirVal d = cir_newval(*c.f, ptr_to(&ty_i8));
+        CirInstr &in = cir_emit(*c.b, CI_STR);
+        in.dst   = d;
+        in.strid = cir_string_id(n->str);
         return d;
     }
 
-    /* 短路求值:&& / || 按需算右边。结果放临时槽(没有 phi),两边各写 0/1 再 load。 */
+    case ND_VAR: {
+        if (n->local->is_constexpr)
+            return cir_num(c, n->local->cval, n->ty);
+        CirSlot s = cir_var_slot(c, n);
+        if (n->ty->kind == TY_ARRAY)
+            return CirVal{-s.id, ptr_to(n->ty->base)};   /* 数组退化成首元素地址 */
+        if (n->ty->kind == TY_STRUCT)
+            return CirVal{-s.id, n->ty};                 /* 聚合值 = 它的地址 */
+        CirVal d = cir_newval(*c.f, n->ty);
+        CirInstr &in = cir_emit(*c.b, CI_LOAD);
+        in.dst  = d;
+        in.slot = s;
+        return d;
+    }
+
+    case ND_ADDR:
+        return cir_addr(c, n->lhs);
+
+    /* deref(p):拿 p 的地址去 load */
+    case ND_DEREF: {
+        CirVal p = cir_expr(c, n->lhs);
+        if (n->ty->kind == TY_STRUCT) { p.ty = n->ty; return p; }  /* 聚合值就是地址 */
+        if (n->ty->kind == TY_ARRAY)  { p.ty = ptr_to(n->ty->base); return p; }
+        return cir_loadptr(c, p, n->ty);
+    }
+
+    case ND_MEMBER: {
+        CirVal addr = cir_addr(c, n);
+        if (n->ty->kind == TY_STRUCT) { addr.ty = n->ty; return addr; }
+        if (n->ty->kind == TY_ARRAY)  { addr.ty = ptr_to(n->ty->base); return addr; }
+        return cir_loadptr(c, addr, n->ty);
+    }
+
+    case ND_INDEX: {
+        CirVal addr = cir_addr(c, n);
+        if (n->ty->kind == TY_STRUCT) { addr.ty = n->ty; return addr; }
+        if (n->ty->kind == TY_ARRAY)  { addr.ty = ptr_to(n->ty->base); return addr; }
+        return cir_loadptr(c, addr, n->ty);
+    }
+
+    case ND_ASSIGN: {
+        Type *lt = n->lhs->ty;
+        if (lt->kind == TY_STRUCT) {          /* 聚合体:按字节拷贝,不 load */
+            CirVal dst = cir_addr(c, n->lhs);
+            CirVal src = cir_expr(c, n->rhs);
+            cir_memcpy(c, dst, src, lt->size);
+            return dst;
+        }
+        CirVal v = cir_cast_to(c, cir_expr(c, n->rhs), lt);
+        if (n->lhs->kind == ND_VAR) {
+            CirSlot s = cir_var_slot(c, n->lhs);
+            CirInstr &in = cir_emit(*c.b, CI_STORE);
+            in.slot = s;
+            in.a    = v;
+        } else {
+            CirVal addr = cir_addr(c, n->lhs);
+            cir_storep(c, addr, v);
+        }
+        return v;
+    }
+
+    case ND_DECL: {
+        CirSlot s = cir_decl_slot(c, n);
+        Type *t = n->ty;
+        bool stat = s.is_global;      /* static:.data/.bss 已经零初始化,别再写 */
+        if (t->kind == TY_STRUCT) {
+            CirVal dst{-s.id, t};
+            if (!n->rhs) {
+                if (!stat) cir_memset0(c, dst, t->size);
+            } else {
+                CirVal src = cir_expr(c, n->rhs);
+                cir_memcpy(c, dst, src, t->size);
+            }
+            return dst;
+        }
+        if (t->kind == TY_ARRAY) {
+            CirVal dst{-s.id, ptr_to(t->base)};
+            if (!n->rhs && !stat) cir_memset0(c, dst, t->size);
+            return dst;
+        }
+        if (n->rhs) {
+            CirVal v = cir_cast_to(c, cir_expr(c, n->rhs), t);
+            CirInstr &in = cir_emit(*c.b, CI_STORE);
+            in.slot = s;
+            in.a    = v;
+            return v;
+        }
+        /* 没有初始化式:零初始化(和文本后端一致) */
+        if (stat) return cir_num(c, 0, t);
+        CirVal z = cir_num(c, 0, t);
+        CirInstr &in = cir_emit(*c.b, CI_STORE);
+        in.slot = s;
+        in.a    = z;
+        return z;
+    }
+
+    case ND_CAST:
+        return cir_cast_to(c, cir_expr(c, n->lhs), n->ty);
+
+    case ND_NEG: {
+        CirVal z = cir_fp(n->ty) ? cir_fnum(c, 0.0, n->ty) : cir_num(c, 0, n->ty);
+        CirVal a = cir_expr(c, n->lhs);
+        a = cir_cast_to(c, a, n->ty);
+        CirVal d = cir_newval(*c.f, n->ty);
+        CirInstr &in = cir_emit(*c.b, CI_BINOP);
+        in.dst = d; in.a = z; in.b = a; in.bop = ND_SUB;
+        return d;
+    }
+
+    case ND_BNOT: {
+        CirVal a = cir_expr(c, n->lhs);
+        CirVal d = cir_newval(*c.f, n->ty ? n->ty : a.ty);
+        CirInstr &in = cir_emit(*c.b, CI_NOT);
+        in.dst = d;
+        in.a   = a;
+        return d;
+    }
+
+    case ND_POSTINC:
+    case ND_POSTDEC: {
+        CirVal addr = cir_addr(c, n->lhs);
+        Type *t = n->lhs->ty;
+        CirVal old = cir_loadptr(c, addr, t);
+        CirVal one = cir_num(c, 1, t);
+        CirVal nw = cir_newval(*c.f, t);
+        CirInstr &b = cir_emit(*c.b, CI_BINOP);
+        b.dst = nw; b.a = old; b.b = one;
+        b.bop = n->kind == ND_POSTINC ? ND_ADD : ND_SUB;
+        cir_storep(c, addr, nw);
+        return old;
+    }
+
+    /* && / ||:结果放临时槽(没有 phi),两块各写 0/1 再 load */
     case ND_LAND:
     case ND_LOR: {
         bool isAnd = n->kind == ND_LAND;
-        size_t idx = c.f->blocks.size();
-        std::string rhsL   = std::string("logic.rhs")   + std::to_string(idx);
-        std::string trueL  = std::string("logic.true")  + std::to_string(idx);
-        std::string falseL = std::string("logic.false") + std::to_string(idx);
-        std::string endL   = std::string("logic.end")   + std::to_string(idx);
+        std::string rhsL   = cir_label(c, "logic.rhs");
+        std::string trueL  = cir_label(c, "logic.true");
+        std::string falseL = cir_label(c, "logic.false");
+        std::string endL   = cir_label(c, "logic.end");
 
         CirSlot res = cir_newslot(*c.f, &ty_i32, "logic");
         c.f->slots.push_back(res);
 
-        CirVal a = cir_expr(c, n->lhs);
+        CirVal a = cir_cast_to(c, cir_expr(c, n->lhs), &ty_i32);
         c.b->term    = CirBlock::T_BRANCH;
         c.b->cond    = a;
         c.b->iftrue  = isAnd ? rhsL : trueL;
@@ -173,7 +436,7 @@ static CirVal cir_expr(CirCtx &c, Node *n)
 
         CirBlock rb; rb.label = rhsL; c.f->blocks.push_back(rb);
         c.b = &c.f->blocks.back();
-        CirVal b = cir_expr(c, n->rhs);
+        CirVal b = cir_cast_to(c, cir_expr(c, n->rhs), &ty_i32);
         c.b->term    = CirBlock::T_BRANCH;
         c.b->cond    = b;
         c.b->iftrue  = trueL;
@@ -210,36 +473,50 @@ static CirVal cir_expr(CirCtx &c, Node *n)
         return v;
     }
 
-    case ND_DECL: {
-        Type *t = n->ty;
-        CirSlot s = cir_newslot(*c.f, t, n->name);
-        c.slots[n->local] = s;
-        if (n->rhs) {
-            CirVal v = cir_expr(c, n->rhs);
-            CirInstr &in = cir_emit(*c.b, CI_STORE);
-            in.slot = s;
-            in.a    = v;
-            return v;
+    /* 三目:和 && 一样用临时槽,避免 phi */
+    case ND_COND: {
+        std::string thenL = cir_label(c, "cond.then");
+        std::string elseL = cir_label(c, "cond.else");
+        std::string endL  = cir_label(c, "cond.end");
+
+        CirVal cond = cir_cast_to(c, cir_expr(c, n->cond), &ty_i32);
+        c.b->term    = CirBlock::T_BRANCH;
+        c.b->cond    = cond;
+        c.b->iftrue  = thenL;
+        c.b->iffalse = elseL;
+
+        Type *rt = n->ty ? n->ty : &ty_i32;
+        if (rt->kind == TY_STRUCT) die("cir: ternary on aggregates is not supported");
+        CirSlot res = cir_newslot(*c.f, rt, "cond");
+        c.f->slots.push_back(res);
+
+        CirBlock tb; tb.label = thenL; c.f->blocks.push_back(tb);
+        c.b = &c.f->blocks.back();
+        {
+            CirVal v = cir_cast_to(c, cir_expr(c, n->then), rt);
+            CirInstr &st = cir_emit(*c.b, CI_STORE);
+            st.slot = res;
+            st.a    = v;
         }
-        return cir_num(c, 0, t);
-    }
+        c.b->term = CirBlock::T_JUMP; c.b->target = endL;
 
-    case ND_NEG: {
-        CirVal z = cir_num(c, 0, n->ty);
-        CirVal a = cir_expr(c, n->lhs);
-        CirVal d = cir_newval(*c.f, n->ty);
-        CirInstr &in = cir_emit(*c.b, CI_BINOP);
-        in.dst = d; in.a = z; in.b = a; in.bop = ND_SUB;
-        return d;
-    }
+        CirBlock eb; eb.label = elseL; c.f->blocks.push_back(eb);
+        c.b = &c.f->blocks.back();
+        {
+            CirVal v = cir_cast_to(c, cir_expr(c, n->els), rt);
+            CirInstr &st = cir_emit(*c.b, CI_STORE);
+            st.slot = res;
+            st.a    = v;
+        }
+        c.b->term = CirBlock::T_JUMP; c.b->target = endL;
 
-    /* 字符串常量:进全局池,得到一个 i8* */
-    case ND_STR: {
-        CirVal d = cir_newval(*c.f, ptr_to(&ty_i8));
-        CirInstr &in = cir_emit(*c.b, CI_MOVE);
-        in.dst   = d;
-        in.strid = cir_string_id(n->str);
-        return d;
+        CirBlock xb; xb.label = endL; c.f->blocks.push_back(xb);
+        c.b = &c.f->blocks.back();
+        CirVal out = cir_newval(*c.f, rt);
+        CirInstr &ld = cir_emit(*c.b, CI_LOAD);
+        ld.dst  = out;
+        ld.slot = res;
+        return out;
     }
 
     /* 函数调用:先解析实参,再发射 call(否则 CirInstr 引用会失效) */
@@ -248,31 +525,12 @@ static CirVal cir_expr(CirCtx &c, Node *n)
         int ai = 0;
         for (NodeList *l = n->args; l; l = l->next, ai++) {
             CirVal v = cir_expr(c, l->node);
-            /* 实参类型和形参不一致 -> 插一次转换(缺失就会产生非法 IR) */
             Type *want = (n->fn && ai < n->fn->nparams) ? n->fn->params[ai] : nullptr;
-            if (want && want != l->node->ty) {
-                bool wf = want->kind == TY_F32 || want->kind == TY_F64;
-                bool af = l->node->ty->kind == TY_F32 || l->node->ty->kind == TY_F64;
-                bool wp = want->kind == TY_PTR, ap = l->node->ty->kind == TY_PTR;
-                int  kind = -1;
-                if (wf && af)                    kind = (want->size >= l->node->ty->size) ? CV_FPEXT : CV_FPTRUNC;
-                else if (af && !wf)              kind = CV_FPTOSI;
-                else if (!af && wf)              kind = CV_SITOFp;
-                else if (ap && !wp)              kind = CV_PTRTOINT;
-                else if (!ap && wp)              kind = CV_INTTOPTR;
-                else if (wp && wp)               kind = -1;   /* 指针互转,IR 里不用指令 */
-                else if (want->size < l->node->ty->size) kind = CV_TRUNC;
-                else if (want->size > l->node->ty->size)
-                    kind = type_is_unsigned(l->node->ty) ? CV_ZEXT : CV_SEXT;
-                else                             kind = CV_BITCAST;
-                if (kind >= 0 && want->kind != TY_STRUCT) {
-                    CirVal d2 = cir_newval(*c.f, want);
-                    CirInstr &cv = cir_emit(*c.b, CI_CAST);
-                    cv.dst  = d2;
-                    cv.a    = v;
-                    cv.cast = kind;
-                    v = d2;
-                }
+            if (want) {
+                v = cir_cast_to(c, v, want);
+            } else if (is_int(l->node->ty) && l->node->ty->size < 4) {
+                /* 变参:C 的默认实参提升,窄整数必须提到 i32 */
+                v = cir_cast_to(c, v, &ty_i32);
             }
             argv.push_back(v);
         }
@@ -287,27 +545,194 @@ static CirVal cir_expr(CirCtx &c, Node *n)
         /* 声明的形参类型(变参函数必须按这个建声明,不能按实参) */
         if (n->fn) {
             in.callee_variadic = n->fn->variadic;
+            in.callee_c_abi    = n->fn->is_c_abi;
             for (int k = 0; k < n->fn->nparams; k++) in.callee_params.push_back(n->fn->params[k]);
         }
         return d;
     }
 
-    case ND_ADD: case ND_SUB: case ND_MUL: case ND_DIV: case ND_MOD:
-    case ND_AND: case ND_OR:  case ND_XOR: case ND_SHL: case ND_SHR: {
-        CirVal a = cir_expr(c, n->lhs);
-        CirVal b = cir_expr(c, n->rhs);
+    /* 函数符号 -> 指针 */
+    case ND_FPTR: {
         CirVal d = cir_newval(*c.f, n->ty);
-        CirInstr &in = cir_emit(*c.b, CI_BINOP);
-        in.dst = d; in.a = a; in.b = b; in.bop = n->kind;
+        CirInstr &in = cir_emit(*c.b, CI_FNADDR);
+        in.dst        = d;
+        in.callee     = n->fn->ir_name;
+        in.callee_ret = n->fn->ret;
+        for (int k = 0; k < n->fn->nparams; k++) in.callee_params.push_back(n->fn->params[k]);
+        in.callee_variadic = n->fn->variadic;
+        in.callee_c_abi    = n->fn->is_c_abi;
         return d;
     }
 
+    /* 通过函数指针调用 */
+    case ND_ICALL: {
+        Type *ft = n->local->ty;
+        CirSlot s = cir_decl_slot(c, n);      /* n->local 就是那个变量 */
+        CirVal fp = cir_newval(*c.f, ft);
+        {
+            CirInstr &ld = cir_emit(*c.b, CI_LOAD);
+            ld.dst  = fp;
+            ld.slot = s;
+        }
+        std::vector<CirVal> argv;
+        int ai = 0;
+        for (NodeList *l = n->args; l; l = l->next, ai++) {
+            CirVal v = cir_expr(c, l->node);
+            if (ai < ft->nparams) v = cir_cast_to(c, v, ft->params[ai]);
+            argv.push_back(v);
+        }
+        CirVal d = cir_newval(*c.f, n->ty);
+        CirInstr &in = cir_emit(*c.b, CI_ICALL);
+        in.dst        = d;
+        in.a          = fp;
+        in.callee_ret = ft->ret;
+        in.args       = argv;
+        for (int k = 0; k < ft->nparams; k++) in.callee_params.push_back(ft->params[k]);
+        return d;
+    }
+
+    /* 接口方法调用:走 vtable */
+    case ND_IFACE_CALL: {
+        Type *it = n->is_method_call
+                       ? (n->lhs->ty->kind == TY_PTR ? n->lhs->ty->base : n->lhs->ty)
+                       : n->lhs->ty;
+        CirVal base = n->is_method_call ? cir_expr(c, n->lhs) : cir_addr(c, n->lhs);
+
+        Type *pv = ptr_to(&ty_void);
+
+        /* self = iface->self */
+        CirVal selfAddr = cir_newval(*c.f, ptr_to(pv));
+        {
+            CirInstr &g = cir_emit(*c.b, CI_GEP);
+            g.dst = selfAddr; g.a = base; g.gep_ty = it; g.index = 0;
+        }
+        CirVal self = cir_loadptr(c, selfAddr, pv);
+
+        /* vt = iface->vt */
+        CirVal vtAddr = cir_newval(*c.f, ptr_to(pv));
+        {
+            CirInstr &g = cir_emit(*c.b, CI_GEP);
+            g.dst = vtAddr; g.a = base; g.gep_ty = it; g.index = 1;
+        }
+        CirVal vt = cir_loadptr(c, vtAddr, pv);
+
+        /* fn = vt[field] */
+        CirVal fnAddr = cir_newval(*c.f, ptr_to(pv));
+        {
+            CirVal idxc = cir_num(c, n->field, &ty_i64);
+            CirInstr &g = cir_emit(*c.b, CI_GEP);
+            g.dst = fnAddr; g.a = vt; g.b = idxc; g.gep_ty = pv; g.index = -2;
+        }
+        CirVal fn = cir_loadptr(c, fnAddr, pv);
+
+        std::vector<CirVal> argv;
+        argv.push_back(self);
+        int ai = 0;
+        for (NodeList *l = n->args; l; l = l->next, ai++) {
+            CirVal v = cir_expr(c, l->node);
+            if (ai < it->imeths[n->field].nparams)
+                v = cir_cast_to(c, v, it->imeths[n->field].params[ai]);
+            argv.push_back(v);
+        }
+        CirVal d = cir_newval(*c.f, n->ty);
+        CirInstr &in = cir_emit(*c.b, CI_ICALL);
+        in.dst        = d;
+        in.a          = fn;
+        in.callee_ret = n->ty;
+        in.args       = argv;
+        in.callee_params.push_back(pv);
+        for (int k = 0; k < it->imeths[n->field].nparams; k++)
+            in.callee_params.push_back(it->imeths[n->field].params[k]);
+        return d;
+    }
+
+    case ND_ADD: case ND_SUB: case ND_MUL: case ND_DIV: case ND_MOD:
+    case ND_AND: case ND_OR:  case ND_XOR: case ND_SHL: case ND_SHR:
     case ND_EQ: case ND_NE: case ND_LT: case ND_LE: case ND_GT: case ND_GE: {
+        Type *lt = n->lhs->ty, *rt = n->rhs->ty;
         CirVal a = cir_expr(c, n->lhs);
         CirVal b = cir_expr(c, n->rhs);
-        CirVal d = cir_newval(*c.f, &ty_i32);
-        CirInstr &in = cir_emit(*c.b, CI_CMP);
-        in.dst = d; in.a = a; in.b = b; in.bop = n->kind;
+        int k = n->kind;
+
+        /* 指针运算:加法/减法变成 GEP */
+        if (k == ND_ADD || k == ND_SUB) {
+            bool ap = a.ty->kind == TY_PTR, bp = b.ty->kind == TY_PTR;
+            if (ap && bp) {                     /* p - q:先转整数再除元素大小 */
+                CirVal au = cir_cast_to(c, a, &ty_i64);
+                CirVal bu = cir_cast_to(c, b, &ty_i64);
+                CirVal d1 = cir_newval(*c.f, &ty_i64);
+                { CirInstr &in = cir_emit(*c.b, CI_BINOP); in.dst = d1; in.a = au; in.b = bu; in.bop = ND_SUB; }
+                CirVal esz = cir_num(c, lt->base->size ? lt->base->size : 1, &ty_i64);
+                CirVal d2 = cir_newval(*c.f, &ty_i64);
+                { CirInstr &in = cir_emit(*c.b, CI_BINOP); in.dst = d2; in.a = d1; in.b = esz; in.bop = ND_DIV; }
+                return d2;
+            }
+            if (ap || bp) {
+                CirVal p   = ap ? a : b;
+                CirVal idx = ap ? b : a;
+                Type *et  = ap ? a.ty->base : b.ty->base;
+                idx = cir_cast_to(c, idx, &ty_i64);
+                if (k == ND_SUB && ap) {         /* p - i = p + (-i) */
+                    CirVal z = cir_num(c, 0, &ty_i64);
+                    CirVal neg = cir_newval(*c.f, &ty_i64);
+                    CirInstr &in = cir_emit(*c.b, CI_BINOP);
+                    in.dst = neg; in.a = z; in.b = idx; in.bop = ND_SUB;
+                    idx = neg;
+                }
+                CirVal d = cir_newval(*c.f, ap ? a.ty : b.ty);
+                CirInstr &g = cir_emit(*c.b, CI_GEP);
+                g.dst = d; g.a = p; g.b = idx; g.gep_ty = et; g.index = -2;
+                return d;
+            }
+        }
+
+        bool cmp = (k >= ND_EQ && k <= ND_GE);
+        if (cir_fp(lt) || cir_fp(rt)) {
+            Type *fy = (lt->kind == TY_F64 || rt->kind == TY_F64) ? &ty_f64 : &ty_f32;
+            a = cir_cast_to(c, a, fy);
+            b = cir_cast_to(c, b, fy);
+            if (cmp) {
+                CirVal d = cir_newval(*c.f, &ty_i32);
+                CirInstr &in = cir_emit(*c.b, CI_CMP);
+                in.dst = d; in.a = a; in.b = b; in.bop = k;
+                return d;
+            }
+            CirVal d = cir_newval(*c.f, fy);
+            CirInstr &in = cir_emit(*c.b, CI_BINOP);
+            in.dst = d; in.a = a; in.b = b; in.bop = k;
+            return d;
+        }
+
+        if (cmp) {
+            if (a.ty->kind == TY_PTR || b.ty->kind == TY_PTR) {
+                if (a.ty->kind != b.ty->kind) {
+                    if (a.ty->kind == TY_PTR) b = cir_cast_to(c, b, a.ty);
+                    else                      a = cir_cast_to(c, a, b.ty);
+                }
+            } else if (a.ty->size != b.ty->size) {
+                Type *ct = a.ty->size > b.ty->size ? a.ty : b.ty;
+                a = cir_cast_to(c, a, ct);
+                b = cir_cast_to(c, b, ct);
+            }
+            CirVal d = cir_newval(*c.f, &ty_i32);
+            CirInstr &in = cir_emit(*c.b, CI_CMP);
+            in.dst = d; in.a = a; in.b = b; in.bop = k;
+            return d;
+        }
+
+        /* 整数运算:两边提升到同一个宽度 */
+        Type *ct = lt;
+        if (k == ND_SHL || k == ND_SHR) {
+            ct = a.ty;
+            b  = cir_cast_to(c, b, ct);
+        } else if (a.ty->size != b.ty->size) {
+            ct = a.ty->size > b.ty->size ? a.ty : b.ty;
+        }
+        a = cir_cast_to(c, a, ct);
+        b = cir_cast_to(c, b, ct);
+        CirVal d = cir_newval(*c.f, ct);
+        CirInstr &in = cir_emit(*c.b, CI_BINOP);
+        in.dst = d; in.a = a; in.b = b; in.bop = k;
         return d;
     }
 
@@ -317,15 +742,40 @@ static CirVal cir_expr(CirCtx &c, Node *n)
     }
 }
 
-static void cir_stmt(CirCtx &c, Node *n);
+/* ---- 语句 ---- */
+/* defer 的展开点:离开作用域时把登记的语句逆序发射一遍。
+ * 零运行时开销:没有任何簿记指令,代价只是代码体积。 */
+static void cir_flush(CirCtx &c, size_t from)
+{
+    /* 不清空:同一个作用域可能有很多出口(每个 return 都要抄一遍) */
+    for (size_t i = c.dscopes.size(); i > from; i--) {
+        for (size_t k = c.dscopes[i - 1].size(); k > 0; k--) {
+            Node *d = c.dscopes[i - 1][k - 1];
+            cir_stmt(c, d);
+        }
+    }
+}
+
+static void cir_dead(CirCtx &c)
+{
+    CirBlock nb;
+    nb.label = cir_label(c, "dead");
+    nb.dead  = true;
+    c.f->blocks.push_back(nb);
+    c.b = &c.f->blocks.back();
+}
 
 static void cir_stmt(CirCtx &c, Node *n)
 {
     if (!n) return;
     switch (n->kind) {
-    case ND_BLOCK:
+    case ND_BLOCK: {
+        c.dscopes.push_back(std::vector<Node *>());
         for (NodeList *l = n->list; l; l = l->next) cir_stmt(c, l->node);
+        cir_flush(c, c.dscopes.size() - 1);       /* 离开块:逆序执行 defer */
+        c.dscopes.pop_back();
         return;
+    }
 
     case ND_EXPR:
         if (n->lhs) cir_expr(c, n->lhs);
@@ -337,25 +787,65 @@ static void cir_stmt(CirCtx &c, Node *n)
         return;
 
     case ND_RETURN: {
-        CirVal v{0, nullptr};
-        if (n->lhs) v = cir_expr(c, n->lhs);
-        if (n->lhs) { c.b->term = CirBlock::T_RET;    c.b->retv = v; }
-        else        { c.b->term = CirBlock::T_RET_VOID; }
-        /* 后续语句放进一个不可达块,保证每块只有一个终结 */
-        CirBlock nb;
-        nb.label = "dead" + std::to_string(c.f->blocks.size());
-        nb.dead  = true;
-        c.f->blocks.push_back(nb);
-        c.b = &c.f->blocks.back();
+        Type *rt = c.f->ret;
+        /* 用了 result 的函数:返回值先进 result 槽,defer 之后再把槽里的值返回 */
+        if (c.src && c.src->uses_result && c.src->result) {
+            auto it = c.slots.find(c.src->result);
+            if (it == c.slots.end()) die("cir: result slot missing");
+            CirSlot rs = it->second;
+            if (n->lhs) {
+                if (rt && rt->kind == TY_STRUCT) {
+                    CirVal src = cir_expr(c, n->lhs);
+                    CirInstr &in = cir_emit(*c.b, CI_MEMCPY);
+                    in.a   = CirVal{-rs.id, ptr_to(rt)};
+                    in.b   = src;
+                    in.imm = rt->size;
+                } else {
+                    CirVal v = cir_cast_to(c, cir_expr(c, n->lhs), rt);
+                    CirInstr &in = cir_emit(*c.b, CI_STORE);
+                    in.slot = rs;
+                    in.a    = v;
+                }
+            }
+            cir_flush(c, 0);
+            if (rt && rt->kind == TY_STRUCT) {
+                c.b->term = CirBlock::T_RET;
+                c.b->retv = CirVal{-rs.id, rt};
+            } else {
+                CirVal out = cir_newval(*c.f, rt);
+                CirInstr &ld = cir_emit(*c.b, CI_LOAD);
+                ld.dst  = out;
+                ld.slot = rs;
+                c.b->term = CirBlock::T_RET;
+                c.b->retv = out;
+            }
+            cir_dead(c);
+            return;
+        }
+        if (n->lhs) {
+            CirVal v = cir_expr(c, n->lhs);
+            if (rt && rt->kind != TY_STRUCT) v = cir_cast_to(c, v, rt);
+            cir_flush(c, 0);                      /* 先展开所有 defer,再返回 */
+            if (rt && rt->kind == TY_STRUCT) {
+                c.b->term = CirBlock::T_RET;
+                c.b->retv = v;                 /* 聚合值:地址 */
+            } else {
+                c.b->term = CirBlock::T_RET;
+                c.b->retv = v;
+            }
+        } else {
+            cir_flush(c, 0);
+            c.b->term = CirBlock::T_RET_VOID;
+        }
+        cir_dead(c);
         return;
     }
 
     case ND_IF: {
-        CirVal cond = cir_expr(c, n->cond);
-        size_t idx = c.f->blocks.size();
-        std::string thenL = "if.then" + std::to_string(idx);
-        std::string elseL = "if.else" + std::to_string(idx);
-        std::string endL  = "if.end"  + std::to_string(idx);
+        CirVal cond = cir_cast_to(c, cir_expr(c, n->cond), &ty_i32);
+        std::string thenL = cir_label(c, "if.then");
+        std::string elseL = cir_label(c, "if.else");
+        std::string endL  = cir_label(c, "if.end");
 
         c.b->term     = CirBlock::T_BRANCH;
         c.b->cond     = cond;
@@ -365,8 +855,7 @@ static void cir_stmt(CirCtx &c, Node *n)
         CirBlock tb; tb.label = thenL; c.f->blocks.push_back(tb);
         c.b = &c.f->blocks.back();
         cir_stmt(c, n->then);
-        bool thenFalls = c.b->term == CirBlock::T_NONE;
-        if (thenFalls) { c.b->term = CirBlock::T_JUMP; c.b->target = endL; }
+        if (c.b->term == CirBlock::T_NONE) { c.b->term = CirBlock::T_JUMP; c.b->target = endL; }
 
         if (n->els) {
             CirBlock eb; eb.label = elseL; c.f->blocks.push_back(eb);
@@ -381,17 +870,16 @@ static void cir_stmt(CirCtx &c, Node *n)
     }
 
     case ND_WHILE: {
-        size_t idx = c.f->blocks.size();
-        std::string condL = "while.cond" + std::to_string(idx);
-        std::string bodyL = "while.body" + std::to_string(idx);
-        std::string endL  = "while.end"  + std::to_string(idx);
+        std::string condL = cir_label(c, "while.cond");
+        std::string bodyL = cir_label(c, "while.body");
+        std::string endL  = cir_label(c, "while.end");
 
         c.b->term   = CirBlock::T_JUMP;
         c.b->target = condL;
 
         CirBlock cb; cb.label = condL; c.f->blocks.push_back(cb);
         c.b = &c.f->blocks.back();
-        CirVal cond = cir_expr(c, n->cond);
+        CirVal cond = cir_cast_to(c, cir_expr(c, n->cond), &ty_i32);
         c.b->term    = CirBlock::T_BRANCH;
         c.b->cond    = cond;
         c.b->iftrue  = bodyL;
@@ -399,13 +887,117 @@ static void cir_stmt(CirCtx &c, Node *n)
 
         CirBlock bb; bb.label = bodyL; c.f->blocks.push_back(bb);
         c.b = &c.f->blocks.back();
+        c.brk.push_back(endL);
+        c.cont.push_back(condL);
+        c.loop_scope.push_back(c.dscopes.size());
         cir_stmt(c, n->then);
+        c.brk.pop_back();
+        c.cont.pop_back();
+        c.loop_scope.pop_back();
         if (c.b->term == CirBlock::T_NONE) { c.b->term = CirBlock::T_JUMP; c.b->target = condL; }
 
         CirBlock xb; xb.label = endL; c.f->blocks.push_back(xb);
         c.b = &c.f->blocks.back();
         return;
     }
+
+    case ND_FOR: {
+        std::string condL = cir_label(c, "for.cond");
+        std::string bodyL = cir_label(c, "for.body");
+        std::string stepL = cir_label(c, "for.step");
+        std::string endL  = cir_label(c, "for.end");
+
+        if (n->lhs) cir_stmt(c, n->lhs);
+        c.b->term   = CirBlock::T_JUMP;
+        c.b->target = condL;
+
+        CirBlock cb; cb.label = condL; c.f->blocks.push_back(cb);
+        c.b = &c.f->blocks.back();
+        if (n->cond) {
+            CirVal cond = cir_cast_to(c, cir_expr(c, n->cond), &ty_i32);
+            c.b->term    = CirBlock::T_BRANCH;
+            c.b->cond    = cond;
+            c.b->iftrue  = bodyL;
+            c.b->iffalse = endL;
+        } else {
+            c.b->term   = CirBlock::T_JUMP;
+            c.b->target = bodyL;
+        }
+
+        CirBlock bb; bb.label = bodyL; c.f->blocks.push_back(bb);
+        c.b = &c.f->blocks.back();
+        c.brk.push_back(endL);
+        c.cont.push_back(stepL);
+        c.loop_scope.push_back(c.dscopes.size());
+        cir_stmt(c, n->then);
+        c.brk.pop_back();
+        c.cont.pop_back();
+        c.loop_scope.pop_back();
+        if (c.b->term == CirBlock::T_NONE) { c.b->term = CirBlock::T_JUMP; c.b->target = stepL; }
+
+        CirBlock sb; sb.label = stepL; c.f->blocks.push_back(sb);
+        c.b = &c.f->blocks.back();
+        if (n->rhs) cir_expr(c, n->rhs);
+        c.b->term   = CirBlock::T_JUMP;
+        c.b->target = condL;
+
+        CirBlock xb; xb.label = endL; c.f->blocks.push_back(xb);
+        c.b = &c.f->blocks.back();
+        return;
+    }
+
+    case ND_DOWHILE: {
+        std::string bodyL = cir_label(c, "do.body");
+        std::string condL = cir_label(c, "do.cond");
+        std::string endL  = cir_label(c, "do.end");
+
+        c.b->term   = CirBlock::T_JUMP;
+        c.b->target = bodyL;
+
+        CirBlock bb; bb.label = bodyL; c.f->blocks.push_back(bb);
+        c.b = &c.f->blocks.back();
+        c.brk.push_back(endL);
+        c.cont.push_back(condL);
+        c.loop_scope.push_back(c.dscopes.size());
+        cir_stmt(c, n->then);
+        c.brk.pop_back();
+        c.cont.pop_back();
+        c.loop_scope.pop_back();
+        if (c.b->term == CirBlock::T_NONE) { c.b->term = CirBlock::T_JUMP; c.b->target = condL; }
+
+        CirBlock cb; cb.label = condL; c.f->blocks.push_back(cb);
+        c.b = &c.f->blocks.back();
+        CirVal cond = cir_cast_to(c, cir_expr(c, n->cond), &ty_i32);
+        c.b->term    = CirBlock::T_BRANCH;
+        c.b->cond    = cond;
+        c.b->iftrue  = bodyL;
+        c.b->iffalse = endL;
+
+        CirBlock xb; xb.label = endL; c.f->blocks.push_back(xb);
+        c.b = &c.f->blocks.back();
+        return;
+    }
+
+    case ND_BREAK:
+        if (c.brk.empty()) die("'break' outside a loop");
+        cir_flush(c, c.loop_scope.back());
+        c.b->term   = CirBlock::T_JUMP;
+        c.b->target = c.brk.back();
+        cir_dead(c);
+        return;
+
+    case ND_CONTINUE:
+        if (c.cont.empty()) die("'continue' outside a loop");
+        cir_flush(c, c.loop_scope.back());
+        c.b->term   = CirBlock::T_JUMP;
+        c.b->target = c.cont.back();
+        cir_dead(c);
+        return;
+
+    case ND_DEFER:
+        if (c.dscopes.empty()) die("defer outside a scope");
+        c.dscopes.back().push_back(n->lhs);
+        return;
 
     default:
         die("cir: statement kind %d not implemented yet", n->kind);
@@ -427,11 +1019,12 @@ static CirFunc *cir_build(Func *f)
     entry.label = "entry";
     cf.blocks.push_back(entry);
     /* 块用 &back() 取指针,后面 push_back 会让它失效 —— 预留容量兜住 */
-    cf.blocks.reserve(512);
+    cf.blocks.reserve(1024);
 
     CirCtx c;
     c.f = &cf;
     c.b = &cf.blocks[0];
+    c.src = f;
 
     /* 参数 -> 槽 */
     for (int i = 0; i < f->nparams; i++) {
@@ -439,26 +1032,56 @@ static CirFunc *cir_build(Func *f)
         cf.params.push_back(s);
         cf.slots.push_back(s);
     }
-    int pi = 0;
     for (Local *l = f->locals; l; l = l->next) {
         if (!l->name) continue;
-        bool is_param = false;
+        /* 参数按名字对号入座:f->locals 的顺序和参数顺序不一定一致 */
+        int pidx = -1;
         for (int i = 0; i < f->nparams; i++)
-            if (f->param_names && strcmp(l->name, f->param_names[i]) == 0) is_param = true;
-        if (is_param) {
-            if (pi < (int)cf.params.size()) c.slots[l] = cf.params[pi++];
+            if (f->param_names && f->param_names[i] && strcmp(l->name, f->param_names[i]) == 0) {
+                pidx = i;
+                break;
+            }
+        if (pidx >= 0) {
+            c.slots[l] = cf.params[pidx];
         } else {
-            CirSlot ls = cir_newslot(cf, l->ty, l->name);
+            /* static 局部变量:名字用解析器给的全局名(@stN) */
+            const char *snm = (l->is_static && l->ir) ? (l->ir + 1) : l->name;
+            CirSlot ls = cir_newslot(cf, l->ty, snm);
+            ls.is_global = l->is_static;
             cf.slots.push_back(ls);
             c.slots[l] = ls;
+        }
+    }
+
+    /* result 初值:二进制零(Nim 语义) */
+    if (f->uses_result && f->result) {
+        auto it = c.slots.find(f->result);
+        if (it != c.slots.end()) {
+            if (f->ret->kind == TY_STRUCT) {
+                CirInstr &in = cir_emit(*c.b, CI_MEMSET0);
+                in.a   = CirVal{-it->second.id, ptr_to(f->ret)};
+                in.imm = f->ret->size;
+            } else {
+                CirVal z = cir_num(c, 0, f->ret);
+                CirInstr &in = cir_emit(*c.b, CI_STORE);
+                in.slot = it->second;
+                in.a    = z;
+            }
         }
     }
 
     cir_stmt(c, f->body);
 
     if (c.b->term == CirBlock::T_NONE) {
-        if (f->ret->kind == TY_VOID) c.b->term = CirBlock::T_RET_VOID;
-        else {
+        if (f->ret->kind == TY_VOID) {
+            c.b->term = CirBlock::T_RET_VOID;
+        } else if (f->uses_result && f->result) {
+            /* 走到结尾 = return result */
+            Node fake;
+            memset(&fake, 0, sizeof fake);
+            fake.kind = ND_RETURN;
+            cir_stmt(c, &fake);
+        } else {
             CirVal z = cir_num(c, 0, f->ret);
             c.b->term = CirBlock::T_RET;
             c.b->retv = z;
@@ -475,7 +1098,6 @@ static std::unique_ptr<llvm::LLVMContext> g_ctx;
 static std::unique_ptr<llvm::Module>      g_mod;
 static llvm::IRBuilder<>                 *g_b;
 static std::map<const Type *, llvm::Type *> g_tymap;
-static std::map<const Func *, llvm::Function *> g_fnmap;
 
 static llvm::Type *api_type(Type *t)
 {
@@ -492,12 +1114,19 @@ static llvm::Type *api_type(Type *t)
     case TY_I64:  r = llvm::Type::getInt64Ty(*g_ctx); break;
     case TY_F32:  r = llvm::Type::getFloatTy(*g_ctx);  break;
     case TY_F64:  r = llvm::Type::getDoubleTy(*g_ctx); break;
-    case TY_PTR:  r = llvm::PointerType::get(*g_ctx, 0); break;
+    case TY_PTR:
+    case TY_FUNC: r = llvm::PointerType::get(*g_ctx, 0); break;
     case TY_ARRAY: r = llvm::ArrayType::get(api_type(t->base), (uint64_t)t->alen); break;
     case TY_STRUCT: {
         std::vector<llvm::Type *> fs;
         for (size_t i = 0; i < t->fields.size(); i++) fs.push_back(api_type(t->fields[i].ty));
-        r = llvm::StructType::create(*g_ctx, fs, t->name);
+        if (fs.empty()) fs.push_back(llvm::Type::getInt8Ty(*g_ctx));
+        {
+            const char *nm = t->sym ? t->sym : (t->name ? t->name : "anon");
+            /* const 参数是 Type 的浅拷贝;同样的结构体必须复用同一个 LLVM 类型。 */
+            r = llvm::StructType::getTypeByName(*g_ctx, nm);
+            if (!r) r = llvm::StructType::create(*g_ctx, fs, nm);
+        }
         break;
     }
     default: r = llvm::PointerType::get(*g_ctx, 0); break;
@@ -506,11 +1135,104 @@ static llvm::Type *api_type(Type *t)
     return r;
 }
 
+/* ---- MS x64 的 C ABI 降级(和文本后端的 abi_c_by_ref / abi_c_type 一一对应)
+ *   大小 1/2/4/8 的结构体 -> 当成同宽的整数(走寄存器)
+ *   其它大小             -> 调用方复制一份,传指针
+ * LLVM 后端是按 .ll 里 declare 的签名决定降级方式的,所以这一步必须由前端做。 */
+static bool api_abi_by_ref(Type *t)
+{
+    return is_c_struct(t) && t->size != 1 && t->size != 2 &&
+           t->size != 4 && t->size != 8;
+}
+
+static llvm::Type *api_abi_type(Type *t)
+{
+    if (!is_c_struct(t)) return api_type(t);
+    switch (t->size) {
+    case 1:  return llvm::Type::getInt8Ty(*g_ctx);
+    case 2:  return llvm::Type::getInt16Ty(*g_ctx);
+    case 4:  return llvm::Type::getInt32Ty(*g_ctx);
+    case 8:  return llvm::Type::getInt64Ty(*g_ctx);
+    default: return llvm::PointerType::get(*g_ctx, 0);
+    }
+}
+
+/* 全局变量的初值(源码里写了就用源码的,否则 0) */
+static llvm::Constant *api_global_init(GlobalVar &gd)
+{
+    llvm::Type *t = api_type(gd.ty);
+    if (gd.ty->kind == TY_ARRAY) {
+        auto *at = llvm::dyn_cast<llvm::ArrayType>(t);
+        std::vector<llvm::Constant *> els;
+        for (int k = 0; k < gd.ty->alen; k++) {
+            long long v = (size_t)k < gd.init_list.size() ? gd.init_list[k] : 0;
+            els.push_back(llvm::ConstantInt::get(api_type(gd.ty->base), (uint64_t)v, true));
+        }
+        if (at) return llvm::ConstantArray::get(at, els);
+    } else if (gd.ty->kind == TY_STRUCT) {
+        return llvm::Constant::getNullValue(t);
+    } else if (gd.ty->kind == TY_F64 || gd.ty->kind == TY_F32) {
+        double d = 0;
+        memcpy(&d, &gd.init, sizeof(d));
+        return llvm::ConstantFP::get(t, d);
+    } else if (gd.ty->kind == TY_PTR || gd.ty->kind == TY_FUNC) {
+        return llvm::Constant::getNullValue(t);
+    }
+    return llvm::ConstantInt::get(t, (uint64_t)gd.init, true);
+}
+
+static llvm::GlobalVariable *api_global(const char *name, Type *ty)
+{
+    if (llvm::GlobalVariable *g = g_mod->getNamedGlobal(name)) return g;
+
+    llvm::Constant *init = llvm::Constant::getNullValue(api_type(ty));
+    bool pub = false;
+    bool found = false;
+    for (size_t i = 0; i < g_global_defs.size(); i++) {
+        if (strcmp(g_global_defs[i].name, name) != 0) continue;
+        pub  = g_global_defs[i].is_public;
+        init = api_global_init(g_global_defs[i]);
+        found = true;
+        break;
+    }
+    if (!found) {
+        /* static 局部变量:初值在 g_statics 里 */
+        for (size_t i = 0; i < g_statics.size(); i++) {
+            const char *sn = g_statics[i].name;
+            if (sn && sn[0] == '@') sn++;
+            if (!sn || strcmp(sn, name) != 0) continue;
+            Type *st = g_statics[i].ty;
+            if (st->kind == TY_F64 || st->kind == TY_F32) {
+                double d = 0;
+                memcpy(&d, &g_statics[i].init, sizeof(d));
+                init = llvm::ConstantFP::get(api_type(st), d);
+            } else if (st->kind == TY_PTR || st->kind == TY_FUNC) {
+                init = llvm::Constant::getNullValue(api_type(st));
+            } else {
+                init = llvm::ConstantInt::get(api_type(st), (uint64_t)g_statics[i].init, true);
+            }
+            break;
+        }
+    }
+    auto *gv = new llvm::GlobalVariable(
+        *g_mod, api_type(ty), false,
+        pub ? llvm::GlobalValue::ExternalLinkage : llvm::GlobalValue::InternalLinkage,
+        init, name);
+    return gv;
+}
+
 static void cir_lower(CirFunc &f, Func *src)
 {
+    /* C struct 在所有函数里都按 C ABI 发;class/interface 仍用 LLVM 聚合值 */
+    bool sret = f.ret && api_abi_by_ref(f.ret);
+
     std::vector<llvm::Type *> pt;
-    for (size_t i = 0; i < f.params.size(); i++) pt.push_back(api_type(f.params[i].ty));
-    auto *ftype = llvm::FunctionType::get(api_type(f.ret), pt, src ? src->variadic : false);
+    if (sret) pt.push_back(llvm::PointerType::get(*g_ctx, 0));
+    for (size_t i = 0; i < f.params.size(); i++)
+        pt.push_back(api_abi_type(f.params[i].ty));
+    auto *ftype = llvm::FunctionType::get(
+        sret ? llvm::Type::getVoidTy(*g_ctx) : api_abi_type(f.ret),
+        pt, src ? src->variadic : false);
     /* 可能已有同名"声明"(之前某次调用先建了它),复用,不要再 Create */
     llvm::Function *fn = f.ir_name ? g_mod->getFunction(f.ir_name) : nullptr;
     if (fn) {
@@ -519,7 +1241,6 @@ static void cir_lower(CirFunc &f, Func *src)
     } else {
         fn = llvm::Function::Create(ftype, llvm::Function::ExternalLinkage, f.ir_name, g_mod.get());
     }
-    if (src) g_fnmap[src] = fn;
 
     /* 所有块先建出来,便于前向引用 */
     std::map<std::string, llvm::BasicBlock *> bbs;
@@ -528,65 +1249,79 @@ static void cir_lower(CirFunc &f, Func *src)
         bbs[f.blocks[i].label] = llvm::BasicBlock::Create(*g_ctx, f.blocks[i].label, fn);
     }
 
-    /* 槽 -> alloca(放在 entry 最前面) */
     llvm::BasicBlock *entryBB = bbs[f.blocks[0].label];
     g_b->SetInsertPoint(entryBB);
+
+    /* 槽表:每个槽的类型和归属(参数/局部/全局) */
+    std::map<int, CirSlot> slotinfo;
+    for (size_t i = 0; i < f.slots.size(); i++) slotinfo[f.slots[i].id] = f.slots[i];
+
     std::map<int, llvm::AllocaInst *> slotmap;
-    for (size_t i = 0; i < f.blocks.size(); i++) {
-        for (size_t j = 0; j < f.blocks[i].instrs.size(); j++) {
-            const CirInstr &in = f.blocks[i].instrs[j];
-            if (in.op == CI_LOAD || in.op == CI_STORE) {
-                if (!slotmap.count(in.slot.id)) {
-                    auto *a = g_b->CreateAlloca(api_type(in.slot.ty), nullptr,
-                                                in.slot.name ? in.slot.name : "");
-                    slotmap[in.slot.id] = a;
-                }
+
+    auto alloc_at_entry = [&](llvm::Type *t, const char *name) -> llvm::AllocaInst * {
+        llvm::BasicBlock *save = g_b->GetInsertBlock();
+        g_b->SetInsertPoint(entryBB, entryBB->begin());
+        auto *a = g_b->CreateAlloca(t, nullptr, name ? name : "");
+        g_b->SetInsertPoint(save);
+        return a;
+    };
+
+    /* 槽 -> alloca(全部提前分配:取过地址的槽也必须存在) */
+    for (size_t i = 0; i < f.slots.size(); i++) {
+        const CirSlot &s = f.slots[i];
+        if (s.is_global) continue;
+        llvm::Type *st = api_type(s.ty);
+        if (!st->isSized()) st = g_b->getInt32Ty();
+        slotmap[s.id] = alloc_at_entry(st, s.name);
+    }
+
+    /* 参数存进对应槽 */
+    llvm::Value *sret_ptr = nullptr;
+    {
+        auto argit = fn->arg_begin();
+        if (sret) { sret_ptr = &*argit; ++argit; }
+        for (size_t i = 0; i < f.params.size(); i++) {
+            llvm::Value *av = &*argit;
+            ++argit;
+            auto it = slotmap.find(f.params[i].id);
+            if (it == slotmap.end()) continue;
+            Type *ptype = f.params[i].ty;
+            if (is_c_struct(ptype)) {
+                if (api_abi_by_ref(ptype))
+                    g_b->CreateMemCpy(it->second, llvm::MaybeAlign(1), av, llvm::MaybeAlign(1),
+                                      llvm::ConstantInt::get(g_b->getInt64Ty(),
+                                                             (uint64_t)ptype->size));
+                else
+                    g_b->CreateStore(av, it->second);
+            } else {
+                g_b->CreateStore(av, it->second);
             }
         }
     }
-    /* 参数存进对应槽(参数槽 id 从 1 开始,和 cf.params 顺序一致) */
-    {
-        auto argit = fn->arg_begin();
-        for (size_t i = 0; i < f.params.size(); i++, ++argit) {
-            auto it = slotmap.find(f.params[i].id);
-            if (it != slotmap.end()) g_b->CreateStore(&*argit, it->second);
-        }
-    }
 
-    /* 值是"函数作用域":CIR 里定义支配使用,跨块引用合法。
-     * 之前放在块里,跨块查不到就静默拿到 nullptr,CreateCall 直接崩。 */
+    /* 值是"函数作用域":CIR 里定义支配使用,跨块引用合法。 */
     std::map<int, llvm::Value *> vals;
-    auto getval = [&](CirVal v) -> llvm::Value * {
-        /* 负 id = 槽的地址(ref(x) 的结果),直接查槽 */
-        if (v.id < 0) {
-            auto it3 = slotmap.find(-v.id);
-            if (it3 == slotmap.end())
-                die("cir: slot %d used but never allocated", -v.id);
-            return it3->second;
-        }
-        auto it2 = vals.find(v.id);
-        if (it2 == vals.end() || !it2->second)
-            die("cir: %%t%d used but never defined", v.id);
-        return it2->second;
+
+    auto slot_ptr = [&](const CirSlot &s) -> llvm::Value * {
+        if (s.is_global) return api_global(s.name ? s.name : "g", s.ty);
+        auto it = slotmap.find(s.id);
+        if (it != slotmap.end()) return it->second;
+        auto *a = alloc_at_entry(api_type(s.ty ? s.ty : &ty_i32), s.name);
+        slotmap[s.id] = a;
+        return a;
     };
 
-    /* 槽的 alloca:参数没有 CI_ALLOCA,所以这里惰性补上 */
-    auto getslot = [&](CirSlot s) -> llvm::AllocaInst * {
-        auto it2 = slotmap.find(s.id);
-        if (it2 != slotmap.end()) return it2->second;
-        llvm::BasicBlock *save = g_b->GetInsertBlock();
-        g_b->SetInsertPoint(entryBB, entryBB->begin());
-        /* 类型缺失(比如还没解析到)时兜底成 i32,不要生成 alloca void */
-        llvm::Type *st = api_type(s.ty);
-        if (!st || !st->isSized()) {
-            fprintf(stderr, "clasp: warning: slot '%s' has no usable type, using i32\n",
-                    s.name ? s.name : "?");
-            st = g_b->getInt32Ty();
+    auto getval = [&](CirVal v) -> llvm::Value * {
+        if (v.id < 0) {                       /* 负 id = 槽的地址 */
+            int sid = -v.id;
+            auto si = slotinfo.find(sid);
+            if (si != slotinfo.end()) return slot_ptr(si->second);
+            die("cir: slot %d used but never allocated", sid);
         }
-        auto *a = g_b->CreateAlloca(st, nullptr, s.name ? s.name : "");
-        slotmap[s.id] = a;
-        g_b->SetInsertPoint(save);
-        return a;
+        auto it = vals.find(v.id);
+        if (it == vals.end() || !it->second)
+            die("cir: %%t%d used but never defined", v.id);
+        return it->second;
     };
 
     for (size_t bi = 0; bi < f.blocks.size(); bi++) {
@@ -598,58 +1333,176 @@ static void cir_lower(CirFunc &f, Func *src)
         for (size_t ii = 0; ii < b.instrs.size(); ii++) {
             CirInstr &in = b.instrs[ii];
             switch (in.op) {
-            case CI_CONST:
-                vals[in.dst.id] = llvm::ConstantInt::get(api_type(in.dst.ty), (uint64_t)in.imm, true);
+            case CI_CONST: {
+                llvm::Type *t = api_type(in.dst.ty);
+                llvm::Value *v = nullptr;
+                if (in.dst.ty && in.dst.ty->kind == TY_PTR)
+                    v = llvm::ConstantPointerNull::get(llvm::cast<llvm::PointerType>(t));
+                else if (in.dst.ty && (in.dst.ty->kind == TY_F32 || in.dst.ty->kind == TY_F64))
+                    v = llvm::ConstantFP::get(t, in.fimm);
+                else
+                    v = llvm::ConstantInt::get(t, (uint64_t)in.imm, true);
+                vals[in.dst.id] = v;
                 break;
+            }
             case CI_LOAD:
-                vals[in.dst.id] = g_b->CreateLoad(api_type(in.dst.ty), getslot(in.slot),
+                vals[in.dst.id] = g_b->CreateLoad(api_type(in.dst.ty),
+                                                  slot_ptr(in.slot),
                                                   in.slot.name ? in.slot.name : "");
                 break;
             case CI_STORE:
-                g_b->CreateStore(getval(in.a), getslot(in.slot));
+                g_b->CreateStore(getval(in.a), slot_ptr(in.slot));
+                break;
+
+            case CI_LOADP:
+                vals[in.dst.id] = g_b->CreateLoad(api_type(in.dst.ty), getval(in.a));
+                break;
+            case CI_STOREP:
+                g_b->CreateStore(getval(in.a), getval(in.b));
                 break;
 
             /* 字符串常量:变成一个全局常量,用它的指针 */
-            case CI_MOVE:
-                if (in.strid >= 0) {
-                    llvm::GlobalVariable *gv = g_b->CreateGlobalString(
-                        g_cir_strings[(size_t)in.strid].c_str(), "str");
-                    vals[in.dst.id] = gv;
-                } else {
-                    vals[in.dst.id] = getval(in.a);
-                }
+            case CI_STR: {
+                llvm::GlobalVariable *gv = g_b->CreateGlobalString(
+                    g_cir_strings[(size_t)in.strid].c_str(), "str");
+                vals[in.dst.id] = gv;
                 break;
+            }
 
-            /* 函数调用:目标还没定义就按实参类型现造一个声明 */
+            /* 函数调用:目标还没定义就按声明的形参类型现造一个声明 */
             case CI_CALL: {
                 std::vector<llvm::Value *> av;
-                for (size_t k = 0; k < in.args.size(); k++) av.push_back(getval(in.args[k]));
+                std::vector<llvm::Type *> at;
+                size_t nfixed = in.callee_params.size();
+                for (size_t k = 0; k < in.args.size(); k++) {
+                    llvm::Value *v = getval(in.args[k]);
+                    Type *at0 = in.args[k].ty;
+                    Type *pt  = (k < nfixed) ? in.callee_params[k] : at0;
+                    if (at0 && at0->kind == TY_STRUCT) {
+                        /* 聚合实参:先落到临时,再按 C ABI 取(整数或指针) */
+                        llvm::Value *agg = g_b->CreateLoad(api_type(at0), v);
+                        if (is_c_struct(at0)) {
+                            auto *slot = alloc_at_entry(api_type(at0), "arg");
+                            g_b->CreateStore(agg, slot);
+                            v = api_abi_by_ref(pt) ? (llvm::Value *)slot
+                                                   : g_b->CreateLoad(api_abi_type(pt), slot);
+                        } else v = agg;
+                    }
+                    av.push_back(v);
+                }
+
+                /* C struct 按 C ABI 降级;class/interface 仍是聚合值 */
+                Type *rt = in.callee_ret;
+                bool sret = rt && api_abi_by_ref(rt);
+                for (size_t k = 0; k < in.callee_params.size(); k++)
+                    at.push_back(api_abi_type(in.callee_params[k]));
+                if (sret) at.insert(at.begin(), llvm::PointerType::get(*g_ctx, 0));
 
                 llvm::Function *callee = in.callee ? g_mod->getFunction(in.callee) : nullptr;
                 if (!callee) {
-                    std::vector<llvm::Type *> at;
-                    if (!in.callee_params.empty()) {
-                        /* 有声明:按声明的形参类型 + 变参标记 */
-                        for (size_t k = 0; k < in.callee_params.size(); k++)
-                            at.push_back(api_type(in.callee_params[k]));
-                    } else {
-                        for (size_t k = 0; k < av.size(); k++) at.push_back(av[k]->getType());
-                    }
-                    auto *ft = llvm::FunctionType::get(api_type(in.callee_ret), at,
+                    std::vector<llvm::Type *> decl_at = at;
+                    if (decl_at.empty())
+                        for (size_t k = 0; k < av.size(); k++) decl_at.push_back(av[k]->getType());
+                    llvm::Type *lret = sret ? llvm::Type::getVoidTy(*g_ctx)
+                                            : api_abi_type(rt);
+                    auto *ft = llvm::FunctionType::get(lret, decl_at,
                                                        in.callee_variadic);
                     callee = llvm::Function::Create(ft, llvm::Function::ExternalLinkage,
                                                     in.callee ? in.callee : "", g_mod.get());
                 }
+
+                if (sret) {
+                    auto *tmp = alloc_at_entry(api_type(rt), "agg");
+                    std::vector<llvm::Value *> all;
+                    all.push_back(tmp);
+                    all.insert(all.end(), av.begin(), av.end());
+                    g_b->CreateCall(callee, all);
+                    vals[in.dst.id] = tmp;
+                    break;
+                }
                 llvm::Value *r = g_b->CreateCall(callee, av);
-                if (in.dst.ty && in.dst.ty->kind != TY_VOID) vals[in.dst.id] = r;
+                if (in.dst.ty && in.dst.ty->kind == TY_STRUCT) {
+                    auto *tmp = alloc_at_entry(api_type(in.dst.ty), "agg");
+                    g_b->CreateStore(r, tmp);
+                    vals[in.dst.id] = tmp;
+                } else if (in.dst.ty && in.dst.ty->kind != TY_VOID) {
+                    vals[in.dst.id] = r;
+                }
                 break;
             }
+
+            /* 通过函数指针调用 */
+            case CI_ICALL: {
+                std::vector<llvm::Value *> av;
+                for (size_t k = 0; k < in.args.size(); k++) {
+                    llvm::Value *v = getval(in.args[k]);
+                    Type *at0 = in.args[k].ty;
+                    Type *pt = (k < in.callee_params.size()) ? in.callee_params[k] : at0;
+                    if (at0 && at0->kind == TY_STRUCT) {
+                        llvm::Value *agg = g_b->CreateLoad(api_type(at0), v);
+                        if (is_c_struct(at0)) {
+                            auto *slot = alloc_at_entry(api_type(at0), "arg");
+                            g_b->CreateStore(agg, slot);
+                            v = api_abi_by_ref(pt) ? (llvm::Value *)slot
+                                                   : g_b->CreateLoad(api_abi_type(pt), slot);
+                        } else v = agg;
+                    }
+                    av.push_back(v);
+                }
+                Type *rt = in.callee_ret;
+                bool sret = rt && api_abi_by_ref(rt);
+                std::vector<llvm::Type *> at;
+                if (sret) at.push_back(llvm::PointerType::get(*g_ctx, 0));
+                for (size_t k = 0; k < in.callee_params.size(); k++)
+                    at.push_back(api_abi_type(in.callee_params[k]));
+                auto *ft = llvm::FunctionType::get(sret ? llvm::Type::getVoidTy(*g_ctx)
+                                                        : api_abi_type(rt),
+                                                   at, in.callee_variadic);
+                if (sret) {
+                    auto *tmp = alloc_at_entry(api_type(rt), "agg");
+                    std::vector<llvm::Value *> all;
+                    all.push_back(tmp);
+                    all.insert(all.end(), av.begin(), av.end());
+                    g_b->CreateCall(ft, getval(in.a), all);
+                    vals[in.dst.id] = tmp;
+                } else {
+                    llvm::Value *r = g_b->CreateCall(ft, getval(in.a), av);
+                    if (in.dst.ty && in.dst.ty->kind == TY_STRUCT) {
+                        auto *tmp = alloc_at_entry(api_type(in.dst.ty), "agg");
+                        g_b->CreateStore(r, tmp);
+                        vals[in.dst.id] = tmp;
+                    } else if (in.dst.ty && in.dst.ty->kind != TY_VOID) {
+                        vals[in.dst.id] = r;
+                    }
+                }
+                break;
+            }
+
+            case CI_FNADDR: {
+                const char *nm = in.callee ? in.callee : "";
+                llvm::Function *fn2 = g_mod->getFunction(nm);
+                if (!fn2) {
+                    /* 函数符号的签名要按 C ABI 降级,和它的定义/调用一致 */
+                    bool sret = in.callee_ret && api_abi_by_ref(in.callee_ret);
+                    std::vector<llvm::Type *> at;
+                    if (sret) at.push_back(llvm::PointerType::get(*g_ctx, 0));
+                    for (size_t k = 0; k < in.callee_params.size(); k++)
+                        at.push_back(api_abi_type(in.callee_params[k]));
+                    llvm::Type *lret = sret ? llvm::Type::getVoidTy(*g_ctx)
+                                            : api_abi_type(in.callee_ret);
+                    auto *ft = llvm::FunctionType::get(lret, at, in.callee_variadic);
+                    fn2 = llvm::Function::Create(ft, llvm::Function::ExternalLinkage, nm, g_mod.get());
+                }
+                vals[in.dst.id] = fn2;
+                break;
+            }
+
             case CI_BINOP: {
                 llvm::Value *x = getval(in.a), *y = getval(in.b);
                 llvm::Value *r = nullptr;
-                bool un = type_is_unsigned(in.dst.ty);
-                /* 浮点用 fadd/fsub/fmul/fdiv,整数才用 add/sub/mul/sdiv… */
-                if (in.dst.ty->kind == TY_F32 || in.dst.ty->kind == TY_F64) {
+                Type *t = in.dst.ty ? in.dst.ty : in.a.ty;
+                bool un = type_is_unsigned(t);
+                if (cir_fp(t)) {
                     switch (in.bop) {
                     case ND_ADD: r = g_b->CreateFAdd(x, y, "fadd"); break;
                     case ND_SUB: r = g_b->CreateFSub(x, y, "fsub"); break;
@@ -674,18 +1527,22 @@ static void cir_lower(CirFunc &f, Func *src)
                 vals[in.dst.id] = r;
                 break;
             }
-            /* 成员/下标:一条 GEP */
+
+            case CI_NOT:
+                vals[in.dst.id] = g_b->CreateNot(getval(in.a), "not");
+                break;
+
+            /* 字段/下标:一条 GEP */
             case CI_GEP: {
                 llvm::Value *base = getval(in.a);
                 llvm::Value *r = nullptr;
                 if (in.index >= 0) {
-                    Type *st = in.dst.ty->base;
-                    r = g_b->CreateStructGEP(api_type(st), base, (unsigned)in.index, "member");
+                    r = g_b->CreateStructGEP(api_type(in.gep_ty), base, (unsigned)in.index, "member");
                 } else {
                     llvm::Value *idx = getval(in.b);
                     if (!idx->getType()->isIntegerTy(64))
                         idx = g_b->CreateSExt(idx, g_b->getInt64Ty());
-                    r = g_b->CreateGEP(api_type(in.dst.ty->base), base, idx, "index");
+                    r = g_b->CreateGEP(api_type(in.gep_ty), base, idx, "index");
                 }
                 vals[in.dst.id] = r;
                 break;
@@ -702,7 +1559,9 @@ static void cir_lower(CirFunc &f, Func *src)
                 case CV_SEXT:     r = g_b->CreateSExt(x, to); break;
                 case CV_BITCAST:  r = g_b->CreateBitCast(x, to); break;
                 case CV_FPTOSI:   r = g_b->CreateFPToSI(x, to); break;
+                case CV_FPTOUI:   r = g_b->CreateFPToUI(x, to); break;
                 case CV_SITOFp:   r = g_b->CreateSIToFP(x, to); break;
+                case CV_UITOFp:   r = g_b->CreateUIToFP(x, to); break;
                 case CV_PTRTOINT: r = g_b->CreatePtrToInt(x, to); break;
                 case CV_INTTOPTR: r = g_b->CreateIntToPtr(x, to); break;
                 case CV_FPTRUNC:  r = g_b->CreateFPTrunc(x, to); break;
@@ -713,29 +1572,77 @@ static void cir_lower(CirFunc &f, Func *src)
             }
 
             case CI_CMP: {
-                llvm::Value *x = vals[in.a.id], *y = vals[in.b.id];
-                bool un = type_is_unsigned(in.a.ty);
+                llvm::Value *x = getval(in.a), *y = getval(in.b);
+                bool isfp = cir_fp(in.a.ty);
+                bool un = isfp ? false : (in.a.ty && in.a.ty->kind == TY_PTR
+                                              ? true : type_is_unsigned(in.a.ty));
                 llvm::Value *c = nullptr;
-                switch (in.bop) {
-                case ND_EQ: c = g_b->CreateICmpEQ(x, y); break;
-                case ND_NE: c = g_b->CreateICmpNE(x, y); break;
-                case ND_LT: c = un ? g_b->CreateICmpULT(x, y) : g_b->CreateICmpSLT(x, y); break;
-                case ND_LE: c = un ? g_b->CreateICmpULE(x, y) : g_b->CreateICmpSLE(x, y); break;
-                case ND_GT: c = un ? g_b->CreateICmpUGT(x, y) : g_b->CreateICmpSGT(x, y); break;
-                default:    c = un ? g_b->CreateICmpUGE(x, y) : g_b->CreateICmpSGE(x, y); break;
+                if (isfp) {
+                    switch (in.bop) {
+                    case ND_EQ: c = g_b->CreateFCmpOEQ(x, y); break;
+                    case ND_NE: c = g_b->CreateFCmpONE(x, y); break;
+                    case ND_LT: c = g_b->CreateFCmpOLT(x, y); break;
+                    case ND_LE: c = g_b->CreateFCmpOLE(x, y); break;
+                    case ND_GT: c = g_b->CreateFCmpOGT(x, y); break;
+                    default:    c = g_b->CreateFCmpOGE(x, y); break;
+                    }
+                } else {
+                    switch (in.bop) {
+                    case ND_EQ: c = g_b->CreateICmpEQ(x, y); break;
+                    case ND_NE: c = g_b->CreateICmpNE(x, y); break;
+                    case ND_LT: c = un ? g_b->CreateICmpULT(x, y) : g_b->CreateICmpSLT(x, y); break;
+                    case ND_LE: c = un ? g_b->CreateICmpULE(x, y) : g_b->CreateICmpSLE(x, y); break;
+                    case ND_GT: c = un ? g_b->CreateICmpUGT(x, y) : g_b->CreateICmpSGT(x, y); break;
+                    default:    c = un ? g_b->CreateICmpUGE(x, y) : g_b->CreateICmpSGE(x, y); break;
+                    }
                 }
-                vals[in.dst.id] = g_b->CreateZExt(c, g_b->getInt32Ty(), "bool");
+                vals[in.dst.id] = g_b->CreateZExt(c, api_type(in.dst.ty), "bool");
                 break;
             }
+
+            case CI_ALLOCA:
+                vals[in.dst.id] = alloc_at_entry(api_type(in.dst.ty), "tmp");
+                break;
+
+            case CI_MEMCPY: {
+                llvm::Value *d = getval(in.a);
+                llvm::Value *s = getval(in.b);
+                g_b->CreateMemCpy(d, llvm::MaybeAlign(1), s, llvm::MaybeAlign(1),
+                                  llvm::ConstantInt::get(g_b->getInt64Ty(), (uint64_t)in.imm));
+                break;
+            }
+            case CI_MEMSET0: {
+                llvm::Value *d = getval(in.a);
+                g_b->CreateMemSet(d, llvm::ConstantInt::get(g_b->getInt8Ty(), 0),
+                                  llvm::ConstantInt::get(g_b->getInt64Ty(), (uint64_t)in.imm),
+                                  llvm::MaybeAlign(1));
+                break;
+            }
+
             default:
                 die("cir: instruction %d not lowered yet", (int)in.op);
             }
         }
 
         switch (b.term) {
-        case CirBlock::T_RET:
-            g_b->CreateRet(vals[b.retv.id]);
+        case CirBlock::T_RET: {
+            llvm::Value *v = getval(b.retv);
+            if (f.ret && f.ret->kind == TY_STRUCT) {
+                if (is_c_struct(f.ret) && sret) {
+                    g_b->CreateMemCpy(sret_ptr, llvm::MaybeAlign(1), v, llvm::MaybeAlign(1),
+                                      llvm::ConstantInt::get(g_b->getInt64Ty(),
+                                                             (uint64_t)f.ret->size));
+                    g_b->CreateRetVoid();
+                } else if (is_c_struct(f.ret)) {
+                    g_b->CreateRet(g_b->CreateLoad(api_abi_type(f.ret), v));
+                } else {
+                    g_b->CreateRet(g_b->CreateLoad(api_type(f.ret), v));
+                }
+            } else {
+                g_b->CreateRet(v);
+            }
             break;
+        }
         case CirBlock::T_RET_VOID:
             g_b->CreateRetVoid();
             break;
@@ -743,14 +1650,60 @@ static void cir_lower(CirFunc &f, Func *src)
             g_b->CreateBr(bbs[b.target]);
             break;
         case CirBlock::T_BRANCH: {
-            llvm::Value *c = vals[b.cond.id];
-            llvm::Value *cc = g_b->CreateICmpNE(c, llvm::ConstantInt::get(c->getType(), 0), "ifcond");
-            g_b->CreateCondBr(cc, bbs[b.iftrue], bbs[b.iffalse]);
+            llvm::Value *c = getval(b.cond);
+            if (!c->getType()->isIntegerTy(1))
+                c = g_b->CreateICmpNE(c, llvm::ConstantInt::get(c->getType(), 0), "ifcond");
+            g_b->CreateCondBr(c, bbs[b.iftrue], bbs[b.iffalse]);
             break;
         }
         default:
             break;
         }
+    }
+}
+
+/* ---- interface:每个 (Interface, Type) 一张 vtable + 一个 as 函数 ---- */
+static void emit_impls_api(void)
+{
+    for (ImplGen *g = g_impls; g; g = g->next) {
+        Type *it = find_class(g->iface);
+        if (!it) continue;
+
+        std::vector<llvm::Constant *> fns;
+        bool ok = true;
+        for (int i = 0; i < it->imeths.size(); i++) {
+            char *fn = sym3(g->type_seg, g->iface, it->imeths[i].name);
+            llvm::Function *f = g_mod->getFunction(fn);
+            if (!f) { ok = false; break; }
+            fns.push_back(f);
+        }
+        if (!ok) die("impl %s for %s is missing a method", g->iface, g->type);
+
+        auto *arrTy = llvm::ArrayType::get(llvm::PointerType::get(*g_ctx, 0), fns.size());
+        auto *vt = new llvm::GlobalVariable(*g_mod, arrTy, true,
+                                            llvm::GlobalValue::PrivateLinkage,
+                                            llvm::ConstantArray::get(arrTy, fns),
+                                            g->vtbl_name);
+
+        std::string asName = fmt("%s_as_%s", g->type, g->iface);
+        Func *asfn = find_func(asName.c_str());
+        std::string asSym = (asfn && asfn->ir_name) ? asfn->ir_name : asName;
+        llvm::Function *asf = g_mod->getFunction(asSym);
+        if (!asf) {
+            auto *ft = llvm::FunctionType::get(api_type(it),
+                                               {llvm::PointerType::get(*g_ctx, 0)}, false);
+            asf = llvm::Function::Create(ft, llvm::Function::ExternalLinkage, asSym, g_mod.get());
+        }
+        if (asf->empty()) {
+            auto *bb = llvm::BasicBlock::Create(*g_ctx, "entry", asf);
+            g_b->SetInsertPoint(bb);
+            llvm::Value *v0 = llvm::PoisonValue::get(api_type(it));
+            llvm::Value *s0 = g_b->CreateInsertValue(v0, &*asf->arg_begin(), 0);
+            llvm::Value *vtp = g_b->CreateConstGEP2_64(arrTy, vt, 0, 0);
+            llvm::Value *s1 = g_b->CreateInsertValue(s0, vtp, 1);
+            g_b->CreateRet(s1);
+        }
+        asf->setLinkage(llvm::GlobalValue::InternalLinkage);
     }
 }
 
@@ -785,6 +1738,21 @@ static void emit_program_api(void)
     g_mod->setTargetTriple(llvm::Triple("x86_64-pc-windows-msvc"));
     g_b = new llvm::IRBuilder<>(*g_ctx);
     for (size_t i = 0; i < order.size(); i++) cir_lower(g_cir.funcs[order[i].first], order[i].second);
+    /* 和文本后端保持一致:非 public、非 extern "C"、非方法、非 main 的函数是内部链接。
+     * 调用点可能先建过 External 的声明,所以统一在 lowering 之后改一次。 */
+    for (Func *f = g_funcs; f; f = f->next) {
+        llvm::Function *fn = g_mod->getFunction(f->ir_name);
+        if (!fn) continue;
+        if (f->is_inline) fn->addFnAttr(llvm::Attribute::AlwaysInline);
+        if (f->is_pure)        fn->setDoesNotAccessMemory();
+        else if (f->is_readonly) fn->setOnlyReadsMemory();
+        if (!f->body) continue;
+        bool hidden = !f->is_public && !f->is_extern && !f->is_c_abi &&
+                      strcmp(f->name, "main") != 0;
+        if (!hidden) continue;
+        fn->setLinkage(llvm::GlobalValue::InternalLinkage);
+    }
+    emit_impls_api();
 
     /* 4) 验证 */
     std::string err;

@@ -1,17 +1,17 @@
 package control;
 
-extern int printf(ref char fmt, ...);
+extern "C" printf(const fmt: ref char, ...) -> int;
 
-int main(void)
+func main() -> int
 {
-    int a[8];
-    int i;
+    var a: int[8];
+    var i: int;
     for (i = 0; i < 8; i = i + 1) {
         a[i] = i * 3;
     }
 
-    int s = 0;
-    for (int k = 0; k < 8; k = k + 1) {
+    var s: int = 0;
+    for (var k: int = 0; k < 8; k = k + 1) {
         if (a[k] > 15) { break; }
         if (a[k] == 0) { continue; }
         s = s + a[k];

@@ -1,0 +1,3 @@
+package bad_pure_interface_method;
+
+interface I { @[pure] func m(const this) -> int; };

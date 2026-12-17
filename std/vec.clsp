@@ -1,63 +1,62 @@
-/* std/vec.clsp —— 动态数组
- * namespace vec:vec::push / vec::get / vec::len
- * 布局抄 C++ vector:begin/end/limit 三个指针,不冗余。 */
+#pragma once
+/* std/vec.clsp —— 泛型动态数组
+ *   v: Vec<int>; v.init(4); v.push(1); v.get(0); v.len(); v.clear(); v.free_vec();
+ * 布局和 C++ vector 一样:begin/end/limit 三个指针,不冗余。
+ * 元素按字节复制(没有析构/移动语义),T 应当是 POD。 */
 
-extern "C" malloc(n: long) -> ref void;
-extern "C" realloc(p: ref void, n: long) -> ref void;
-extern "C" free(p: ref void) -> void;
-extern "C" memcpy(d: ref void, s: ref void, n: long) -> ref void;
+extern "C" malloc(const n: long) -> ref void;
+extern "C" realloc(const p: ref void, const n: long) -> ref void;
+extern "C" free(const p: ref void) -> void;
 
-class Vec {
-    begin: ref byte;
-    end:   ref byte;
-    limit: ref byte;
-    esz:   long;
-};
+class Vec<T> {
+    begin: ref T;
+    end:   ref T;
+    limit: ref T;
 
-namespace vec {
-    func new(v: ref Vec, esz: long, cap: long) -> void {
+    func init(const this: ref Vec<T>, var cap: long) -> void {
         if (cap < 4) { cap = 4; }
-        n: long = cap * esz;
-        v.begin = (ref byte)malloc(n);
-        v.end   = v.begin;
-        v.limit = v.begin + n;
-        v.esz   = esz;
+        var n: long = cap * sizeof(T);
+        this.begin = (ref T)malloc(n);
+        this.end   = this.begin;
+        this.limit = this.begin + cap;
     }
 
-    func len(v: ref Vec) -> long { return (v.end - v.begin) / v.esz; }
+    func len(const this: ref Vec<T>) -> long { return this.end - this.begin; }
+    func cap(const this: ref Vec<T>) -> long { return this.limit - this.begin; }
 
-    func cap(v: ref Vec) -> long { return (v.limit - v.begin) / v.esz; }
+    /* 逻辑清空:长度归零,内存和容量不动 —— 和 C++ vector::clear 一样 */
+    func clear(const this: ref Vec<T>) -> void { this.end = this.begin; }
 
-    /* 元素大小未知,所以按字节复制 —— 这是类型擦除容器的唯一实现方式 */
-    func push(v: ref Vec, p: ref void) -> void {
-        if (v.end == v.limit) {
-            c: long    = cap(v);
-            nc: long   = c * 2;
-            used: long = v.end - v.begin;
-            nb: ref byte = (ref byte)realloc(v.begin, nc * v.esz);
-            v.begin = nb;
-            v.end   = nb + used;
-            v.limit = nb + nc * v.esz;
+    func push(const this: ref Vec<T>, const x: T) -> void {
+        if (this.end == this.limit) {
+            var used: long = this.end - this.begin;
+            var c: long = this.limit - this.begin;
+            var nc: long = c * 2;
+            var nb: ref T = (ref T)realloc(this.begin, nc * sizeof(T));
+            this.begin = nb;
+            this.end   = nb + used;
+            this.limit = nb + nc;
         }
-        memcpy(v.end, p, v.esz);
-        v.end = v.end + v.esz;
+        this.end[0] = x;
+        this.end = this.end + 1;
     }
 
-    func get(v: ref Vec, i: long) -> ref void { return v.begin + i * v.esz; }
+    func get(const this: ref Vec<T>, const i: long) -> T { return this.begin[i]; }
+    func set(const this: ref Vec<T>, const i: long, const x: T) -> void { this.begin[i] = x; }
 
-    func free_vec(v: ref Vec) -> void {
-        free(v.begin);
-        v.begin = null;
-        v.end   = null;
-        v.limit = null;
+    /* 取元素地址:可以原地修改,也可以传给别人 */
+    func at(const this: ref Vec<T>, const i: long) -> ref T { return this.begin + i; }
+
+    func pop(const this: ref Vec<T>) -> T {
+        if (this.end == this.begin) { return this.begin[0]; }  /* 空:未定义,返回垃圾 */
+        this.end = this.end - 1;
+        return this.end[0];
     }
 
-    /* ---------- 类型安全的薄包装 ---------- */
-    func new_int(v: ref Vec) -> void { new(v, sizeof(int), 4); }
-    func push_int(v: ref Vec, x: int) -> void { push(v, ref(x)); }
-    func get_int(v: ref Vec, i: long) -> int { return deref((ref int)get(v, i)); }
-
-    func new_double(v: ref Vec) -> void { new(v, sizeof(double), 4); }
-    func push_double(v: ref Vec, x: double) -> void { push(v, ref(x)); }
-    func get_double(v: ref Vec, i: long) -> double { return deref((ref double)get(v, i)); }
-}
+    func free_vec(const this: ref Vec<T>) -> void {
+        free(this.begin);
+        this.begin = null;
+        this.end   = null;
+        this.limit = null;
+    }
+};

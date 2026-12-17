@@ -1,19 +1,19 @@
 package strings;
 
-extern int printf(ref char fmt, ...);
+extern "C" printf(const fmt: ref char, ...) -> int;
 
-int main(void)
+func main() -> int
 {
-    char msg[8];
+    var msg: char[8];
     msg[0] = 104;
     msg[1] = 105;
     msg[2] = 0;
     printf("%s\n", msg);
 
-    ref char p = "literal";
+    var p: ref char = "literal";
     printf("%s\n", p);
 
-    char name[6];
+    var name: char[6];
     name[0] = 97; name[1] = 98; name[2] = 99; name[3] = 0;
     printf("%s %d\n", name, (int)sizeof(name));
     return 0;

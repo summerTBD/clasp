@@ -1,0 +1,9 @@
+package bad_c_style_for_init;
+
+@[pure] func fill() -> int {
+    var a: int[4];
+    for (int i = 0; i < 4; ++i) {
+        a[i] = i;
+    }
+    return a[0];
+}

@@ -1,0 +1,5 @@
+max=9
+max3=7
+show_max=9
+pmax=6
+larger=10

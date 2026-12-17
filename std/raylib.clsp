@@ -1,31 +1,17 @@
-/* std/raylib.clsp —— raylib 5.5 的声明层
+#pragma once
+/* std/raylib.clsp —— raylib 的声明层
  *
- * 结构体直接传给 C 函数:编译器会按 MS x64 的 C ABI 降级
- * (4/8 字节 -> 寄存器,其它 -> 传指针)。 */
+ * 内容全部由 tools/cbindgen.py 从 raylib.h 生成(std/raylib_gen.clsp),别手改。
+ * 重新生成:
+ *   python tools/cbindgen.py <raylib>/src/raylib.h -o std/raylib_gen.clsp
+ *
+ * 结构体按值传给 C 函数时,编译器会按 MS x64 的 C ABI 降级
+ * (1/2/4/8 字节 -> 寄存器,其它 -> 传指针,大返回值 -> sret)。 */
 
-struct Color    { r: byte; g: byte; b: byte; a: byte; };
-struct Vector2  { x: float; y: float; };
-struct Rectangle{ x: float; y: float; w: float; h: float; };
+#include "raylib_gen.clsp"
 
-extern "C" InitWindow(w: int, h: int, title: ref char) -> void;
-extern "C" CloseWindow() -> void;
-extern "C" WindowShouldClose() -> bool;
-extern "C" SetTargetFPS(fps: int) -> void;
-extern "C" GetTime() -> double;
-extern "C" SetRandomSeed(seed: uint32) -> void;
-extern "C" GetRandomValue(a: int, b: int) -> int;
-extern "C" GetFrameTime() -> float;
-
-extern "C" BeginDrawing() -> void;
-extern "C" EndDrawing() -> void;
-extern "C" ClearBackground(c: Color) -> void;
-extern "C" DrawRectangle(x: int, y: int, w: int, h: int, c: Color) -> void;
-extern "C" DrawText(text: ref char, x: int, y: int, size: int, c: Color) -> void;
-extern "C" IsKeyPressed(key: int) -> bool;
-extern "C" DrawFPS(x: int, y: int) -> void;
-
-/* 颜色构造 */
-func rgb(r: byte, g: byte, b: byte, a: byte) -> Color {
-    color: Color = {.r = r, .g = g, .b = b, .a = a};
+/* 方便:rgb(1,2,3,255) */
+func rgb(const r: byte, const g: byte, const b: byte, const a: byte) -> Color {
+    var color: Color = {.r = r, .g = g, .b = b, .a = a};
     return color;
 }

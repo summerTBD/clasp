@@ -1,0 +1,44 @@
+package nsclass;
+
+#include "std/libc.clsp"
+
+/* class/interface/generic class 都在 namespace 里:类型名带 ns$ 前缀,
+ * 必须在源码里用 ns::C / ns::Box<int> 引用;struct 则是全局原名。 */
+
+namespace ns {
+    interface Ord {
+        func cmp(const this, const other: Self) -> int;
+    };
+
+    class C {
+        x: int;
+        func get(const this: ref C) -> int { return this.x; }
+    };
+
+    impl Ord for C {
+        func cmp(const this: ref const C, const other: C) -> int { return this.x - other.x; }
+    };
+
+    class Box<T> {
+        v: T;
+        func set(const this: ref Box<T>, const x: T) -> void { this.v = x; }
+        func get(const this: ref Box<T>) -> T { return this.v; }
+    };
+
+    func max<T>(const a: T, const b: T) -> T where [T: Ord] {
+        if (a.cmp(b) < 0) { return b; }
+        return a;
+    }
+}
+
+func main() -> int {
+    var c: ns::C;
+    c.x = 4;
+    var d: ns::C;
+    d.x = 9;
+    m := ns::max(c, d);
+    var b: ns::Box<int>;
+    b.set(7);
+    printf("ns %d %d %d\n", c.get(), m.get(), b.get());
+    return 0;
+}

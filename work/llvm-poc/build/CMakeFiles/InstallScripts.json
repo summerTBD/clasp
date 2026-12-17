@@ -1,7 +1,0 @@
-{
-	"InstallScripts" : 
-	[
-		"D:/_project/clasp/work/llvm-poc/build/cmake_install.cmake"
-	],
-	"Parallel" : false
-}

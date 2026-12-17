@@ -1,0 +1,33 @@
+package player;
+
+/* Tiny command-line music player using miniaudio.
+ * Build: see examples/player/build.ps1 (it compiles the miniaudio objects first).
+ * Usage: player <audio-file> [volume 0-100] [loop 0|1]
+ */
+
+#include "std/libc.clsp"
+#include "std/miniaudio.clsp"
+
+extern "C" atoi(const s: ref char) -> int;
+
+func main(const argc: int, const argv: ref ref char) -> int {
+    if (argc < 2) {
+        printf("usage: player <audio-file> [volume 0-100] [loop 0|1]\n");
+        return 1;
+    }
+    var volume: int = 100;
+    var loop: int = 0;
+    if (argc >= 3) { volume = atoi(argv[2]); }
+    if (argc >= 4) { loop = atoi(argv[3]); }
+
+    var options: ClaspMaOptions = {.volume = volume, .loop = loop};
+    printf("miniaudio %s\n", ma_version_string());
+    printf("playing %s (volume %d%%, loop %d)\n", argv[1], volume, loop);
+    var rc: int = clasp_ma_play(argv[1], options);
+    if (rc != 0) {
+        printf("playback failed: %s (%d)\n", ma_result_description(rc), rc);
+        return 1;
+    }
+    printf("done\n");
+    return 0;
+}

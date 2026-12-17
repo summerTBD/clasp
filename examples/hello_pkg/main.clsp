@@ -1,6 +1,6 @@
 package hello_pkg;
 
-extern int greet(ref char name);
+declare greet(const name: ref char) -> int;
 func main() -> int {
     greet("clasp");
     return 0;

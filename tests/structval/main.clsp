@@ -5,18 +5,18 @@ package structval;
 struct Color { r: byte; g: byte; b: byte; a: byte; };
 struct Pair  { x: int; y: int; };
 
-func show(c: Color) -> int { return (int)c.r + (int)c.g * 256; }
-func sum2(p: Pair) -> int { return p.x + p.y; }
+func show(const c: Color) -> int { return (int)c.r + (int)c.g * 256; }
+func sum2(const p: Pair) -> int { return p.x + p.y; }
 
 func main() -> int {
-    c: Color;
+    var c: Color;
     c.r = 10;
     c.g = 2;
     c.b = 0;
     c.a = 255;
     printf("color %d\n", show(c));
 
-    p: Pair;
+    var p: Pair;
     p.x = 30;
     p.y = 12;
     printf("pair %d\n", sum2(p));

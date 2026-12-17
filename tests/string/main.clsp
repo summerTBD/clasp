@@ -1,0 +1,50 @@
+package string;
+
+#include "std/libc.clsp"
+#include "std/string.clsp"
+
+func main() -> int {
+    var s: String;
+    s.init(4);
+    printf("empty=%d len=%ld\n", (int)s.is_empty(), s.len());
+
+    s.append_cstr("hello");
+    s.append_char(' ');
+    s.append_cstr("clasp");
+    printf("%s len=%ld\n", s.cstr(), s.len());
+
+    var t: String;
+    t.init(4);
+    s.clone_into(ref(t));
+    t.append_char('!');
+    printf("s=%s t=%s\n", s.cstr(), t.cstr());
+
+    s.set("reset");
+    s.append_bytes("XYZ", 3);
+    printf("%s len=%ld\n", s.cstr(), s.len());
+
+    var suffix: String;
+    suffix.init(4);
+    suffix.append_cstr("!");
+    s.append_string(ref(suffix));
+    printf("s=%s len=%ld\n", s.cstr(), s.len());
+
+    s.clear();
+    printf("cleared=%d len=%ld\n", (int)s.is_empty(), s.len());
+
+    s.append_int(12345);
+    s.append_char(',');
+    s.append_int(-42);
+    s.append_char(',');
+    s.append_int(0);
+    printf("ints=%s len=%ld\n", s.cstr(), s.len());
+
+    s.set("abcd");
+    s.truncate(2);
+    printf("trunc=%s len=%ld\n", s.cstr(), s.len());
+
+    s.free();
+    t.free();
+    suffix.free();
+    return 0;
+}

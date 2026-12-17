@@ -1,0 +1,6 @@
+sum_to(4)=10
+classify(-3)=-1 classify(0)=0 classify(7)=1
+twice(21)=42
+  defer sees __ret=42
+with_defer=42
+pair=3,4

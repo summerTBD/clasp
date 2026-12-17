@@ -1,6 +1,9 @@
+#include <map>
+
 static void gen_stmt(Node *n);
 static void gen_expr(Node *n);
 static void gen_addr(Node *n);
+static void emit_ret_result(void);
 
 /* 结果通过这两个全局变量传递 */
 static char *rv;
@@ -10,6 +13,7 @@ static bool  rv_is_addr;
 /* 循环栈:break 跳 end,continue 跳 cond */
 static char *g_brk[64];
 static char *g_cnt[64];
+static int   g_loop_scope[64];   /* 进入循环时的作用域深度:break/continue 要展开到这一层 */
 static int   g_nloop; /* rv 是地址(左值)还是聚合值 */
 
 static void cast_to(Type *to)
@@ -25,17 +29,28 @@ static void cast_to(Type *to)
         rv_is_addr = false;
         return;
     }
+    /* 结构体值还是"地址"形式(函数返回的结构体就落在临时槽里):
+     * 要按值用时才 load 成聚合值,否则会把指针当聚合值传下去。 */
+    if (to->kind == TY_STRUCT && rty->kind == TY_STRUCT) {
+        if (rv_is_addr) {
+            char *t = tmp();
+            emit("  %s = load %s, ptr %s", t, ir_type(to), rv);
+            rv  = t;
+            rty = to;
+            rv_is_addr = false;
+        }
+        return;
+    }
     /* C99 _Bool:任何非零赋值进来都归一化成 1 */
     if (to->is_bool && !rty->is_bool) {
         char *c = tmp();
         char *z = tmp();
         emit("  %s = icmp ne %s %s, 0", c, ir_type(rty), rv);
-        emit("  %s = zext i1 %s to i32", z, c);
+        emit("  %s = zext i1 %s to %s", z, c, ir_type(to));
         rv  = z;
         rty = to;
         return;
     }
-    if (to->is_bool && rty->is_bool) return;
     if (to->kind == rty->kind) return;
     if (to->kind == TY_VOID) return;
     if (to->kind == TY_F64 || to->kind == TY_F32 || rty->kind == TY_F64 || rty->kind == TY_F32) {
@@ -137,13 +152,13 @@ static void gen_addr(Node *n)
  * 不做这一步,LLVM 后端会把聚合体拆成字节寄存器,只有第一个字节有效。 */
 static bool abi_c_by_ref(Type *t)
 {
-    return t && t->kind == TY_STRUCT && t->size != 1 && t->size != 2 &&
+    return is_c_struct(t) && t->size != 1 && t->size != 2 &&
            t->size != 4 && t->size != 8;
 }
 
 static Type *abi_c_type(Type *t)
 {
-    if (!t || t->kind != TY_STRUCT) return t;
+    if (!is_c_struct(t)) return t;
     switch (t->size) {
     case 1: return &ty_i8;
     case 2: return &ty_i16;
@@ -153,23 +168,47 @@ static Type *abi_c_type(Type *t)
     }
 }
 
+/* 按 C ABI 把一个 C struct 实参降级:小结构体取值(整数),大结构体传副本指针。
+ * 只处理真正的 struct;class/interface 仍以 LLVM 聚合值传递。 */
+static void lower_c_struct_arg(Type *pt, char **rvp, Type **rtyp)
+{
+    if (!is_c_struct(pt)) return;
+    char *slot = tmp();
+    emit("  %s = alloca %s", slot, ir_type(pt));
+    emit("  store %s %s, ptr %s", ir_type(pt), *rvp, slot);
+    if (abi_c_by_ref(pt)) {
+        *rvp  = slot;
+        *rtyp = ptr_to(pt);
+    } else {
+        Type *it = abi_c_type(pt);
+        char *ct = tmp();
+        emit("  %s = load %s, ptr %s", ct, ir_type(it), slot);
+        *rvp  = ct;
+        *rtyp = it;
+    }
+}
+
 static void gen_call(Node *n)
 {
     std::vector<char *> args;
     std::vector<Type *> argt;
+    std::vector<bool>   argaddr;   /* 每个实参是"地址"还是"值" —— cast_to 要用 */
     for (NodeList *l = n->args; l; l = l->next) {
         gen_expr(l->node);
         args.push_back(rv);
         argt.push_back(rty);
+        argaddr.push_back(rv_is_addr);
     }
     const int na = (int)args.size();
     /* 显式参数做一次类型对齐 */
     for (int i = 0; i < na && i < n->fn->nparams; i++) {
         rv  = args[i];
         rty = argt[i];
+        rv_is_addr = argaddr[i];
         cast_to(n->fn->params[i]);
         args[i] = rv;
         argt[i] = n->fn->params[i];
+        argaddr[i] = rv_is_addr;
     }
 
     /* 变参:小于 int 的整数必须提升到 i32(C 的默认实参提升) */
@@ -187,34 +226,14 @@ static void gen_call(Node *n)
     std::string sig = "(";
     for (int i = 0; i < n->fn->nparams; i++) {
         if (i) sig += ", ";
-        sig += ir_type(n->fn->is_c_abi ? abi_c_type(n->fn->params[i]) : n->fn->params[i]);
+        sig += ir_type(abi_c_type(n->fn->params[i]));
     }
     if (n->fn->variadic) sig += n->fn->nparams ? ", ..." : "...";
     sig += ")";
 
-    /* extern "C":把结构体实参转成 ABI 形式(小->整数,大->指针副本) */
-    if (n->fn->is_c_abi) {
-        for (int i = 0; i < na && i < n->fn->nparams; i++) {
-            Type *pt = n->fn->params[i];
-            if (!pt || pt->kind != TY_STRUCT) continue;
-
-            /* 对齐之后 args[i] 是聚合值;先落到临时,再按 ABI 形式取 */
-            char *slot = tmp();
-            emit("  %s = alloca %s", slot, ir_type(pt));
-            emit("  store %s %s, ptr %s", ir_type(pt), args[i], slot);
-
-            if (abi_c_by_ref(pt)) {
-                args[i] = slot;                 /* 传指针 */
-                argt[i] = ptr_to(pt);
-            } else {
-                Type *it = abi_c_type(pt);
-                char *ct = tmp();
-                emit("  %s = load %s, ptr %s", ct, ir_type(it), slot);
-                args[i] = ct;                   /* 传整数 */
-                argt[i] = it;
-            }
-        }
-    }
+    /* struct 在所有函数里都按 C ABI 传:小 -> 整数,大 -> 指针副本 */
+    for (int i = 0; i < na && i < n->fn->nparams; i++)
+        lower_c_struct_arg(n->fn->params[i], &args[i], &argt[i]);
 
     std::string argv;
     for (int i = 0; i < na; i++) {
@@ -233,7 +252,7 @@ static void gen_call(Node *n)
     /* extern "C" 返回结构体:
      *   小结构体 -> 声明成同宽整数,拿到后落到临时再 load 成聚合值
      *   大结构体 -> sret:调用方分配,第一个参数传指针,函数返回 void */
-    if (n->fn->is_c_abi && n->fn->ret->kind == TY_STRUCT) {
+    if (is_c_struct(n->fn->ret)) {
         Type *st = n->fn->ret;
         char *slot = tmp();
         emit("  %s = alloca %s", slot, ir_type(st));
@@ -264,7 +283,7 @@ static void gen_call(Node *n)
     /* C 的 bool 只保证低字节有效(AL),高位是垃圾 —— 掩掉 */
     if (n->fn->ret->is_bool) {
         char *m = tmp();
-        emit("  %s = and i32 %s, 255", m, t);
+        emit("  %s = and %s %s, 255", m, ir_type(n->fn->ret), t);
         t = m;
     }
     rv  = t;   /* 掩码之后重新取 */
@@ -274,6 +293,33 @@ static void gen_call(Node *n)
 static void gen_expr(Node *n)
 {
     switch (n->kind) {
+    /* 块表达式 value { ... }:执行完块,把 result 槽里的值当结果 */
+    case ND_BLOCKEXPR: {
+        if (g_nscope >= 63) die("scopes nested too deeply");
+        int my = g_nscope++;
+        g_scopes[my].ndefer = 0;
+        for (NodeList *l = n->list; l; l = l->next) gen_stmt(l->node);
+        if (!g_terminated) flush_scope(my);
+        g_nscope--;
+        if (g_terminated) {              /* 块里跳走了:这个值用不到 */
+            rv  = (char *)"0";
+            rty = n->ty;
+            rv_is_addr = false;
+            return;
+        }
+        if (n->ty->kind == TY_STRUCT || n->ty->kind == TY_ARRAY) {
+            rv  = n->local->ir;
+            rty = n->ty;
+            rv_is_addr = true;
+        } else {
+            char *t = tmp();
+            emit("  %s = load %s, ptr %s", t, ir_type(n->ty), n->local->ir);
+            rv  = t;
+            rty = n->ty;
+            rv_is_addr = false;
+        }
+        return;
+    }
     case ND_NUM:
         if (n->ty->kind == TY_PTR) {
             rv  = (char *)"null";
@@ -304,6 +350,12 @@ static void gen_expr(Node *n)
         return;
     }
     case ND_VAR:
+        if (n->local->is_constexpr) {
+            rv  = fmt("%lld", n->local->cval);
+            rty = n->ty;
+            rv_is_addr = false;
+            return;
+        }
         gen_addr(n);
         if (n->ty->kind == TY_ARRAY) { /* 数组退化成指向首元素的指针 */
             rty = ptr_to(n->ty->base);
@@ -364,14 +416,28 @@ static void gen_expr(Node *n)
         rty = ptr_to(n->lhs->ty);
         return;
     case ND_ASSIGN: {
-        if (n->lhs->ty->kind == TY_STRUCT)
-            die("cannot assign a resource type; use move() to transfer ownership");
+        /* 结构体赋值 = 按字节拷贝(和 C 一样) */
+        if (n->lhs->ty->kind == TY_STRUCT) {
+            gen_addr(n->lhs);
+            char *dst = rv;
+            gen_expr(n->rhs);
+            if (rv_is_addr)
+                emit("  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %s, ptr align 8 %s, i64 %d, i1 false)",
+                     dst, rv, n->lhs->ty->size);
+            else {
+                emit("  store %s %s, ptr %s", ir_type(n->lhs->ty), rv, dst);
+            }
+            rv  = dst;
+            rty = n->lhs->ty;
+            rv_is_addr = true;
+            return;
+        }
         gen_addr(n->lhs);
         char *addr = rv;
         Type *lt  = n->lhs->ty;
         gen_expr(n->rhs);
         cast_to(lt);
-        if (lt->kind != TY_STRUCT) emit("  store %s %s, ptr %s", ir_type(lt), rv, addr);
+        emit("  store %s %s, ptr %s", ir_type(lt), rv, addr);
         rv  = rv;
         rty = lt;
         return;
@@ -405,8 +471,11 @@ static void gen_expr(Node *n)
         int na = 0;
         for (NodeList *l = n->args; l; l = l->next) {
             gen_expr(l->node);
-            if (na < it->imeths[n->field].nparams) {
-                cast_to(it->imeths[n->field].params[na]);
+            Type *pt = (na < it->imeths[n->field].nparams)
+                           ? it->imeths[n->field].params[na] : NULL;
+            if (pt) {
+                cast_to(pt);
+                lower_c_struct_arg(pt, &rv, &rty);
             }
             strcat(argv, ", ");
             strcat(argv, ir_type(rty));
@@ -419,6 +488,23 @@ static void gen_expr(Node *n)
             emit("  call void %s(%s)", fnp, argv);
             rv  = NULL;
             rty = &ty_void;
+            return;
+        }
+        if (is_c_struct(n->ty)) {
+            Type *rt = n->ty;
+            char *slot = tmp();
+            emit("  %s = alloca %s", slot, ir_type(rt));
+            if (abi_c_by_ref(rt)) {
+                std::string sargv = std::string("ptr ") + slot + ", " + argv;
+                emit("  call void %s(%s)", fnp, sargv.c_str());
+            } else {
+                char *t = tmp();
+                emit("  %s = call %s %s(%s)", t, ir_type(abi_c_type(rt)), fnp, argv);
+                emit("  store %s %s, ptr %s", ir_type(abi_c_type(rt)), t, slot);
+            }
+            rv  = slot;
+            rty = rt;
+            rv_is_addr = true;
             return;
         }
         char *t = tmp();
@@ -446,7 +532,10 @@ static void gen_expr(Node *n)
         int i = 0;
         for (NodeList *l = n->args; l; l = l->next, i++) {
             gen_expr(l->node);
-            if (i < ft->nparams) cast_to(ft->params[i]);
+            if (i < ft->nparams) {
+                cast_to(ft->params[i]);
+                lower_c_struct_arg(ft->params[i], &rv, &rty);
+            }
             if (i) { strcat(argv, ", "); strcat(sig, ", "); }
             strcat(argv, ir_type(rty));
             strcat(argv, " ");
@@ -458,6 +547,30 @@ static void gen_expr(Node *n)
             emit("  call void %s%s(%s)", sig, p, argv);
             rv  = NULL;
             rty = &ty_void;
+            return;
+        }
+        if (is_c_struct(ft->ret)) {
+            Type *rt = ft->ret;
+            char *slot = tmp();
+            emit("  %s = alloca %s", slot, ir_type(rt));
+            if (abi_c_by_ref(rt)) {
+                std::string sargv = std::string("ptr ") + slot;
+                if (argv[0]) sargv += std::string(", ") + argv;
+                std::string inner = sig;
+                if (inner.size() >= 2 && inner.front() == '(' && inner.back() == ')')
+                    inner = inner.substr(1, inner.size() - 2);
+                std::string ssig = std::string("(ptr");
+                if (!inner.empty()) ssig += ", " + inner;
+                ssig += ")";
+                emit("  call void %s%s(%s)", ssig.c_str(), p, sargv.c_str());
+            } else {
+                char *t = tmp();
+                emit("  %s = call %s %s%s(%s)", t, ir_type(abi_c_type(rt)), sig, p, argv);
+                emit("  store %s %s, ptr %s", ir_type(abi_c_type(rt)), t, slot);
+            }
+            rv  = slot;
+            rty = rt;
+            rv_is_addr = true;
             return;
         }
         char *t = tmp();
@@ -762,7 +875,7 @@ static void gen_stmt(Node *n)
     case ND_BLOCK: {
         if (g_nscope >= 63) die("scopes nested too deeply");
         int my = g_nscope++;
-        g_scopes[my].n = 0;
+        g_scopes[my].ndefer = 0;
         for (NodeList *l = n->list; l; l = l->next) gen_stmt(l->node);
         if (!g_terminated) flush_scope(my);
         g_nscope--;
@@ -771,20 +884,23 @@ static void gen_stmt(Node *n)
     case ND_EXPR:
         gen_expr(n->lhs);
         return;
+    case ND_DEFER:
+        if (g_nscope <= 0) die("defer outside a scope");
+        {
+            Scope *s = &g_scopes[g_nscope - 1];
+            if (s->ndefer >= 64) die("too many defer statements in one scope");
+            s->defer[s->ndefer++] = n->lhs;
+        }
+        return;
     case ND_DECL: {
         Local *l = n->local;
+        /* static 变量在 .data/.bss 里已经零初始化,而且只该初始化一次:这里不能写 */
+        bool stat = l->is_static;
         if (n->ty->kind == TY_STRUCT) {
-            /* 结构体:只支持 move 初始化,或留空(全零) */
+            /* 结构体:拷贝初始化,或留空(全零) */
             if (!n->rhs) {
-                if (l->ty->kind == TY_STRUCT || l->ty->kind == TY_ARRAY)
+                if (!stat && (l->ty->kind == TY_STRUCT || l->ty->kind == TY_ARRAY))
                     emit("  store %s zeroinitializer, ptr %s", ir_type(l->ty), l->ir);
-            } else if (n->rhs->kind == ND_MOVE) {
-                gen_addr(n->rhs->lhs);
-                char *src = rv;
-                emit("  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %s, ptr align 8 %s, i64 %d, i1 false)",
-                     l->ir, src, l->ty->size);
-                emit("  call void @llvm.memset.p0.i64(ptr align 8 %s, i8 0, i64 %d, i1 false)", src,
-                     l->ty->size);
             } else {
                 gen_expr(n->rhs);
                 if (rv_is_addr) {
@@ -798,27 +914,71 @@ static void gen_stmt(Node *n)
             gen_expr(n->rhs);
             cast_to(n->ty);
             emit("  store %s %s, ptr %s", ir_type(n->ty), rv, l->ir);
-        }
-        if (l->ty->kind == TY_STRUCT && l->ty->has_dtor) {
-            if (g_nscope == 0) die("internal error: resource declared outside any scope");
-            Scope *s = &g_scopes[g_nscope - 1];
-            if (s->n < 512) s->v[s->n++] = l;
+        } else {
+            /* 没有初始化式:零初始化(文档一直这么承诺;LLVM 会消掉死存储) */
+            if (stat) return;
+            const char *z = (n->ty->kind == TY_ARRAY || n->ty->kind == TY_STRUCT) ? "zeroinitializer"
+                          : (n->ty->kind == TY_PTR || n->ty->kind == TY_FUNC) ? "null"
+                          : (n->ty->kind == TY_F64 || n->ty->kind == TY_F32) ? "0.0" : "0";
+            emit("  store %s %s, ptr %s", ir_type(n->ty), (char *)z, l->ir);
         }
         return;
     }
-    case ND_RETURN:
-        if (n->lhs) {
+    case ND_RETURN: {
+        /* 用了 result 的函数:先把返回值写进 result 槽,再走统一的返回路径。
+         * defer 因此能看到(甚至改写)result —— 和 Nim 一致。 */
+        bool ur = g_cur->uses_result && g_cur->result;
+        if (ur) {
+            if (n->lhs) {
+                if (g_cur->ret->kind == TY_STRUCT) {
+                    gen_expr(n->lhs);                       /* 结构体值 = 地址 */
+                    if (rv_is_addr)
+                        emit("  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %s, ptr align 8 %s, i64 %d, i1 false)",
+                             g_cur->result->ir, rv, g_cur->ret->size);
+                    else
+                        emit("  store %s %s, ptr %s", ir_type(g_cur->ret), rv, g_cur->result->ir);
+                } else {
+                    gen_expr(n->lhs);
+                    cast_to(g_cur->ret);
+                    emit("  store %s %s, ptr %s", ir_type(g_cur->ret), rv, g_cur->result->ir);
+                }
+            }
+            flush_all();                 /* defer 先跑:它还能改 result */
+            emit_ret_result();
+            g_terminated = true;
+            return;
+        } else if (n->lhs) {
             gen_expr(n->lhs);
-            cast_to(g_cur->ret);
-            char *v = rv; /* 值先算完,再跑析构 */
-            flush_all();
-            emit("  ret %s %s", ir_type(g_cur->ret), v);
+        }
+        if (n->lhs) {
+            /* extern "C" 返回结构体:按 C ABI 出去(小结构体 -> 整数,大结构体 -> sret) */
+            if (is_c_struct(g_cur->ret)) {
+                char *addr = rv;            /* 结构体值在文本后端就是它的地址 */
+                flush_all();
+                if (abi_c_by_ref(g_cur->ret)) {
+                    char *sp = tmp();
+                    emit("  %s = load ptr, ptr %s", sp, (char *)"%sret.addr");
+                    emit("  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %s, ptr align 8 %s, i64 %d, i1 false)",
+                         sp, addr, g_cur->ret->size);
+                    emit("  ret void");
+                } else {
+                    char *t = tmp();
+                    emit("  %s = load %s, ptr %s", t, ir_type(abi_c_type(g_cur->ret)), addr);
+                    emit("  ret %s %s", ir_type(abi_c_type(g_cur->ret)), t);
+                }
+            } else {
+                cast_to(g_cur->ret);
+                char *v = rv; /* 值先算完,再跑析构 */
+                flush_all();
+                emit("  ret %s %s", ir_type(g_cur->ret), v);
+            }
         } else {
             flush_all();
             emit("  ret void");
         }
         g_terminated = true;
         return;
+    }
     case ND_IF: {
         char *c  = label();
         char *t  = label();
@@ -843,7 +1003,6 @@ static void gen_stmt(Node *n)
         char *condL = label(), *bodyL = label(), *stepL = label(), *endL = label();
         if (g_nscope >= 63) die("scopes nested too deeply");
         int my = g_nscope++;
-        g_scopes[my].n = 0;
         if (n->lhs) gen_stmt(n->lhs);
         emit("  br label %%%s", condL);
         bb(condL);
@@ -858,6 +1017,7 @@ static void gen_stmt(Node *n)
         bb(bodyL);
         g_brk[g_nloop] = endL;
         g_cnt[g_nloop] = stepL;
+        g_loop_scope[g_nloop] = g_nscope;
         g_nloop++;
         gen_stmt(n->then);
         g_nloop--;
@@ -874,11 +1034,13 @@ static void gen_stmt(Node *n)
     }
     case ND_BREAK:
         if (g_nloop == 0) type_err(n->line, "'break' outside a loop");
+        flush_to(g_loop_scope[g_nloop - 1]);
         emit("  br label %%%s", g_brk[g_nloop - 1]);
         g_terminated = true;
         return;
     case ND_CONTINUE:
         if (g_nloop == 0) type_err(n->line, "'continue' outside a loop");
+        flush_to(g_loop_scope[g_nloop - 1]);
         emit("  br label %%%s", g_cnt[g_nloop - 1]);
         g_terminated = true;
         return;
@@ -890,6 +1052,7 @@ static void gen_stmt(Node *n)
         bb(body);
         g_brk[g_nloop] = end;
         g_cnt[g_nloop] = cond;
+        g_loop_scope[g_nloop] = g_nscope;
         g_nloop++;
         gen_stmt(n->then);
         g_nloop--;
@@ -918,6 +1081,7 @@ static void gen_stmt(Node *n)
         bb(body);
         g_brk[g_nloop] = end;
         g_cnt[g_nloop] = cond;
+        g_loop_scope[g_nloop] = g_nscope;
         g_nloop++;
         gen_stmt(n->then);
         g_nloop--;
@@ -932,32 +1096,76 @@ static void gen_stmt(Node *n)
     }
 }
 
+/* 把 result 槽里的值按返回规则发出去(含 extern "C" 的 ABI 降级) */
+static void emit_ret_result(void)
+{
+    Type *ret  = g_cur->ret;
+    char *slot = g_cur->result->ir;
+    if (ret->kind == TY_VOID) { emit("  ret void"); return; }
+    if (is_c_struct(ret)) {
+        if (abi_c_by_ref(ret)) {
+            char *sp = tmp();
+            emit("  %s = load ptr, ptr %s", sp, (char *)"%sret.addr");
+            emit("  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %s, ptr align 8 %s, i64 %d, i1 false)",
+                 sp, slot, ret->size);
+            emit("  ret void");
+        } else {
+            char *t = tmp();
+            emit("  %s = load %s, ptr %s", t, ir_type(abi_c_type(ret)), slot);
+            emit("  ret %s %s", ir_type(abi_c_type(ret)), t);
+        }
+        return;
+    }
+    char *t = tmp();
+    emit("  %s = load %s, ptr %s", t, ir_type(ret), slot);
+    emit("  ret %s %s", ir_type(ret), t);
+}
+
+static void emit_fn_attrs(Func *f)
+{
+    if (f->is_inline) fprintf(out, " alwaysinline");
+    if (f->is_pure)        fprintf(out, " memory(none)");
+    else if (f->is_readonly) fprintf(out, " memory(read)");
+}
+
 static void emit_func(Func *f)
 {
     if (f->as_wrapper) return;
     if (f->is_extern || !f->body) {
         /* declare */
         /* extern "C":签名里的结构体已经按 C ABI 降级(小结构体变整数) */
-        bool sret = f->is_c_abi && abi_c_by_ref(f->ret);
+        bool sret = is_c_struct(f->ret) && abi_c_by_ref(f->ret);
         fprintf(out, "declare %s @%s(%s",
-                sret ? "void" : ir_type(f->is_c_abi ? abi_c_type(f->ret) : f->ret),
+                sret ? "void" : ir_type(abi_c_type(f->ret)),
                 f->ir_name, sret ? "ptr" : "");
         for (int i = 0; i < f->nparams; i++) {
             if (i || sret) fprintf(out, ", ");
-            fprintf(out, "%s", ir_type(f->is_c_abi ? abi_c_type(f->params[i]) : f->params[i]));
+            fprintf(out, "%s", ir_type(abi_c_type(f->params[i])));
         }
         if (f->variadic) fprintf(out, "%s...", (f->nparams || sret) ? ", " : "");
-        fprintf(out, ")\n");
+        fprintf(out, ")");
+        emit_fn_attrs(f);
+        fprintf(out, "\n");
         return;
     }
 
+    /* extern "C" 的函数体也要按 C ABI 发:参数是整数/指针,返回值可能走 sret。
+     * 写 extern "C" 就是想给 C 侧调用,所以它一律对外可见。 */
+    bool cabi  = f->is_c_abi;
+    bool sret  = is_c_struct(f->ret) && abi_c_by_ref(f->ret);
         /* 和 C 的 static 同一个意思:不让链接器看到这个符号(STB_LOCAL) */
-    bool hidden = !f->is_public && !f->is_extern && !f->is_method &&
+    bool hidden = !f->is_public && !f->is_extern && !cabi &&
                   strcmp(f->name, "main") != 0;
-    fprintf(out, "define %s%s @%s(", hidden ? "internal " : "", ir_type(f->ret), f->ir_name);
-    for (int i = 0; i < f->nparams; i++)
-        fprintf(out, "%s%s %%p%d", i ? ", " : "", ir_type(f->params[i]), i);
-    fprintf(out, ") {\n");
+    fprintf(out, "define %s%s @%s(", hidden ? "internal " : "",
+            sret ? "void" : ir_type(abi_c_type(f->ret)), f->ir_name);
+    int ai = 0;
+    if (sret) { fprintf(out, "ptr %%sret"); ai++; }
+    for (int i = 0; i < f->nparams; i++, ai++)
+        fprintf(out, "%s%s %%p%d", ai ? ", " : "",
+                ir_type(abi_c_type(f->params[i])), i);
+    fprintf(out, ")");
+    emit_fn_attrs(f);
+    fprintf(out, " {\n");
     bb((char *)"entry");
 
     g_nscope = 0;
@@ -969,12 +1177,34 @@ static void emit_func(Func *f)
     /* 参数已经在解析时进过 f->locals,这里只把所有局部变量 alloca 出来 */
     for (Local *l = f->locals; l; l = l->next)
         if (!l->is_static) emit("  %s = alloca %s", l->ir, ir_type(l->ty));
+    /* result 初值是二进制零(Nim 语义) */
+    if (f->uses_result && f->result) {
+        const char *z = (f->ret->kind == TY_STRUCT || f->ret->kind == TY_ARRAY)
+                            ? "zeroinitializer"
+                            : (f->ret->kind == TY_PTR || f->ret->kind == TY_FUNC) ? "null"
+                            : (f->ret->kind == TY_F64 || f->ret->kind == TY_F32) ? "0.0" : "0";
+        emit("  store %s %s, ptr %s", ir_type(f->ret), (char *)z, f->result->ir);
+    }
+    if (sret) {
+        emit("  %s = alloca ptr", (char *)"%sret.addr");
+        emit("  store ptr %%sret, ptr %s", (char *)"%sret.addr");
+    }
     for (int i = 0; i < f->nparams; i++) {
         if (!f->param_names[i]) continue;
         Local *l = NULL;
         for (Local *x = f->locals; x; x = x->next)
             if (strcmp(x->name, f->param_names[i]) == 0) { l = x; break; }
-        if (l) emit("  store %s %%p%d, ptr %s", ir_type(l->ty), i, l->ir);
+        if (!l) continue;
+        Type *pt = f->params[i];
+        if (is_c_struct(pt)) {
+            if (abi_c_by_ref(pt))
+                emit("  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %s, ptr align 8 %%p%d, i64 %d, i1 false)",
+                     l->ir, i, pt->size);
+            else
+                emit("  store %s %%p%d, ptr %s", ir_type(abi_c_type(pt)), i, l->ir);
+        } else {
+            emit("  store %s %%p%d, ptr %s", ir_type(l->ty), i, l->ir);
+        }
     }
 
     /* 解析时的局部变量表与本函数对齐 */
@@ -983,7 +1213,13 @@ static void emit_func(Func *f)
     gen_stmt(f->body);
 
     if (!g_terminated) {
-        if (f->ret->kind == TY_VOID) emit("  ret void");
+        if (f->uses_result && f->result) {
+            /* 走到结尾 = return result */
+            Node fake;
+            memset(&fake, 0, sizeof fake);
+            fake.kind = ND_RETURN;
+            gen_stmt(&fake);
+        } else if (f->ret->kind == TY_VOID) emit("  ret void");
         else emit(f->ret->kind == TY_PTR || f->ret->kind == TY_FUNC ? "  ret %s null" : "  ret %s 0", ir_type(f->ret));
     }
     fprintf(out, "}\n");
@@ -1054,7 +1290,9 @@ static bool is_directory(const char *p)
 }
 
 /* 一个目录 = 一个 package:目录里所有 .clsp 编成一个单元,共用一个命名空间 */
-static char *load_package(const char *dir, bool no_pp)
+
+/* 收集成员文件:被别的成员 #include 的不重复加入,main.clsp 排最前 */
+static char **pkg_members(const char *dir, int *out_n)
 {
     DIR *d = opendir(dir);
     if (!d) die("cannot open directory %s", dir);
@@ -1113,17 +1351,338 @@ static char *load_package(const char *dir, bool no_pp)
             break;
         }
     }
+    *out_n = n;
+    return names;
+}
 
-    size_t total = 0;
-    char **parts = xmalloc(sizeof(char *) * (size_t)n);
-    for (int i = 0; i < n; i++) {
-        parts[i] = no_pp ? read_entire(names[i], NULL) : preprocess(names[i]);
-        total += strlen(parts[i]);
+/* ---- `import foo;`(跨包)----------------------------------------------
+ * 纯文本展开:把 foo 的所有成员文件并进来,外面套 `namespace foo { }`。
+ * 函数名因此变成 foo$bar,而 `foo.bar()` / `foo::bar()` 的查找已经支持命名空间。
+ * 每个文件前插一条 #line,报错仍然指向真正的 .clsp。
+ * v1 限制:类型/全局变量名不分命名空间;被导入的包里不能再 import。 */
+static std::vector<std::string> g_import_dirs; /* 所有被 import 的包目录,给 -I 用 */
+
+struct ImportEdge {
+    std::string alias;   /* spelling in the importing file */
+    std::string dir;     /* normalized package directory */
+    std::string file;    /* normalized importing source file */
+};
+
+struct PkgState {
+    int         state; /* 1 = collecting, 2 = emitted */
+    std::string dir;
+    std::string name;  /* declared package name = canonical namespace */
+};
+
+static std::map<std::string, PkgState> g_pkg_states;  /* key: normalized directory */
+static std::map<std::string, std::string> g_pkg_name_dirs;
+static std::string g_root_body;
+
+static void add_import_dir(const std::string &d)
+{
+    for (size_t i = 0; i < g_import_dirs.size(); i++)
+        if (g_import_dirs[i] == d) return;
+    g_import_dirs.push_back(d);
+}
+
+static void add_import_namespace(const std::string &name)
+{
+    for (size_t i = 0; i < g_import_namespaces.size(); i++)
+        if (g_import_namespaces[i] == name) return;
+    g_import_namespaces.push_back(name);
+}
+
+static void add_import_binding(const std::string &file, const std::string &alias,
+                               const std::string &target)
+{
+    for (size_t i = 0; i < g_import_bindings.size(); i++)
+        if (g_import_bindings[i].file == file && g_import_bindings[i].alias == alias) {
+            if (g_import_bindings[i].target != target)
+                die("import alias '%s' refers to two different packages in %s",
+                    alias.c_str(), file.c_str());
+            return;
+        }
+    g_import_bindings.push_back(ImportBinding{file, alias, target});
+}
+
+static std::string path_dir(const char *p)
+{
+    std::string s(p);
+    size_t k = s.find_last_of("/\\");
+    return (k == std::string::npos) ? std::string(".") : s.substr(0, k);
+}
+
+static std::string find_import_dir(const std::string &name, const std::string &from)
+{
+    std::string c[4];
+    c[0] = from + "/" + name;
+    c[1] = from + "/../" + name;
+    c[2] = "./" + name;
+    c[3] = g_exe_dir + "/" + name;
+    for (int i = 0; i < 4; i++)
+        if (is_directory(c[i].c_str())) return c[i];
+    return "";
+}
+
+static std::string normalize_dir(const std::string &p)
+{
+    std::error_code ec;
+    std::filesystem::path q = std::filesystem::absolute(std::filesystem::path(p), ec);
+    if (ec) q = std::filesystem::path(p);
+    q = q.lexically_normal();
+    return q.generic_string();
+}
+
+static bool is_import_ident(const std::string &s)
+{
+    if (s.empty()) return false;
+    if (!(isalpha((unsigned char)s[0]) || s[0] == '_')) return false;
+    for (size_t i = 1; i < s.size(); i++)
+        if (!(isalnum((unsigned char)s[i]) || s[i] == '_')) return false;
+    return true;
+}
+
+static std::string import_alias_from_path(const std::string &path)
+{
+    std::string s = path;
+    while (!s.empty() && (s.back() == '/' || s.back() == '\\')) s.pop_back();
+    size_t k = s.find_last_of("/\\");
+    return (k == std::string::npos) ? s : s.substr(k + 1);
+}
+
+static std::string resolve_explicit_import(const std::string &path, const std::string &from)
+{
+    std::filesystem::path p(path);
+    if (p.is_absolute()) return normalize_dir(path);
+    return normalize_dir(from + "/" + path);
+}
+
+/* import foo;  |  import alias "relative/path";  |  import "relative/path"; */
+static void parse_import_line(const std::string &line, size_t q, const std::string &here,
+                              std::string &alias, std::string &idir)
+{
+    size_t i = q + 6;
+    while (i < line.size() && (line[i] == ' ' || line[i] == '\t')) i++;
+    if (i >= line.size() || line[i] == ';')
+        die("import needs a package name or a quoted path");
+    std::string path;
+    if (line[i] == '"' || line[i] == '\'') {
+        char quote = line[i++];
+        size_t st = i;
+        while (i < line.size() && line[i] != quote) i++;
+        if (i >= line.size()) die("unterminated import path");
+        path = line.substr(st, i - st);
+        i++;
+        alias = import_alias_from_path(path);
+        idir = resolve_explicit_import(path, here);
+    } else {
+        size_t st = i;
+        while (i < line.size() && (isalnum((unsigned char)line[i]) || line[i] == '_')) i++;
+        std::string first = line.substr(st, i - st);
+        if (first.empty()) die("expected a package name after import");
+        size_t j = i;
+        while (j < line.size() && (line[j] == ' ' || line[j] == '\t')) j++;
+        if (j < line.size() && (line[j] == '"' || line[j] == '\'')) {
+            char quote = line[j++];
+            size_t st2 = j;
+            while (j < line.size() && line[j] != quote) j++;
+            if (j >= line.size()) die("unterminated import path");
+            path = line.substr(st2, j - st2);
+            alias = first;
+            idir = resolve_explicit_import(path, here);
+        } else {
+            alias = first;
+            path = first;
+            idir = find_import_dir(first, here);
+            if (idir.empty())
+                die("import %s: no such package (looked next to %s)", first.c_str(), here.c_str());
+        }
     }
-    char *all = xmalloc(total + 4096);
-    all[0] = 0;
-    for (int i = 0; i < n; i++) strcat(all, parts[i]);
-    return all;
+    if (!is_import_ident(alias)) {
+        if (!path.empty())
+            die("cannot derive a valid import alias from path '%s'; write  import name \"path\";",
+                path.c_str());
+        die("import alias '%s' is not a valid identifier", alias.c_str());
+    }
+    idir = normalize_dir(idir);
+    if (!is_directory(idir.c_str()))
+        die("import %s: no such package directory '%s'", alias.c_str(), path.c_str());
+}
+
+/* Read one member file. Imports are not expanded here: they are recorded and
+ * emitted as sibling namespace packages before the importing package, so a
+ * package has one canonical namespace regardless of how many importers it has. */
+static void merge_file(const char *path, bool strip_package, std::string &out,
+                       std::vector<ImportEdge> *deps)
+{
+    char *raw = read_entire(path, NULL);
+    if (!raw) die("cannot open %s", path);
+    std::string s(raw);
+    free(raw);
+
+    std::string normpath;
+    for (size_t i = 0; path[i]; i++) normpath += (path[i] == '\\' ? '/' : path[i]);
+    out += "\n#line 1 \"" + normpath + "\"\n";
+
+    std::string here = path_dir(path);
+    size_t p = 0;
+    while (p <= s.size()) {
+        size_t e = s.find('\n', p);
+        std::string line = s.substr(p, (e == std::string::npos ? s.size() : e) - p);
+        size_t q = line.find_first_not_of(" \t\r");
+        bool handled = false;
+        if (q != std::string::npos) {
+            if (strip_package && line.compare(q, 7, "package") == 0 &&
+                line.size() > q + 7 && (line[q + 7] == ' ' || line[q + 7] == '\t')) {
+                handled = true;                 /* imported bundle has its own package line */
+            } else if (line.compare(q, 6, "import") == 0 &&
+                       line.size() > q + 6 && (line[q + 6] == ' ' || line[q + 6] == '\t')) {
+                std::string alias, idir;
+                parse_import_line(line, q, here, alias, idir);
+                deps->push_back(ImportEdge{alias, idir, import_path_key(normpath.c_str())});
+                handled = true;
+            }
+        }
+        /* keep a blank line for every removed package/import line so diagnostics
+         * in the rest of this file keep their original line numbers */
+        if (handled) out += "\n";
+        else { out += line; out += '\n'; }
+        if (e == std::string::npos) break;
+        p = e + 1;
+    }
+}
+
+static std::string read_package_name(const std::string &dir)
+{
+    int n = 0;
+    char **names = pkg_members(dir.c_str(), &n);
+    std::string found;
+    for (int fi = 0; fi < n; fi++) {
+        char *raw = read_entire(names[fi], NULL);
+        if (!raw) die("cannot open %s", names[fi]);
+        std::string s(raw);
+        free(raw);
+        size_t p = 0;
+        while (p <= s.size()) {
+            size_t e = s.find('\n', p);
+            std::string line = s.substr(p, (e == std::string::npos ? s.size() : e) - p);
+            size_t q = line.find_first_not_of(" \t\r");
+            if (q != std::string::npos && line.compare(q, 7, "package") == 0 &&
+                line.size() > q + 7 && (line[q + 7] == ' ' || line[q + 7] == '\t')) {
+                size_t a = line.find_first_not_of(" \t", q + 7);
+                size_t b = (a == std::string::npos) ? a : line.find_first_of(" \t\r;", a);
+                if (a == std::string::npos || b == std::string::npos)
+                    die("%s has an invalid package declaration", names[fi]);
+                std::string pn = line.substr(a, b - a);
+                if (found.empty()) found = pn;
+                else if (found != pn)
+                    die("file declares 'package %s;' but this package is '%s' (that name comes from another file in this package)",
+                        pn.c_str(), found.c_str());
+            }
+            if (e == std::string::npos) break;
+            p = e + 1;
+        }
+    }
+    if (found.empty()) die("package directory %s has no package declaration", dir.c_str());
+    return found;
+}
+
+static std::string collect_package(const std::string &dir, bool root, std::string &out)
+{
+    std::map<std::string, PkgState>::iterator it = g_pkg_states.find(dir);
+    if (it != g_pkg_states.end()) {
+        if (it->second.state == 1)
+            die("import cycle involving package directory '%s'", dir.c_str());
+        return it->second.name;
+    }
+
+    std::string canonical = read_package_name(dir);
+    std::map<std::string, std::string>::iterator nd = g_pkg_name_dirs.find(canonical);
+    if (nd != g_pkg_name_dirs.end() && nd->second != dir)
+        die("package name '%s' is declared by two different directories ('%s' and '%s')",
+            canonical.c_str(), nd->second.c_str(), dir.c_str());
+    g_pkg_name_dirs[canonical] = dir;
+
+    PkgState ps;
+    ps.state = 1;
+    ps.dir = dir;
+    ps.name = canonical;
+    g_pkg_states[dir] = ps;
+
+    int n = 0;
+    char **names = pkg_members(dir.c_str(), &n);
+    std::string body;
+    std::vector<ImportEdge> deps;
+    for (int i = 0; i < n; i++)
+        merge_file(names[i], !root, body, &deps);
+
+    for (size_t i = 0; i < deps.size(); i++) add_import_dir(deps[i].dir);
+    for (size_t i = 0; i < deps.size(); i++) {
+        std::string target = collect_package(deps[i].dir, false, out);
+        add_import_binding(deps[i].file, deps[i].alias, target);
+    }
+
+    if (root) {
+        g_root_body = body;
+    } else {
+        /* import_ns allows struct definitions; all top-level declarations get
+         * the declared package name as namespace prefix. Dependencies were
+         * emitted above this block. */
+        add_import_namespace(canonical);
+        out += "import_ns " + canonical + " {\n";
+        out += body;
+        out += "}\n";
+    }
+    g_pkg_states[dir].state = 2;
+    return canonical;
+}
+
+static char *load_package(const char *dir, bool no_pp)
+{
+    int n = 0;
+    char **names = pkg_members(dir, &n);
+
+    if (no_pp) {
+        size_t total = 0;
+        char **parts = xmalloc(sizeof(char *) * (size_t)n);
+        for (int i = 0; i < n; i++) {
+            parts[i] = read_entire(names[i], NULL);
+            total += strlen(parts[i]);
+        }
+        char *all = xmalloc(total + 4096);
+        all[0] = 0;
+        for (int i = 0; i < n; i++) strcat(all, parts[i]);
+        return all;
+    }
+
+    /* 整个翻译单元拼一次：依赖包先以独立 import_ns 块出现，根包最后。
+     * 同一个包被多个地方 import 时只展开一次，避免重复定义。 */
+    g_import_dirs.clear();
+    g_pkg_states.clear();
+    g_pkg_name_dirs.clear();
+    g_root_body.clear();
+    g_import_bindings.clear();
+    g_import_namespaces.clear();
+    std::string imported;
+    collect_package(normalize_dir(dir), true, imported);
+    std::string merged = imported + g_root_body;
+
+    /* `#import "file"` 仍然按"只包含一次"改写(逐文件的那层) */
+    char *fixed = rewrite_imports(merged.c_str(), dir);
+
+    std::string imp = std::string(dir) + "/package.imp";
+    FILE *ifp = fopen(imp.c_str(), "wb");
+    if (!ifp) die("cannot write %s", imp.c_str());
+    fwrite(fixed, 1, strlen(fixed), ifp);
+    fclose(ifp);
+
+    std::string tmp = std::string(dir) + "/package.i";
+    std::string cmd = "clang -E -I\"" + std::string(dir) + "\" -I\"" + std::string(dir) +
+                      "/..\" -I. -I\"" + g_exe_dir + "\"";
+    for (size_t i = 0; i < g_import_dirs.size(); i++) cmd += " -I\"" + g_import_dirs[i] + "\"";
+    cmd += " -x c \"" + imp + "\" -o \"" + tmp + "\"";
+    if (system(cmd.c_str()) != 0) die("preprocessing failed (clang -E); clang must be on PATH");
+    return read_entire(tmp.c_str(), NULL);
 }
 
 /* 预处理直接借 clang -E:宏、#include、条件编译全都免费拿到。
@@ -1162,11 +1721,12 @@ static void emit_program_text(void)
     fprintf(out, "target triple = \"x86_64-pc-windows-msvc\"\n\n");
     for (size_t i = 0; i < g_classes.size(); i++) {
         Type *t = g_classes[i];
+        const char *tn = t->sym ? t->sym : t->name;
         if (t->fields.size() == 0) {
-            fprintf(out, "%%%s = type { i8 }\n", t->name);
+            fprintf(out, "%%%s = type { i8 }\n", tn);
             continue;
         }
-        fprintf(out, "%%%s = type { ", t->name);
+        fprintf(out, "%%%s = type { ", tn);
         for (int k = 0; k < t->fields.size(); k++)
             fprintf(out, "%s%s", k ? ", " : "", ir_type(t->fields[k].ty));
         fprintf(out, " }\n");
@@ -1187,16 +1747,16 @@ static void emit_program_text(void)
                 iv += " ";
                 iv += std::to_string(v);
             }
-            fprintf(out, "@%s = %s global %s [%s]\n", g_global_defs[i].name,
-                    g_global_defs[i].is_public ? "external" : "internal",
+            fprintf(out, "@%s = %sglobal %s [%s]\n", g_global_defs[i].name,
+                    g_global_defs[i].is_public ? "" : "internal ",
                     ir_type(g_global_defs[i].ty), iv.c_str());
         } else if (g_global_defs[i].ty->kind == TY_STRUCT) {
-            fprintf(out, "@%s = %s global %s zeroinitializer\n", g_global_defs[i].name,
-                    g_global_defs[i].is_public ? "external" : "internal",
+            fprintf(out, "@%s = %sglobal %s zeroinitializer\n", g_global_defs[i].name,
+                    g_global_defs[i].is_public ? "" : "internal ",
                     ir_type(g_global_defs[i].ty));
         } else {
-            fprintf(out, "@%s = %s global %s %lld\n", g_global_defs[i].name,
-                    g_global_defs[i].is_public ? "external" : "internal",
+            fprintf(out, "@%s = %sglobal %s %lld\n", g_global_defs[i].name,
+                    g_global_defs[i].is_public ? "" : "internal ",
                     ir_type(g_global_defs[i].ty), g_global_defs[i].init);
         }
     }
@@ -1221,17 +1781,21 @@ static void emit_program_text(void)
         if (!it) continue;
         fprintf(out, "@%s = private constant [%d x ptr] [", g->vtbl_name, it->imeths.size());
         for (int i = 0; i < it->imeths.size(); i++) {
-            char *fn = sym3(g->type, g->iface, it->imeths[i].name);
+            char *fn = sym3(g->type_seg, g->iface, it->imeths[i].name);
             if (!find_func(fn)) die("impl %s for %s is missing method %s", g->iface, g->type, it->imeths[i].name);
             fprintf(out, "%sptr @%s", i ? ", " : "", fn);
         }
         fprintf(out, "]\n");
-    fprintf(out, "define %%%s @%s(ptr %%p) {\n", g->iface, fmt("%s_as_%s", g->type, g->iface));
-        fprintf(out, "  %%s0 = insertvalue %%%s poison, ptr %%p, 0\n", g->iface);
+        char *asName = fmt("%s_as_%s", g->type, g->iface);
+        Func *asfn = find_func(asName);
+        const char *asIr = (asfn && asfn->ir_name) ? asfn->ir_name : asName;
+        const char *in = it->sym ? it->sym : g->iface;
+        fprintf(out, "define internal %%%s @%s(ptr %%p) {\n", in, asIr);
+        fprintf(out, "  %%s0 = insertvalue %%%s poison, ptr %%p, 0\n", in);
         fprintf(out, "  %%vt = getelementptr [%d x ptr], ptr @%s, i64 0, i64 0\n", it->imeths.size(),
                 g->vtbl_name);
-        fprintf(out, "  %%s1 = insertvalue %%%s %%s0, ptr %%vt, 1\n", g->iface);
-        fprintf(out, "  ret %%%s %%s1\n}\n", g->iface);
+        fprintf(out, "  %%s1 = insertvalue %%%s %%s0, ptr %%vt, 1\n", in);
+        fprintf(out, "  ret %%%s %%s1\n}\n", in);
     }
     fprintf(out, "\n");
 

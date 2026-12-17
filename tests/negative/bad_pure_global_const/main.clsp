@@ -1,0 +1,4 @@
+package bad_pure_global_const;
+
+const G: int = 7;
+@[pure] func f(const a: int) -> int { return a + G; }

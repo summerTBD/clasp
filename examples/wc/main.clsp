@@ -1,0 +1,65 @@
+package wc;
+
+/* 用"真 C 库"的最小例子:libc 的文件 IO + malloc。
+ * 这就是你说的"没用过 C 库"需要的那一层 —— fopen/fread/malloc,不需要装任何东西。
+ *
+ *   clasp examples\wc -o wc.exe
+ *   wc.exe                    统计内置示例
+ *   wc.exe <某个文件>          统计这个文件
+ */
+
+#include "std/libc.clsp"
+
+constexpr SEEK_SET = 0;
+constexpr SEEK_END = 2;
+
+func count(const data: ref char, const n: int) -> void {
+    lines := 0;
+    words := 0;
+    inword := false;
+    i := 0;
+    while (i < n) {
+        c := data[i];
+        if (c == '\n') {
+            lines += 1;
+            inword = false;
+        } else if (c == ' ' || c == '\t' || c == '\r') {
+            inword = false;
+        } else if (!inword) {
+            inword = true;
+            words += 1;
+        }
+        i += 1;
+    }
+    printf("%d lines, %d words, %d bytes\n", lines, words, n);
+}
+
+func count_file(const path: ref char) -> void {
+    f := fopen(path, "rb");
+    if (f == null) {
+        printf("cannot open %s\n", path);
+        return;
+    }
+    fseek(f, 0, SEEK_END);
+    n := (int)ftell(f);
+    fseek(f, 0, SEEK_SET);
+
+    buf := (ref char)malloc((long)n + 1);
+    got := (int)fread(buf, 1, (long)n, f);
+    fclose(f);
+    buf[got] = 0;
+
+    printf("%s: ", path);
+    count(buf, got);
+    free(buf);
+}
+
+func main(const argc: int, const argv: ref ref char) -> int {
+    if (argc > 1) {
+        count_file(argv[1]);
+        return 0;
+    }
+    sample := "hello clasp\nsecond line here\n";
+    count(sample, (int)strlen(sample));
+    return 0;
+}

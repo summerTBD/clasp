@@ -1,17 +1,17 @@
 package arrays;
 
-extern int printf(ref char fmt, ...);
-extern int getchar(void);
+extern "C" printf(const fmt: ref char, ...) -> int;
+extern "C" getchar() -> int;
 
-int main(void)
+func main() -> int
 {
-    int a[5];
-    int i = 0;
+    var a: int[5];
+    var i: int = 0;
     while (i < 5) {
         a[i] = i * i;
         i = i + 1;
     }
-    int s = 0;
+    var s: int = 0;
     i = 0;
     while (i < 5) {
         s = s + a[i];

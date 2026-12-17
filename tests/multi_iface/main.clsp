@@ -1,32 +1,30 @@
 package multi_iface;
 
-extern int printf(ref char fmt, ...);
+extern "C" printf(const fmt: ref char, ...) -> int;
 
-interface Addable { int add(this, int x); };
-interface Named   { ref char label(this); };
+interface Addable { func add(const this, const x: int) -> int; };
+interface Named   { func label(const this) -> ref char; };
 
 class Counter {
-    int n;
-    void init(this, int start);
+    n: int;
+    func init(const this: ref Counter, const start: int) -> void { this.n = start; }
 };
 
-void Counter::init(this, int start) { this.n = start; }
-
 impl Addable for Counter {
-    int add(this, int x) { this.n = this.n + x; return this.n; }
+    func add(const this: ref Counter, const x: int) -> int { this.n = this.n + x; return this.n; }
 };
 
 impl Named for Counter {
-    ref char label(this) { return "counter"; }
+    func label(const this: ref Counter) -> ref char { return "counter"; }
 };
 
-int main(void)
+func main() -> int
 {
-    Counter c;
+    var c: Counter;
     c.init(10);
 
-    Addable a = Counter_as_Addable(&c);
-    Named   nm = Counter_as_Named(&c);
+    var a: Addable = Counter_as_Addable(&c);
+    var nm: Named  = Counter_as_Named(&c);
 
     printf("%s: %d\n", nm.label(), a.add(5));
     printf("%s: %d\n", nm.label(), a.add(1));

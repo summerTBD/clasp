@@ -17,11 +17,25 @@ $pass = 0
 $fail = 0
 $msgs = @()
 
-Get-ChildItem $cases -Directory | Where-Object { $_.Name -notin @('out', 'inc') } | Sort-Object Name | ForEach-Object {
+Get-ChildItem $cases -Directory | Where-Object { $_.Name -notin @('out', 'inc', 'negative') } | Sort-Object Name | ForEach-Object {
     $name = $_.Name
     $pkg  = $_.FullName
     $exe  = Join-Path $cases "$name.exe"
-    $null = & $clasp $pkg 2>&1
+    # 测试目录里如果有 stub.c(模拟外部 C 库),先编成 .obj 再链进来
+    $linkArgs = @()
+    $stubC = Join-Path $pkg 'stub.c'
+    if (Test-Path $stubC) {
+        $stubObj = Join-Path $out "$name.stub.obj"
+        $null = & clang -c $stubC -o $stubObj 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            $fail++
+            $msgs += ("{0}: stub.c failed to compile" -f $name)
+            Write-Host ("  FAIL {0} (stub)" -f $name) -ForegroundColor Red
+            return
+        }
+        $linkArgs = @('--link', "$stubObj")
+    }
+    $null = & $clasp $pkg @linkArgs 2>&1
     if ($LASTEXITCODE -ne 0) {
         $fail++
         $msgs += ("{0}: compile failed" -f $name)

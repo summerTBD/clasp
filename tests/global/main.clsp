@@ -2,8 +2,8 @@ package global;
 
 #include "std/libc.clsp"
 
-count: int = 5;
-total: int = 0;
+var count: int = 5;
+var total: int = 0;
 
 func bump() -> void {
     count += 1;
@@ -16,7 +16,7 @@ func main() -> int {
     bump();
     printf("count=%d total=%d\n", count, total);
 
-    a: ref int = ref(count);
+    var a: ref int = ref(count);
     deref(a) = 100;
     printf("via pointer: count=%d\n", count);
     return 0;

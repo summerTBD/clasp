@@ -2,8 +2,8 @@ package nulltest;
 
 #include "std/libc.clsp"
 
-func find(a: ref int, n: int, key: int) -> ref int {
-    i: int = 0;
+func find(const a: ref int, const n: int, const key: int) -> ref int {
+    var i: int = 0;
     while (i < n) {
         if (a[i] == key) { return ref(a[i]); }
         i += 1;
@@ -12,16 +12,16 @@ func find(a: ref int, n: int, key: int) -> ref int {
 }
 
 func main() -> int {
-    a: int[5];
+    var a: int[5];
     a[0] = 10; a[1] = 20; a[2] = 30; a[3] = 40; a[4] = 50;
 
-    p: ref int = find(a, 5, 30);
+    var p: ref int = find(a, 5, 30);
     if (p != null) { printf("found %d\n", deref(p)); }
 
-    q: ref int = find(a, 5, 99);
+    var q: ref int = find(a, 5, 99);
     if (q == null) { printf("not found\n"); }
 
-    r: ref void = null;
+    var r: ref void = null;
     if (r == null) { printf("void pointer is null\n"); }
     return 0;
 }

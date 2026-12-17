@@ -1,0 +1,54 @@
+package defer;
+
+#include "std/libc.clsp"
+
+/* defer 的语义:
+ *   - 作用域级(离它最近的那个 {}),不是函数级;
+ *   - 离开作用域时逆序执行;
+ *   - 表达式在"离开时"求值(和 Zig 的 defer 一样);
+ *   - 零运行时开销:只是把语句抄到出口前面,没有栈、没有标志位。 */
+
+func early(const n: int) -> int {
+    defer printf("  early: leave\n");
+    if (n > 0) {
+        defer printf("  early: positive\n");
+        return 1;
+    }
+    return 0;
+}
+
+func loop_demo() -> void {
+    i := 0;
+    while (i < 2) {
+        j := i;
+        defer printf("  loop: end %d\n", j);
+        i += 1;
+    }
+}
+
+func scan() -> void {
+    i := 0;
+    while (i < 4) {
+        /* 注意:i 是在离开作用域时才读的,所以打印的是 +1 之后的值 */
+        defer printf("  scan iter %d\n", i);
+        i += 1;
+        if (i == 2) { break; }        /* break 也要把本轮的 defer 跑掉 */
+    }
+    printf("  scan: after loop i=%d\n", i);
+}
+
+func main() -> int {
+    printf("main: enter\n");
+    defer printf("main: leave\n");
+
+    r := early(1);
+    printf("main: early(1)=%d\n", r);
+
+    r = early(0);
+    printf("main: early(0)=%d\n", r);
+
+    loop_demo();
+    scan();
+    printf("main: done\n");
+    return 0;
+}

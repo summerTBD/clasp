@@ -1,0 +1,7 @@
+x=6
+y=11
+z=7
+w=6
+  block defer
+v=42
+p=11,2

@@ -1,0 +1,39 @@
+#pragma once
+/* std/ord.clsp —— 顺序接口 + 内建类型的实现
+ * 泛型算法用 `where [T: Ord]` 约束时,查的就是这里的 impl。 */
+
+interface Ord {
+    @[readonly] func cmp(const this, const other: Self) -> int;
+};
+
+impl Ord for int {
+    @[readonly] func cmp(const this: ref const int, const other: int) -> int {
+        if (deref(this) < other) { return -1; }
+        if (deref(this) > other) { return 1; }
+        return 0;
+    }
+};
+
+impl Ord for long {
+    @[readonly] func cmp(const this: ref const long, const other: long) -> int {
+        if (deref(this) < other) { return -1; }
+        if (deref(this) > other) { return 1; }
+        return 0;
+    }
+};
+
+impl Ord for double {
+    @[readonly] func cmp(const this: ref const double, const other: double) -> int {
+        if (deref(this) < other) { return -1; }
+        if (deref(this) > other) { return 1; }
+        return 0;
+    }
+};
+
+impl Ord for char {
+    @[readonly] func cmp(const this: ref const char, const other: char) -> int {
+        if (deref(this) < other) { return -1; }
+        if (deref(this) > other) { return 1; }
+        return 0;
+    }
+};

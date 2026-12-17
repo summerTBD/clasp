@@ -3,39 +3,39 @@ package iface;
 #include "std/libc.clsp"
 
 interface Shape {
-    func area(this: ref Shape) -> int;
-    func name(this: ref Shape) -> ref char;
+    func area(const this: ref Shape) -> int;
+    func name(const this: ref Shape) -> ref char;
 };
 
 class Square {
     side: int;
-    func init(this: ref Square, s: int) -> void { this.side = s; }
+    func init(const this: ref Square, const s: int) -> void { this.side = s; }
 };
 
 class Rect {
     w: int;
     h: int;
-    func init(this: ref Rect, w: int, h: int) -> void { this.w = w; this.h = h; }
+    func init(const this: ref Rect, const w: int, const h: int) -> void { this.w = w; this.h = h; }
 };
 
 impl Shape for Square {
-    func area(this: ref Square) -> int { return this.side * this.side; }
-    func name(this: ref Square) -> ref char { return "square"; }
+    func area(const this: ref Square) -> int { return this.side * this.side; }
+    func name(const this: ref Square) -> ref char { return "square"; }
 };
 
 impl Shape for Rect {
-    func area(this: ref Rect) -> int { return this.w * this.h; }
-    func name(this: ref Rect) -> ref char { return "rect"; }
+    func area(const this: ref Rect) -> int { return this.w * this.h; }
+    func name(const this: ref Rect) -> ref char { return "rect"; }
 };
 
 func main() -> int {
-    sq: Square;
+    var sq: Square;
     sq.init(5);
-    r: Rect;
+    var r: Rect;
     r.init(3, 4);
 
-    Shape a = Square_as_Shape(ref(sq));
-    Shape b = Rect_as_Shape(ref(r));
+    var a: Shape = Square_as_Shape(&sq);
+    var b: Shape = Rect_as_Shape(&r);
 
     printf("%s area=%d\n", a.name(), a.area());
     printf("%s area=%d\n", b.name(), b.area());

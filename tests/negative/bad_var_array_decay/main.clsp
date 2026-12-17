@@ -1,0 +1,10 @@
+package bad_var_array_decay;
+
+@[readonly] func readp(const p: ref const int) -> int { return deref(p); }
+
+@[readonly] func f() -> int {
+    var a: int[2];
+    a[0] = 1;
+    a[1] = 2;
+    return readp(a);
+}

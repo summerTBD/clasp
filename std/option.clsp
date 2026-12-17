@@ -1,0 +1,41 @@
+#pragma once
+/* std/option.clsp —— 可选值封装
+ *
+ *   var o: Option<int>;        // 零初始化就是 none
+ *   o.set(42);                 // some
+ *   if (o.is_some()) { ... }
+ *
+ * 没有 union，present 和 value 都占空间；这是有意的简单实现。
+ * T 是 class 时，Option 中存的是该 class 的浅拷贝，生命周期仍由调用者管理。 */
+
+class Option<T> {
+    present: bool;
+    value: T;
+
+    func is_some(const this: ref Option<T>) -> bool {
+        return this.present;
+    }
+
+    func is_none(const this: ref Option<T>) -> bool {
+        return !this.present;
+    }
+
+    func set(const this: ref Option<T>, const v: T) -> void {
+        this.value = v;
+        this.present = true;
+    }
+
+    func clear(const this: ref Option<T>) -> void {
+        this.present = false;
+    }
+
+    /* 仅在 is_some() 时读取 value；none 时返回 T 的零值。 */
+    func unwrap(const this: ref Option<T>) -> T {
+        return this.value;
+    }
+
+    func unwrap_or(const this: ref Option<T>, const fallback: T) -> T {
+        if (this.present) { return this.value; }
+        return fallback;
+    }
+};

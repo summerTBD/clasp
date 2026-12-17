@@ -1,0 +1,129 @@
+package cabi;
+
+/* C ABI 的回归测试:外部 C 库(raylib / libc)按值收发的结构体,
+ * 在 C 里根本不是"一个聚合体参数",而是按大小降级成整数或指针。
+ * 前端不做这一步,LLVM 后端就会用另一套约定,调用直接错位。 */
+
+#include "std/libc.clsp"
+
+struct Color { r: byte; g: byte; b: byte; a: byte; };   /* 4 字节 -> uint32 */
+struct Pair  { x: int; y: int; };                        /* 8 字节 -> int64 */
+struct Rect  { x: int; y: int; w: int; h: int; };        /* 16 字节 -> 指针 */
+struct Big   { a: int; b: int; c: int; d: int; e: int; };/* 20 字节 -> 指针 + sret */
+struct Arr4  { v: int[4]; };                             /* 16 字节,含数组字段 */
+
+/* 块形式:等价于每条前面都写 extern "C" */
+extern "C" {
+    pack_color(const c: Color) -> uint32;
+    make_color(const v: uint32) -> Color;
+
+    pack_pair(const p: Pair) -> int64;
+    make_pair(const v: int64) -> Pair;
+
+    rect_area(const r: Rect) -> int;
+    make_rect(const x: int, const y: int, const w: int, const h: int) -> Rect;
+
+    sum_big(const b: Big) -> int;
+    make_big(const n: int) -> Big;
+
+    sum_arr4(const a: Arr4) -> int;
+    make_arr4(const n: int) -> Arr4;
+    sum_ptr4(const a: ref const int) -> int;
+
+    /* ---- 反方向:clasp 定义 extern "C" 函数,让 C 侧调用 ---- */
+    call_clasp_pack(const c: Color) -> uint32;
+    call_clasp_make(const v: uint32) -> Color;
+    call_clasp_sum_big(const b: Big) -> int;
+    call_clasp_make_big(const n: int) -> Big;
+
+    /* 块里也能写定义 —— 这个函数就是被 C 桩回调的那个 */
+    clasp_sum_big(const b: Big) -> int {
+        return b.a + b.b + b.c + b.d + b.e;
+    }
+}
+
+extern "C" clasp_pack(const c: Color) -> uint32 {
+    return (uint32)c.r | ((uint32)c.g << 8) | ((uint32)c.b << 16) | ((uint32)c.a << 24);
+}
+
+extern "C" clasp_make(const v: uint32) -> Color {
+    var c: Color;
+    c.r = (byte)(v & 255);
+    c.g = (byte)((v >> 8) & 255);
+    c.b = (byte)((v >> 16) & 255);
+    c.a = (byte)((v >> 24) & 255);
+    return c;
+}
+
+extern "C" clasp_make_big(const n: int) -> Big {
+    var b: Big;
+    b.a = n;
+    b.b = n * 2;
+    b.c = n * 3;
+    b.d = n * 4;
+    b.e = n * 5;
+    return b;
+}
+
+func main() -> int {
+    var c: Color;
+    c.r = 1;
+    c.g = 2;
+    c.b = 3;
+    c.a = 4;
+    printf("pack=%x\n", pack_color(c));
+
+    var d: Color = make_color(0x04030201);
+    printf("unpack=%d %d %d %d\n", d.r, d.g, d.b, d.a);
+
+    var p: Pair;
+    p.x = 7;
+    p.y = 9;
+    printf("pair=%lld\n", pack_pair(p));
+
+    var q: Pair = make_pair(0x0000000B0000000D);
+    printf("unpair=%d %d\n", q.x, q.y);
+
+    var r: Rect;
+    r.x = 1;
+    r.y = 2;
+    r.w = 6;
+    r.h = 7;
+    printf("rect_area=%d\n", rect_area(r));
+
+    var s: Rect = make_rect(1, 2, 3, 4);
+    printf("rect=%d %d %d %d\n", s.x, s.y, s.w, s.h);
+
+    var g: Big;
+    g.a = 1;
+    g.b = 2;
+    g.c = 3;
+    g.d = 4;
+    g.e = 5;
+    printf("sum_big=%d\n", sum_big(g));
+
+    var h: Big = make_big(3);
+    printf("big=%d %d %d %d %d\n", h.a, h.b, h.c, h.d, h.e);
+
+    /* C -> clasp -> C:结构体按值进出,验证两个方向都用 C ABI */
+    printf("clasp_pack=%x\n", call_clasp_pack(c));
+    var k: Color = call_clasp_make(0x10203040);
+    printf("clasp_unpack=%d %d %d %d\n", k.r, k.g, k.b, k.a);
+    printf("clasp_sum_big=%d\n", call_clasp_sum_big(g));
+    var m: Big = call_clasp_make_big(2);
+    printf("clasp_big=%d %d %d %d %d\n", m.a, m.b, m.c, m.d, m.e);
+
+    var a4: Arr4;
+    a4.v[0] = 1;
+    a4.v[1] = 2;
+    a4.v[2] = 3;
+    a4.v[3] = 4;
+    printf("arr4=%d\n", sum_arr4(a4));
+    var a5: Arr4 = make_arr4(10);
+    printf("arr4make=%d %d\n", a5.v[0], a5.v[3]);
+    const ca4: int[4] = {1, 2, 3, 4};
+    printf("ptr4c=%d\n", sum_ptr4(ca4));
+    var ma4: int[4] = {2, 3, 4, 5};
+    printf("ptr4m=%d\n", sum_ptr4(ma4));
+    return 0;
+}

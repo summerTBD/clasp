@@ -1,0 +1,3 @@
+package bad_missing_param_qualifier;
+
+func f(a: int) -> int { return a; }

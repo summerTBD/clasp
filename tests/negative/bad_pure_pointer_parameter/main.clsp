@@ -1,0 +1,3 @@
+package bad_pure_pointer_parameter;
+
+@[pure] func f(const p: ref const int) -> int { return deref(p); }

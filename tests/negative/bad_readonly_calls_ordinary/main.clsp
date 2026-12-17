@@ -1,0 +1,4 @@
+package bad_readonly_calls_ordinary;
+
+func ordinary(const a: int) -> int { return a; }
+@[readonly] func r(const a: int) -> int { return ordinary(a); }

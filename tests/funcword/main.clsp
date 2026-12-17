@@ -2,15 +2,15 @@ package funcword;
 
 #include "std/libc.clsp"
 
-func add(a: int, b: int) -> int {
+func add(const a: int, const b: int) -> int {
     return a + b;
 }
 
-fn twice(x: int) -> int {
+fn twice(const x: int) -> int {
     return x * 2;
 }
 
-func show(s: ref char) -> void {
+func show(const s: ref char) -> void {
     printf("%s\n", s);
 }
 

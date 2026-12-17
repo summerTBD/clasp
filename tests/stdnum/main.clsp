@@ -4,8 +4,8 @@ package stdnum;
 #include "std/num.clsp"
 
 func main() -> int {
-    b: char[32];
-    l: int = itoa(12345, b);
+    var b: char[32];
+    var l: int = itoa(12345, b);
     printf("itoa=%s len=%d\n", b, l);
     l = itoa(-42, b);
     printf("itoa=%s len=%d\n", b, l);

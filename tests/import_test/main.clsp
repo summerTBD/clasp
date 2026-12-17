@@ -1,0 +1,41 @@
+package import_test;
+
+/* `import foo;` —— package 的顶层声明(函数、class、struct、全局量、enum、alias)
+ * 全部进 foo 命名空间,用 foo::name 引用。被导入的包也可以继续 import。 */
+
+#include "std/libc.clsp"
+
+import mathlib;
+import mm "mathlib";
+import s "support";
+
+func main() -> int {
+    printf("%d %d\n", mathlib::add(2, 3), mathlib::mul(4, 5));
+
+    var v: mathlib::Vec;
+    v.x = 10;
+    v.y = 32;
+    printf("sum=%d\n", mathlib::sum(v));
+
+    /* struct 也进包命名空间;C ABI 布局不受影响 */
+    var p: mathlib::Pair;
+    p.a = 20;
+    p.b = 22;
+    printf("pair=%d\n", mathlib::pair_sum(p));
+
+    /* 所有顶层声明都进包命名空间:const、global、enum、alias、struct、class */
+    mathlib::counter = 5;
+    var n: mathlib::Number;
+    n = 9;
+    printf("extra=%d %d %d %d %d\n",
+           mathlib::BONUS, mathlib::counter, mathlib::Color.GREEN,
+           mathlib::six(2), n);
+    /* 同一个包可以起本地别名;包声明名 support_core 与目录 support 不同 */
+    printf("alias=%d\n", mm::add(1, 1));
+    /* support 同时被 mathlib 和 main import:只应展开一次 */
+    printf("support=%d\n", s::triple(4));
+
+    /* C 链接的名字不该被命名空间改写(否则链接不到 printf) */
+    printf("ok\n");
+    return 0;
+}

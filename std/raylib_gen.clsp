@@ -1,0 +1,958 @@
+#pragma once
+/* 由 tools/cbindgen.py 从 raylib.h 生成,别手改。 */
+
+struct Vector2 {
+    x: float;
+    y: float;
+};
+
+struct Vector3 {
+    x: float;
+    y: float;
+    z: float;
+};
+
+struct Vector4 {
+    x: float;
+    y: float;
+    z: float;
+    w: float;
+};
+
+struct Matrix {
+    m0: float;
+    m4: float;
+    m8: float;
+    m12: float;
+    m1: float;
+    m5: float;
+    m9: float;
+    m13: float;
+    m2: float;
+    m6: float;
+    m10: float;
+    m14: float;
+    m3: float;
+    m7: float;
+    m11: float;
+    m15: float;
+};
+
+struct Color {
+    r: byte;
+    g: byte;
+    b: byte;
+    a: byte;
+};
+
+struct Rectangle {
+    x: float;
+    y: float;
+    width: float;
+    height: float;
+};
+
+struct Image {
+    data: ref void;
+    width: int;
+    height: int;
+    mipmaps: int;
+    format: int;
+};
+
+struct Texture {
+    id: uint32;
+    width: int;
+    height: int;
+    mipmaps: int;
+    format: int;
+};
+
+struct RenderTexture {
+    id: uint32;
+    texture: Texture;
+    depth: Texture;
+};
+
+struct NPatchInfo {
+    source: Rectangle;
+    left: int;
+    top: int;
+    right: int;
+    bottom: int;
+    layout: int;
+};
+
+struct GlyphInfo {
+    value: int;
+    offsetX: int;
+    offsetY: int;
+    advanceX: int;
+    image: Image;
+};
+
+struct Font {
+    baseSize: int;
+    glyphCount: int;
+    glyphPadding: int;
+    texture: Texture;
+    recs: ref Rectangle;
+    glyphs: ref GlyphInfo;
+};
+
+struct Camera3D {
+    position: Vector3;
+    target: Vector3;
+    up: Vector3;
+    fovy: float;
+    projection: int;
+};
+
+struct Camera2D {
+    offset: Vector2;
+    target: Vector2;
+    rotation: float;
+    zoom: float;
+};
+
+struct Mesh {
+    vertexCount: int;
+    triangleCount: int;
+    vertices: ref float;
+    texcoords: ref float;
+    texcoords2: ref float;
+    normals: ref float;
+    tangents: ref float;
+    colors: ref byte;
+    indices: ref uint16;
+    animVertices: ref float;
+    animNormals: ref float;
+    boneIds: ref byte;
+    boneWeights: ref float;
+    boneMatrices: ref Matrix;
+    boneCount: int;
+    vaoId: uint32;
+    vboId: ref uint32;
+};
+
+struct Shader {
+    id: uint32;
+    locs: ref int;
+};
+
+struct MaterialMap {
+    texture: Texture;
+    color: Color;
+    value: float;
+};
+
+struct Material {
+    shader: Shader;
+    maps: ref MaterialMap;
+    params: float[4];
+};
+
+struct Transform {
+    translation: Vector3;
+    rotation: Vector4;
+    scale: Vector3;
+};
+
+struct BoneInfo {
+    name: char[32];
+    parent: int;
+};
+
+struct Model {
+    transform: Matrix;
+    meshCount: int;
+    materialCount: int;
+    meshes: ref Mesh;
+    materials: ref Material;
+    meshMaterial: ref int;
+    boneCount: int;
+    bones: ref BoneInfo;
+    bindPose: ref Transform;
+};
+
+struct ModelAnimation {
+    boneCount: int;
+    frameCount: int;
+    bones: ref BoneInfo;
+    framePoses: ref ref Transform;
+    name: char[32];
+};
+
+struct Ray {
+    position: Vector3;
+    direction: Vector3;
+};
+
+struct RayCollision {
+    hit: bool;
+    distance: float;
+    point: Vector3;
+    normal: Vector3;
+};
+
+struct BoundingBox {
+    min: Vector3;
+    max: Vector3;
+};
+
+struct Wave {
+    frameCount: uint32;
+    sampleRate: uint32;
+    sampleSize: uint32;
+    channels: uint32;
+    data: ref void;
+};
+
+struct rAudioBuffer { };
+
+struct rAudioProcessor { };
+
+struct AudioStream {
+    buffer: ref rAudioBuffer;
+    processor: ref rAudioProcessor;
+    sampleRate: uint32;
+    sampleSize: uint32;
+    channels: uint32;
+};
+
+struct Sound {
+    stream: AudioStream;
+    frameCount: uint32;
+};
+
+struct Music {
+    stream: AudioStream;
+    frameCount: uint32;
+    looping: bool;
+    ctxType: int;
+    ctxData: ref void;
+};
+
+struct VrDeviceInfo {
+    hResolution: int;
+    vResolution: int;
+    hScreenSize: float;
+    vScreenSize: float;
+    eyeToScreenDistance: float;
+    lensSeparationDistance: float;
+    interpupillaryDistance: float;
+    lensDistortionValues: float[4];
+    chromaAbCorrection: float[4];
+};
+
+struct VrStereoConfig {
+    projection: Matrix[2];
+    viewOffset: Matrix[2];
+    leftLensCenter: float[2];
+    rightLensCenter: float[2];
+    leftScreenCenter: float[2];
+    rightScreenCenter: float[2];
+    scale: float[2];
+    scaleIn: float[2];
+};
+
+struct FilePathList {
+    capacity: uint32;
+    count: uint32;
+    paths: ref ref char;
+};
+
+struct AutomationEvent {
+    frame: uint32;
+    type: uint32;
+    params: int[4];
+};
+
+struct AutomationEventList {
+    capacity: uint32;
+    count: uint32;
+    events: ref AutomationEvent;
+};
+
+enum ConfigFlags {
+    FLAG_VSYNC_HINT = 64, FLAG_FULLSCREEN_MODE = 2, FLAG_WINDOW_RESIZABLE = 4, FLAG_WINDOW_UNDECORATED = 8, FLAG_WINDOW_HIDDEN = 128, FLAG_WINDOW_MINIMIZED = 512, FLAG_WINDOW_MAXIMIZED = 1024, FLAG_WINDOW_UNFOCUSED = 2048, FLAG_WINDOW_TOPMOST = 4096, FLAG_WINDOW_ALWAYS_RUN = 256, FLAG_WINDOW_TRANSPARENT = 16, FLAG_WINDOW_HIGHDPI = 8192, FLAG_WINDOW_MOUSE_PASSTHROUGH = 16384, FLAG_BORDERLESS_WINDOWED_MODE = 32768, FLAG_MSAA_4X_HINT = 32, FLAG_INTERLACED_HINT = 65536
+};
+
+enum TraceLogLevel {
+    LOG_ALL = 0, LOG_TRACE, LOG_DEBUG, LOG_INFO, LOG_WARNING, LOG_ERROR, LOG_FATAL, LOG_NONE
+};
+
+enum KeyboardKey {
+    KEY_NULL = 0, KEY_APOSTROPHE = 39, KEY_COMMA = 44, KEY_MINUS = 45, KEY_PERIOD = 46, KEY_SLASH = 47, KEY_ZERO = 48, KEY_ONE = 49, KEY_TWO = 50, KEY_THREE = 51, KEY_FOUR = 52, KEY_FIVE = 53, KEY_SIX = 54, KEY_SEVEN = 55, KEY_EIGHT = 56, KEY_NINE = 57, KEY_SEMICOLON = 59, KEY_EQUAL = 61, KEY_A = 65, KEY_B = 66, KEY_C = 67, KEY_D = 68, KEY_E = 69, KEY_F = 70, KEY_G = 71, KEY_H = 72, KEY_I = 73, KEY_J = 74, KEY_K = 75, KEY_L = 76, KEY_M = 77, KEY_N = 78, KEY_O = 79, KEY_P = 80, KEY_Q = 81, KEY_R = 82, KEY_S = 83, KEY_T = 84, KEY_U = 85, KEY_V = 86, KEY_W = 87, KEY_X = 88, KEY_Y = 89, KEY_Z = 90, KEY_LEFT_BRACKET = 91, KEY_BACKSLASH = 92, KEY_RIGHT_BRACKET = 93, KEY_GRAVE = 96, KEY_SPACE = 32, KEY_ESCAPE = 256, KEY_ENTER = 257, KEY_TAB = 258, KEY_BACKSPACE = 259, KEY_INSERT = 260, KEY_DELETE = 261, KEY_RIGHT = 262, KEY_LEFT = 263, KEY_DOWN = 264, KEY_UP = 265, KEY_PAGE_UP = 266, KEY_PAGE_DOWN = 267, KEY_HOME = 268, KEY_END = 269, KEY_CAPS_LOCK = 280, KEY_SCROLL_LOCK = 281, KEY_NUM_LOCK = 282, KEY_PRINT_SCREEN = 283, KEY_PAUSE = 284, KEY_F1 = 290, KEY_F2 = 291, KEY_F3 = 292, KEY_F4 = 293, KEY_F5 = 294, KEY_F6 = 295, KEY_F7 = 296, KEY_F8 = 297, KEY_F9 = 298, KEY_F10 = 299, KEY_F11 = 300, KEY_F12 = 301, KEY_LEFT_SHIFT = 340, KEY_LEFT_CONTROL = 341, KEY_LEFT_ALT = 342, KEY_LEFT_SUPER = 343, KEY_RIGHT_SHIFT = 344, KEY_RIGHT_CONTROL = 345, KEY_RIGHT_ALT = 346, KEY_RIGHT_SUPER = 347, KEY_KB_MENU = 348, KEY_KP_0 = 320, KEY_KP_1 = 321, KEY_KP_2 = 322, KEY_KP_3 = 323, KEY_KP_4 = 324, KEY_KP_5 = 325, KEY_KP_6 = 326, KEY_KP_7 = 327, KEY_KP_8 = 328, KEY_KP_9 = 329, KEY_KP_DECIMAL = 330, KEY_KP_DIVIDE = 331, KEY_KP_MULTIPLY = 332, KEY_KP_SUBTRACT = 333, KEY_KP_ADD = 334, KEY_KP_ENTER = 335, KEY_KP_EQUAL = 336, KEY_BACK = 4, KEY_MENU = 5, KEY_VOLUME_UP = 24, KEY_VOLUME_DOWN = 25
+};
+
+enum MouseButton {
+    MOUSE_BUTTON_LEFT = 0, MOUSE_BUTTON_RIGHT = 1, MOUSE_BUTTON_MIDDLE = 2, MOUSE_BUTTON_SIDE = 3, MOUSE_BUTTON_EXTRA = 4, MOUSE_BUTTON_FORWARD = 5, MOUSE_BUTTON_BACK = 6
+};
+
+enum MouseCursor {
+    MOUSE_CURSOR_DEFAULT = 0, MOUSE_CURSOR_ARROW = 1, MOUSE_CURSOR_IBEAM = 2, MOUSE_CURSOR_CROSSHAIR = 3, MOUSE_CURSOR_POINTING_HAND = 4, MOUSE_CURSOR_RESIZE_EW = 5, MOUSE_CURSOR_RESIZE_NS = 6, MOUSE_CURSOR_RESIZE_NWSE = 7, MOUSE_CURSOR_RESIZE_NESW = 8, MOUSE_CURSOR_RESIZE_ALL = 9, MOUSE_CURSOR_NOT_ALLOWED = 10
+};
+
+enum GamepadButton {
+    GAMEPAD_BUTTON_UNKNOWN = 0, GAMEPAD_BUTTON_LEFT_FACE_UP, GAMEPAD_BUTTON_LEFT_FACE_RIGHT, GAMEPAD_BUTTON_LEFT_FACE_DOWN, GAMEPAD_BUTTON_LEFT_FACE_LEFT, GAMEPAD_BUTTON_RIGHT_FACE_UP, GAMEPAD_BUTTON_RIGHT_FACE_RIGHT, GAMEPAD_BUTTON_RIGHT_FACE_DOWN, GAMEPAD_BUTTON_RIGHT_FACE_LEFT, GAMEPAD_BUTTON_LEFT_TRIGGER_1, GAMEPAD_BUTTON_LEFT_TRIGGER_2, GAMEPAD_BUTTON_RIGHT_TRIGGER_1, GAMEPAD_BUTTON_RIGHT_TRIGGER_2, GAMEPAD_BUTTON_MIDDLE_LEFT, GAMEPAD_BUTTON_MIDDLE, GAMEPAD_BUTTON_MIDDLE_RIGHT, GAMEPAD_BUTTON_LEFT_THUMB, GAMEPAD_BUTTON_RIGHT_THUMB
+};
+
+enum GamepadAxis {
+    GAMEPAD_AXIS_LEFT_X = 0, GAMEPAD_AXIS_LEFT_Y = 1, GAMEPAD_AXIS_RIGHT_X = 2, GAMEPAD_AXIS_RIGHT_Y = 3, GAMEPAD_AXIS_LEFT_TRIGGER = 4, GAMEPAD_AXIS_RIGHT_TRIGGER = 5
+};
+
+enum MaterialMapIndex {
+    MATERIAL_MAP_ALBEDO = 0, MATERIAL_MAP_METALNESS, MATERIAL_MAP_NORMAL, MATERIAL_MAP_ROUGHNESS, MATERIAL_MAP_OCCLUSION, MATERIAL_MAP_EMISSION, MATERIAL_MAP_HEIGHT, MATERIAL_MAP_CUBEMAP, MATERIAL_MAP_IRRADIANCE, MATERIAL_MAP_PREFILTER, MATERIAL_MAP_BRDF
+};
+
+enum ShaderLocationIndex {
+    SHADER_LOC_VERTEX_POSITION = 0, SHADER_LOC_VERTEX_TEXCOORD01, SHADER_LOC_VERTEX_TEXCOORD02, SHADER_LOC_VERTEX_NORMAL, SHADER_LOC_VERTEX_TANGENT, SHADER_LOC_VERTEX_COLOR, SHADER_LOC_MATRIX_MVP, SHADER_LOC_MATRIX_VIEW, SHADER_LOC_MATRIX_PROJECTION, SHADER_LOC_MATRIX_MODEL, SHADER_LOC_MATRIX_NORMAL, SHADER_LOC_VECTOR_VIEW, SHADER_LOC_COLOR_DIFFUSE, SHADER_LOC_COLOR_SPECULAR, SHADER_LOC_COLOR_AMBIENT, SHADER_LOC_MAP_ALBEDO, SHADER_LOC_MAP_METALNESS, SHADER_LOC_MAP_NORMAL, SHADER_LOC_MAP_ROUGHNESS, SHADER_LOC_MAP_OCCLUSION, SHADER_LOC_MAP_EMISSION, SHADER_LOC_MAP_HEIGHT, SHADER_LOC_MAP_CUBEMAP, SHADER_LOC_MAP_IRRADIANCE, SHADER_LOC_MAP_PREFILTER, SHADER_LOC_MAP_BRDF, SHADER_LOC_VERTEX_BONEIDS, SHADER_LOC_VERTEX_BONEWEIGHTS, SHADER_LOC_BONE_MATRICES
+};
+
+enum ShaderUniformDataType {
+    SHADER_UNIFORM_FLOAT = 0, SHADER_UNIFORM_VEC2, SHADER_UNIFORM_VEC3, SHADER_UNIFORM_VEC4, SHADER_UNIFORM_INT, SHADER_UNIFORM_IVEC2, SHADER_UNIFORM_IVEC3, SHADER_UNIFORM_IVEC4, SHADER_UNIFORM_SAMPLER2D
+};
+
+enum ShaderAttributeDataType {
+    SHADER_ATTRIB_FLOAT = 0, SHADER_ATTRIB_VEC2, SHADER_ATTRIB_VEC3, SHADER_ATTRIB_VEC4
+};
+
+enum PixelFormat {
+    PIXELFORMAT_UNCOMPRESSED_GRAYSCALE = 1, PIXELFORMAT_UNCOMPRESSED_GRAY_ALPHA, PIXELFORMAT_UNCOMPRESSED_R5G6B5, PIXELFORMAT_UNCOMPRESSED_R8G8B8, PIXELFORMAT_UNCOMPRESSED_R5G5B5A1, PIXELFORMAT_UNCOMPRESSED_R4G4B4A4, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, PIXELFORMAT_UNCOMPRESSED_R32, PIXELFORMAT_UNCOMPRESSED_R32G32B32, PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, PIXELFORMAT_UNCOMPRESSED_R16, PIXELFORMAT_UNCOMPRESSED_R16G16B16, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, PIXELFORMAT_COMPRESSED_DXT1_RGB, PIXELFORMAT_COMPRESSED_DXT1_RGBA, PIXELFORMAT_COMPRESSED_DXT3_RGBA, PIXELFORMAT_COMPRESSED_DXT5_RGBA, PIXELFORMAT_COMPRESSED_ETC1_RGB, PIXELFORMAT_COMPRESSED_ETC2_RGB, PIXELFORMAT_COMPRESSED_ETC2_EAC_RGBA, PIXELFORMAT_COMPRESSED_PVRT_RGB, PIXELFORMAT_COMPRESSED_PVRT_RGBA, PIXELFORMAT_COMPRESSED_ASTC_4x4_RGBA, PIXELFORMAT_COMPRESSED_ASTC_8x8_RGBA
+};
+
+enum TextureFilter {
+    TEXTURE_FILTER_POINT = 0, TEXTURE_FILTER_BILINEAR, TEXTURE_FILTER_TRILINEAR, TEXTURE_FILTER_ANISOTROPIC_4X, TEXTURE_FILTER_ANISOTROPIC_8X, TEXTURE_FILTER_ANISOTROPIC_16X
+};
+
+enum TextureWrap {
+    TEXTURE_WRAP_REPEAT = 0, TEXTURE_WRAP_CLAMP, TEXTURE_WRAP_MIRROR_REPEAT, TEXTURE_WRAP_MIRROR_CLAMP
+};
+
+enum CubemapLayout {
+    CUBEMAP_LAYOUT_AUTO_DETECT = 0, CUBEMAP_LAYOUT_LINE_VERTICAL, CUBEMAP_LAYOUT_LINE_HORIZONTAL, CUBEMAP_LAYOUT_CROSS_THREE_BY_FOUR, CUBEMAP_LAYOUT_CROSS_FOUR_BY_THREE
+};
+
+enum FontType {
+    FONT_DEFAULT = 0, FONT_BITMAP, FONT_SDF
+};
+
+enum BlendMode {
+    BLEND_ALPHA = 0, BLEND_ADDITIVE, BLEND_MULTIPLIED, BLEND_ADD_COLORS, BLEND_SUBTRACT_COLORS, BLEND_ALPHA_PREMULTIPLY, BLEND_CUSTOM, BLEND_CUSTOM_SEPARATE
+};
+
+enum Gesture {
+    GESTURE_NONE = 0, GESTURE_TAP = 1, GESTURE_DOUBLETAP = 2, GESTURE_HOLD = 4, GESTURE_DRAG = 8, GESTURE_SWIPE_RIGHT = 16, GESTURE_SWIPE_LEFT = 32, GESTURE_SWIPE_UP = 64, GESTURE_SWIPE_DOWN = 128, GESTURE_PINCH_IN = 256, GESTURE_PINCH_OUT = 512
+};
+
+enum CameraMode {
+    CAMERA_CUSTOM = 0, CAMERA_FREE, CAMERA_ORBITAL, CAMERA_FIRST_PERSON, CAMERA_THIRD_PERSON
+};
+
+enum CameraProjection {
+    CAMERA_PERSPECTIVE = 0, CAMERA_ORTHOGRAPHIC
+};
+
+enum NPatchLayout {
+    NPATCH_NINE_PATCH = 0, NPATCH_THREE_PATCH_VERTICAL, NPATCH_THREE_PATCH_HORIZONTAL
+};
+
+alias va_list = ref char;
+alias Quaternion = Vector4;
+alias Texture2D = Texture;
+alias TextureCubemap = Texture;
+alias RenderTexture2D = RenderTexture;
+alias Camera = Camera3D;
+alias rAudioBuffer = rAudioBuffer;
+alias rAudioProcessor = rAudioProcessor;
+alias TraceLogCallback = fn(int, ref char, ref char) -> void;
+alias LoadFileDataCallback = fn(ref char, ref int) -> ref byte;
+alias SaveFileDataCallback = fn(ref char, ref void, int) -> bool;
+alias LoadFileTextCallback = fn(ref char) -> ref char;
+alias SaveFileTextCallback = fn(ref char, ref char) -> bool;
+alias AudioCallback = fn(ref void, uint32) -> void;
+
+extern "C" {
+    InitWindow(const width: int, const height: int, const title: ref char) -> void;
+    CloseWindow() -> void;
+    WindowShouldClose() -> bool;
+    IsWindowReady() -> bool;
+    IsWindowFullscreen() -> bool;
+    IsWindowHidden() -> bool;
+    IsWindowMinimized() -> bool;
+    IsWindowMaximized() -> bool;
+    IsWindowFocused() -> bool;
+    IsWindowResized() -> bool;
+    IsWindowState(const flag: uint32) -> bool;
+    SetWindowState(const flags: uint32) -> void;
+    ClearWindowState(const flags: uint32) -> void;
+    ToggleFullscreen() -> void;
+    ToggleBorderlessWindowed() -> void;
+    MaximizeWindow() -> void;
+    MinimizeWindow() -> void;
+    RestoreWindow() -> void;
+    SetWindowIcon(const image: Image) -> void;
+    SetWindowIcons(const images: ref Image, const count: int) -> void;
+    SetWindowTitle(const title: ref char) -> void;
+    SetWindowPosition(const x: int, const y: int) -> void;
+    SetWindowMonitor(const monitor: int) -> void;
+    SetWindowMinSize(const width: int, const height: int) -> void;
+    SetWindowMaxSize(const width: int, const height: int) -> void;
+    SetWindowSize(const width: int, const height: int) -> void;
+    SetWindowOpacity(const opacity: float) -> void;
+    SetWindowFocused() -> void;
+    GetWindowHandle() -> ref void;
+    GetScreenWidth() -> int;
+    GetScreenHeight() -> int;
+    GetRenderWidth() -> int;
+    GetRenderHeight() -> int;
+    GetMonitorCount() -> int;
+    GetCurrentMonitor() -> int;
+    GetMonitorPosition(const monitor: int) -> Vector2;
+    GetMonitorWidth(const monitor: int) -> int;
+    GetMonitorHeight(const monitor: int) -> int;
+    GetMonitorPhysicalWidth(const monitor: int) -> int;
+    GetMonitorPhysicalHeight(const monitor: int) -> int;
+    GetMonitorRefreshRate(const monitor: int) -> int;
+    GetWindowPosition() -> Vector2;
+    GetWindowScaleDPI() -> Vector2;
+    GetMonitorName(const monitor: int) -> ref char;
+    SetClipboardText(const text: ref char) -> void;
+    GetClipboardText() -> ref char;
+    GetClipboardImage() -> Image;
+    EnableEventWaiting() -> void;
+    DisableEventWaiting() -> void;
+    ShowCursor() -> void;
+    HideCursor() -> void;
+    IsCursorHidden() -> bool;
+    EnableCursor() -> void;
+    DisableCursor() -> void;
+    IsCursorOnScreen() -> bool;
+    ClearBackground(const color: Color) -> void;
+    BeginDrawing() -> void;
+    EndDrawing() -> void;
+    BeginMode2D(const camera: Camera2D) -> void;
+    EndMode2D() -> void;
+    BeginMode3D(const camera: Camera3D) -> void;
+    EndMode3D() -> void;
+    BeginTextureMode(const target: RenderTexture) -> void;
+    EndTextureMode() -> void;
+    BeginShaderMode(const shader: Shader) -> void;
+    EndShaderMode() -> void;
+    BeginBlendMode(const mode: int) -> void;
+    EndBlendMode() -> void;
+    BeginScissorMode(const x: int, const y: int, const width: int, const height: int) -> void;
+    EndScissorMode() -> void;
+    BeginVrStereoMode(const config: VrStereoConfig) -> void;
+    EndVrStereoMode() -> void;
+    LoadVrStereoConfig(const device: VrDeviceInfo) -> VrStereoConfig;
+    UnloadVrStereoConfig(const config: VrStereoConfig) -> void;
+    LoadShader(const vsFileName: ref char, const fsFileName: ref char) -> Shader;
+    LoadShaderFromMemory(const vsCode: ref char, const fsCode: ref char) -> Shader;
+    IsShaderValid(const shader: Shader) -> bool;
+    GetShaderLocation(const shader: Shader, const uniformName: ref char) -> int;
+    GetShaderLocationAttrib(const shader: Shader, const attribName: ref char) -> int;
+    SetShaderValue(const shader: Shader, const locIndex: int, const value: ref void, const uniformType: int) -> void;
+    SetShaderValueV(const shader: Shader, const locIndex: int, const value: ref void, const uniformType: int, const count: int) -> void;
+    SetShaderValueMatrix(const shader: Shader, const locIndex: int, const mat: Matrix) -> void;
+    SetShaderValueTexture(const shader: Shader, const locIndex: int, const texture: Texture) -> void;
+    UnloadShader(const shader: Shader) -> void;
+    GetScreenToWorldRay(const position: Vector2, const camera: Camera3D) -> Ray;
+    GetScreenToWorldRayEx(const position: Vector2, const camera: Camera3D, const width: int, const height: int) -> Ray;
+    GetWorldToScreen(const position: Vector3, const camera: Camera3D) -> Vector2;
+    GetWorldToScreenEx(const position: Vector3, const camera: Camera3D, const width: int, const height: int) -> Vector2;
+    GetWorldToScreen2D(const position: Vector2, const camera: Camera2D) -> Vector2;
+    GetScreenToWorld2D(const position: Vector2, const camera: Camera2D) -> Vector2;
+    GetCameraMatrix(const camera: Camera3D) -> Matrix;
+    GetCameraMatrix2D(const camera: Camera2D) -> Matrix;
+    SetTargetFPS(const fps: int) -> void;
+    GetFrameTime() -> float;
+    GetTime() -> double;
+    GetFPS() -> int;
+    SwapScreenBuffer() -> void;
+    PollInputEvents() -> void;
+    WaitTime(const seconds: double) -> void;
+    SetRandomSeed(const seed: uint32) -> void;
+    GetRandomValue(const min: int, const max: int) -> int;
+    LoadRandomSequence(const count: uint32, const min: int, const max: int) -> ref int;
+    UnloadRandomSequence(const sequence: ref int) -> void;
+    TakeScreenshot(const fileName: ref char) -> void;
+    SetConfigFlags(const flags: uint32) -> void;
+    OpenURL(const url: ref char) -> void;
+    TraceLog(const logLevel: int, const text: ref char, ...) -> void;
+    SetTraceLogLevel(const logLevel: int) -> void;
+    MemAlloc(const size: uint32) -> ref void;
+    MemRealloc(const ptr: ref void, const size: uint32) -> ref void;
+    MemFree(const ptr: ref void) -> void;
+    SetTraceLogCallback(const callback: fn(int, ref char, ref char) -> void) -> void;
+    SetLoadFileDataCallback(const callback: fn(ref char, ref int) -> ref byte) -> void;
+    SetSaveFileDataCallback(const callback: fn(ref char, ref void, int) -> bool) -> void;
+    SetLoadFileTextCallback(const callback: fn(ref char) -> ref char) -> void;
+    SetSaveFileTextCallback(const callback: fn(ref char, ref char) -> bool) -> void;
+    LoadFileData(const fileName: ref char, const dataSize: ref int) -> ref byte;
+    UnloadFileData(const data: ref byte) -> void;
+    SaveFileData(const fileName: ref char, const data: ref void, const dataSize: int) -> bool;
+    ExportDataAsCode(const data: ref byte, const dataSize: int, const fileName: ref char) -> bool;
+    LoadFileText(const fileName: ref char) -> ref char;
+    UnloadFileText(const text: ref char) -> void;
+    SaveFileText(const fileName: ref char, const text: ref char) -> bool;
+    FileExists(const fileName: ref char) -> bool;
+    DirectoryExists(const dirPath: ref char) -> bool;
+    IsFileExtension(const fileName: ref char, const ext: ref char) -> bool;
+    GetFileLength(const fileName: ref char) -> int;
+    GetFileExtension(const fileName: ref char) -> ref char;
+    GetFileName(const filePath: ref char) -> ref char;
+    GetFileNameWithoutExt(const filePath: ref char) -> ref char;
+    GetDirectoryPath(const filePath: ref char) -> ref char;
+    GetPrevDirectoryPath(const dirPath: ref char) -> ref char;
+    GetWorkingDirectory() -> ref char;
+    GetApplicationDirectory() -> ref char;
+    MakeDirectory(const dirPath: ref char) -> int;
+    ChangeDirectory(const dir: ref char) -> bool;
+    IsPathFile(const path: ref char) -> bool;
+    IsFileNameValid(const fileName: ref char) -> bool;
+    LoadDirectoryFiles(const dirPath: ref char) -> FilePathList;
+    LoadDirectoryFilesEx(const basePath: ref char, const filter: ref char, const scanSubdirs: bool) -> FilePathList;
+    UnloadDirectoryFiles(const files: FilePathList) -> void;
+    IsFileDropped() -> bool;
+    LoadDroppedFiles() -> FilePathList;
+    UnloadDroppedFiles(const files: FilePathList) -> void;
+    GetFileModTime(const fileName: ref char) -> int32;
+    CompressData(const data: ref byte, const dataSize: int, const compDataSize: ref int) -> ref byte;
+    DecompressData(const compData: ref byte, const compDataSize: int, const dataSize: ref int) -> ref byte;
+    EncodeDataBase64(const data: ref byte, const dataSize: int, const outputSize: ref int) -> ref char;
+    DecodeDataBase64(const data: ref byte, const outputSize: ref int) -> ref byte;
+    ComputeCRC32(const data: ref byte, const dataSize: int) -> uint32;
+    ComputeMD5(const data: ref byte, const dataSize: int) -> ref uint32;
+    ComputeSHA1(const data: ref byte, const dataSize: int) -> ref uint32;
+    LoadAutomationEventList(const fileName: ref char) -> AutomationEventList;
+    UnloadAutomationEventList(const list: AutomationEventList) -> void;
+    ExportAutomationEventList(const list: AutomationEventList, const fileName: ref char) -> bool;
+    SetAutomationEventList(const list: ref AutomationEventList) -> void;
+    SetAutomationEventBaseFrame(const frame: int) -> void;
+    StartAutomationEventRecording() -> void;
+    StopAutomationEventRecording() -> void;
+    PlayAutomationEvent(const event: AutomationEvent) -> void;
+    IsKeyPressed(const key: int) -> bool;
+    IsKeyPressedRepeat(const key: int) -> bool;
+    IsKeyDown(const key: int) -> bool;
+    IsKeyReleased(const key: int) -> bool;
+    IsKeyUp(const key: int) -> bool;
+    GetKeyPressed() -> int;
+    GetCharPressed() -> int;
+    SetExitKey(const key: int) -> void;
+    IsGamepadAvailable(const gamepad: int) -> bool;
+    GetGamepadName(const gamepad: int) -> ref char;
+    IsGamepadButtonPressed(const gamepad: int, const button: int) -> bool;
+    IsGamepadButtonDown(const gamepad: int, const button: int) -> bool;
+    IsGamepadButtonReleased(const gamepad: int, const button: int) -> bool;
+    IsGamepadButtonUp(const gamepad: int, const button: int) -> bool;
+    GetGamepadButtonPressed() -> int;
+    GetGamepadAxisCount(const gamepad: int) -> int;
+    GetGamepadAxisMovement(const gamepad: int, const axis: int) -> float;
+    SetGamepadMappings(const mappings: ref char) -> int;
+    SetGamepadVibration(const gamepad: int, const leftMotor: float, const rightMotor: float, const duration: float) -> void;
+    IsMouseButtonPressed(const button: int) -> bool;
+    IsMouseButtonDown(const button: int) -> bool;
+    IsMouseButtonReleased(const button: int) -> bool;
+    IsMouseButtonUp(const button: int) -> bool;
+    GetMouseX() -> int;
+    GetMouseY() -> int;
+    GetMousePosition() -> Vector2;
+    GetMouseDelta() -> Vector2;
+    SetMousePosition(const x: int, const y: int) -> void;
+    SetMouseOffset(const offsetX: int, const offsetY: int) -> void;
+    SetMouseScale(const scaleX: float, const scaleY: float) -> void;
+    GetMouseWheelMove() -> float;
+    GetMouseWheelMoveV() -> Vector2;
+    SetMouseCursor(const cursor: int) -> void;
+    GetTouchX() -> int;
+    GetTouchY() -> int;
+    GetTouchPosition(const index: int) -> Vector2;
+    GetTouchPointId(const index: int) -> int;
+    GetTouchPointCount() -> int;
+    SetGesturesEnabled(const flags: uint32) -> void;
+    IsGestureDetected(const gesture: uint32) -> bool;
+    GetGestureDetected() -> int;
+    GetGestureHoldDuration() -> float;
+    GetGestureDragVector() -> Vector2;
+    GetGestureDragAngle() -> float;
+    GetGesturePinchVector() -> Vector2;
+    GetGesturePinchAngle() -> float;
+    UpdateCamera(const camera: ref Camera, const mode: int) -> void;
+    UpdateCameraPro(const camera: ref Camera, const movement: Vector3, const rotation: Vector3, const zoom: float) -> void;
+    SetShapesTexture(const texture: Texture, const source: Rectangle) -> void;
+    GetShapesTexture() -> Texture2D;
+    GetShapesTextureRectangle() -> Rectangle;
+    DrawPixel(const posX: int, const posY: int, const color: Color) -> void;
+    DrawPixelV(const position: Vector2, const color: Color) -> void;
+    DrawLine(const startPosX: int, const startPosY: int, const endPosX: int, const endPosY: int, const color: Color) -> void;
+    DrawLineV(const startPos: Vector2, const endPos: Vector2, const color: Color) -> void;
+    DrawLineEx(const startPos: Vector2, const endPos: Vector2, const thick: float, const color: Color) -> void;
+    DrawLineStrip(const points: ref Vector2, const pointCount: int, const color: Color) -> void;
+    DrawLineBezier(const startPos: Vector2, const endPos: Vector2, const thick: float, const color: Color) -> void;
+    DrawCircle(const centerX: int, const centerY: int, const radius: float, const color: Color) -> void;
+    DrawCircleSector(const center: Vector2, const radius: float, const startAngle: float, const endAngle: float, const segments: int, const color: Color) -> void;
+    DrawCircleSectorLines(const center: Vector2, const radius: float, const startAngle: float, const endAngle: float, const segments: int, const color: Color) -> void;
+    DrawCircleGradient(const centerX: int, const centerY: int, const radius: float, const inner: Color, const outer: Color) -> void;
+    DrawCircleV(const center: Vector2, const radius: float, const color: Color) -> void;
+    DrawCircleLines(const centerX: int, const centerY: int, const radius: float, const color: Color) -> void;
+    DrawCircleLinesV(const center: Vector2, const radius: float, const color: Color) -> void;
+    DrawEllipse(const centerX: int, const centerY: int, const radiusH: float, const radiusV: float, const color: Color) -> void;
+    DrawEllipseLines(const centerX: int, const centerY: int, const radiusH: float, const radiusV: float, const color: Color) -> void;
+    DrawRing(const center: Vector2, const innerRadius: float, const outerRadius: float, const startAngle: float, const endAngle: float, const segments: int, const color: Color) -> void;
+    DrawRingLines(const center: Vector2, const innerRadius: float, const outerRadius: float, const startAngle: float, const endAngle: float, const segments: int, const color: Color) -> void;
+    DrawRectangle(const posX: int, const posY: int, const width: int, const height: int, const color: Color) -> void;
+    DrawRectangleV(const position: Vector2, const size: Vector2, const color: Color) -> void;
+    DrawRectangleRec(const rec: Rectangle, const color: Color) -> void;
+    DrawRectanglePro(const rec: Rectangle, const origin: Vector2, const rotation: float, const color: Color) -> void;
+    DrawRectangleGradientV(const posX: int, const posY: int, const width: int, const height: int, const top: Color, const bottom: Color) -> void;
+    DrawRectangleGradientH(const posX: int, const posY: int, const width: int, const height: int, const left: Color, const right: Color) -> void;
+    DrawRectangleGradientEx(const rec: Rectangle, const topLeft: Color, const bottomLeft: Color, const topRight: Color, const bottomRight: Color) -> void;
+    DrawRectangleLines(const posX: int, const posY: int, const width: int, const height: int, const color: Color) -> void;
+    DrawRectangleLinesEx(const rec: Rectangle, const lineThick: float, const color: Color) -> void;
+    DrawRectangleRounded(const rec: Rectangle, const roundness: float, const segments: int, const color: Color) -> void;
+    DrawRectangleRoundedLines(const rec: Rectangle, const roundness: float, const segments: int, const color: Color) -> void;
+    DrawRectangleRoundedLinesEx(const rec: Rectangle, const roundness: float, const segments: int, const lineThick: float, const color: Color) -> void;
+    DrawTriangle(const v1: Vector2, const v2: Vector2, const v3: Vector2, const color: Color) -> void;
+    DrawTriangleLines(const v1: Vector2, const v2: Vector2, const v3: Vector2, const color: Color) -> void;
+    DrawTriangleFan(const points: ref Vector2, const pointCount: int, const color: Color) -> void;
+    DrawTriangleStrip(const points: ref Vector2, const pointCount: int, const color: Color) -> void;
+    DrawPoly(const center: Vector2, const sides: int, const radius: float, const rotation: float, const color: Color) -> void;
+    DrawPolyLines(const center: Vector2, const sides: int, const radius: float, const rotation: float, const color: Color) -> void;
+    DrawPolyLinesEx(const center: Vector2, const sides: int, const radius: float, const rotation: float, const lineThick: float, const color: Color) -> void;
+    DrawSplineLinear(const points: ref Vector2, const pointCount: int, const thick: float, const color: Color) -> void;
+    DrawSplineBasis(const points: ref Vector2, const pointCount: int, const thick: float, const color: Color) -> void;
+    DrawSplineCatmullRom(const points: ref Vector2, const pointCount: int, const thick: float, const color: Color) -> void;
+    DrawSplineBezierQuadratic(const points: ref Vector2, const pointCount: int, const thick: float, const color: Color) -> void;
+    DrawSplineBezierCubic(const points: ref Vector2, const pointCount: int, const thick: float, const color: Color) -> void;
+    DrawSplineSegmentLinear(const p1: Vector2, const p2: Vector2, const thick: float, const color: Color) -> void;
+    DrawSplineSegmentBasis(const p1: Vector2, const p2: Vector2, const p3: Vector2, const p4: Vector2, const thick: float, const color: Color) -> void;
+    DrawSplineSegmentCatmullRom(const p1: Vector2, const p2: Vector2, const p3: Vector2, const p4: Vector2, const thick: float, const color: Color) -> void;
+    DrawSplineSegmentBezierQuadratic(const p1: Vector2, const c2: Vector2, const p3: Vector2, const thick: float, const color: Color) -> void;
+    DrawSplineSegmentBezierCubic(const p1: Vector2, const c2: Vector2, const c3: Vector2, const p4: Vector2, const thick: float, const color: Color) -> void;
+    GetSplinePointLinear(const startPos: Vector2, const endPos: Vector2, const t: float) -> Vector2;
+    GetSplinePointBasis(const p1: Vector2, const p2: Vector2, const p3: Vector2, const p4: Vector2, const t: float) -> Vector2;
+    GetSplinePointCatmullRom(const p1: Vector2, const p2: Vector2, const p3: Vector2, const p4: Vector2, const t: float) -> Vector2;
+    GetSplinePointBezierQuad(const p1: Vector2, const c2: Vector2, const p3: Vector2, const t: float) -> Vector2;
+    GetSplinePointBezierCubic(const p1: Vector2, const c2: Vector2, const c3: Vector2, const p4: Vector2, const t: float) -> Vector2;
+    CheckCollisionRecs(const rec1: Rectangle, const rec2: Rectangle) -> bool;
+    CheckCollisionCircles(const center1: Vector2, const radius1: float, const center2: Vector2, const radius2: float) -> bool;
+    CheckCollisionCircleRec(const center: Vector2, const radius: float, const rec: Rectangle) -> bool;
+    CheckCollisionCircleLine(const center: Vector2, const radius: float, const p1: Vector2, const p2: Vector2) -> bool;
+    CheckCollisionPointRec(const point: Vector2, const rec: Rectangle) -> bool;
+    CheckCollisionPointCircle(const point: Vector2, const center: Vector2, const radius: float) -> bool;
+    CheckCollisionPointTriangle(const point: Vector2, const p1: Vector2, const p2: Vector2, const p3: Vector2) -> bool;
+    CheckCollisionPointLine(const point: Vector2, const p1: Vector2, const p2: Vector2, const threshold: int) -> bool;
+    CheckCollisionPointPoly(const point: Vector2, const points: ref Vector2, const pointCount: int) -> bool;
+    CheckCollisionLines(const startPos1: Vector2, const endPos1: Vector2, const startPos2: Vector2, const endPos2: Vector2, const collisionPoint: ref Vector2) -> bool;
+    GetCollisionRec(const rec1: Rectangle, const rec2: Rectangle) -> Rectangle;
+    LoadImage(const fileName: ref char) -> Image;
+    LoadImageRaw(const fileName: ref char, const width: int, const height: int, const format: int, const headerSize: int) -> Image;
+    LoadImageAnim(const fileName: ref char, const frames: ref int) -> Image;
+    LoadImageAnimFromMemory(const fileType: ref char, const fileData: ref byte, const dataSize: int, const frames: ref int) -> Image;
+    LoadImageFromMemory(const fileType: ref char, const fileData: ref byte, const dataSize: int) -> Image;
+    LoadImageFromTexture(const texture: Texture) -> Image;
+    LoadImageFromScreen() -> Image;
+    IsImageValid(const image: Image) -> bool;
+    UnloadImage(const image: Image) -> void;
+    ExportImage(const image: Image, const fileName: ref char) -> bool;
+    ExportImageToMemory(const image: Image, const fileType: ref char, const fileSize: ref int) -> ref byte;
+    ExportImageAsCode(const image: Image, const fileName: ref char) -> bool;
+    GenImageColor(const width: int, const height: int, const color: Color) -> Image;
+    GenImageGradientLinear(const width: int, const height: int, const direction: int, const start: Color, const end: Color) -> Image;
+    GenImageGradientRadial(const width: int, const height: int, const density: float, const inner: Color, const outer: Color) -> Image;
+    GenImageGradientSquare(const width: int, const height: int, const density: float, const inner: Color, const outer: Color) -> Image;
+    GenImageChecked(const width: int, const height: int, const checksX: int, const checksY: int, const col1: Color, const col2: Color) -> Image;
+    GenImageWhiteNoise(const width: int, const height: int, const factor: float) -> Image;
+    GenImagePerlinNoise(const width: int, const height: int, const offsetX: int, const offsetY: int, const scale: float) -> Image;
+    GenImageCellular(const width: int, const height: int, const tileSize: int) -> Image;
+    GenImageText(const width: int, const height: int, const text: ref char) -> Image;
+    ImageCopy(const image: Image) -> Image;
+    ImageFromImage(const image: Image, const rec: Rectangle) -> Image;
+    ImageFromChannel(const image: Image, const selectedChannel: int) -> Image;
+    ImageText(const text: ref char, const fontSize: int, const color: Color) -> Image;
+    ImageTextEx(const font: Font, const text: ref char, const fontSize: float, const spacing: float, const tint: Color) -> Image;
+    ImageFormat(const image: ref Image, const newFormat: int) -> void;
+    ImageToPOT(const image: ref Image, const fill: Color) -> void;
+    ImageCrop(const image: ref Image, const crop: Rectangle) -> void;
+    ImageAlphaCrop(const image: ref Image, const threshold: float) -> void;
+    ImageAlphaClear(const image: ref Image, const color: Color, const threshold: float) -> void;
+    ImageAlphaMask(const image: ref Image, const alphaMask: Image) -> void;
+    ImageAlphaPremultiply(const image: ref Image) -> void;
+    ImageBlurGaussian(const image: ref Image, const blurSize: int) -> void;
+    ImageKernelConvolution(const image: ref Image, const kernel: ref float, const kernelSize: int) -> void;
+    ImageResize(const image: ref Image, const newWidth: int, const newHeight: int) -> void;
+    ImageResizeNN(const image: ref Image, const newWidth: int, const newHeight: int) -> void;
+    ImageResizeCanvas(const image: ref Image, const newWidth: int, const newHeight: int, const offsetX: int, const offsetY: int, const fill: Color) -> void;
+    ImageMipmaps(const image: ref Image) -> void;
+    ImageDither(const image: ref Image, const rBpp: int, const gBpp: int, const bBpp: int, const aBpp: int) -> void;
+    ImageFlipVertical(const image: ref Image) -> void;
+    ImageFlipHorizontal(const image: ref Image) -> void;
+    ImageRotate(const image: ref Image, const degrees: int) -> void;
+    ImageRotateCW(const image: ref Image) -> void;
+    ImageRotateCCW(const image: ref Image) -> void;
+    ImageColorTint(const image: ref Image, const color: Color) -> void;
+    ImageColorInvert(const image: ref Image) -> void;
+    ImageColorGrayscale(const image: ref Image) -> void;
+    ImageColorContrast(const image: ref Image, const contrast: float) -> void;
+    ImageColorBrightness(const image: ref Image, const brightness: int) -> void;
+    ImageColorReplace(const image: ref Image, const color: Color, const replace: Color) -> void;
+    LoadImageColors(const image: Image) -> ref Color;
+    LoadImagePalette(const image: Image, const maxPaletteSize: int, const colorCount: ref int) -> ref Color;
+    UnloadImageColors(const colors: ref Color) -> void;
+    UnloadImagePalette(const colors: ref Color) -> void;
+    GetImageAlphaBorder(const image: Image, const threshold: float) -> Rectangle;
+    GetImageColor(const image: Image, const x: int, const y: int) -> Color;
+    ImageClearBackground(const dst: ref Image, const color: Color) -> void;
+    ImageDrawPixel(const dst: ref Image, const posX: int, const posY: int, const color: Color) -> void;
+    ImageDrawPixelV(const dst: ref Image, const position: Vector2, const color: Color) -> void;
+    ImageDrawLine(const dst: ref Image, const startPosX: int, const startPosY: int, const endPosX: int, const endPosY: int, const color: Color) -> void;
+    ImageDrawLineV(const dst: ref Image, const start: Vector2, const end: Vector2, const color: Color) -> void;
+    ImageDrawLineEx(const dst: ref Image, const start: Vector2, const end: Vector2, const thick: int, const color: Color) -> void;
+    ImageDrawCircle(const dst: ref Image, const centerX: int, const centerY: int, const radius: int, const color: Color) -> void;
+    ImageDrawCircleV(const dst: ref Image, const center: Vector2, const radius: int, const color: Color) -> void;
+    ImageDrawCircleLines(const dst: ref Image, const centerX: int, const centerY: int, const radius: int, const color: Color) -> void;
+    ImageDrawCircleLinesV(const dst: ref Image, const center: Vector2, const radius: int, const color: Color) -> void;
+    ImageDrawRectangle(const dst: ref Image, const posX: int, const posY: int, const width: int, const height: int, const color: Color) -> void;
+    ImageDrawRectangleV(const dst: ref Image, const position: Vector2, const size: Vector2, const color: Color) -> void;
+    ImageDrawRectangleRec(const dst: ref Image, const rec: Rectangle, const color: Color) -> void;
+    ImageDrawRectangleLines(const dst: ref Image, const rec: Rectangle, const thick: int, const color: Color) -> void;
+    ImageDrawTriangle(const dst: ref Image, const v1: Vector2, const v2: Vector2, const v3: Vector2, const color: Color) -> void;
+    ImageDrawTriangleEx(const dst: ref Image, const v1: Vector2, const v2: Vector2, const v3: Vector2, const c1: Color, const c2: Color, const c3: Color) -> void;
+    ImageDrawTriangleLines(const dst: ref Image, const v1: Vector2, const v2: Vector2, const v3: Vector2, const color: Color) -> void;
+    ImageDrawTriangleFan(const dst: ref Image, const points: ref Vector2, const pointCount: int, const color: Color) -> void;
+    ImageDrawTriangleStrip(const dst: ref Image, const points: ref Vector2, const pointCount: int, const color: Color) -> void;
+    ImageDraw(const dst: ref Image, const src: Image, const srcRec: Rectangle, const dstRec: Rectangle, const tint: Color) -> void;
+    ImageDrawText(const dst: ref Image, const text: ref char, const posX: int, const posY: int, const fontSize: int, const color: Color) -> void;
+    ImageDrawTextEx(const dst: ref Image, const font: Font, const text: ref char, const position: Vector2, const fontSize: float, const spacing: float, const tint: Color) -> void;
+    LoadTexture(const fileName: ref char) -> Texture2D;
+    LoadTextureFromImage(const image: Image) -> Texture2D;
+    LoadTextureCubemap(const image: Image, const layout: int) -> TextureCubemap;
+    LoadRenderTexture(const width: int, const height: int) -> RenderTexture2D;
+    IsTextureValid(const texture: Texture) -> bool;
+    UnloadTexture(const texture: Texture) -> void;
+    IsRenderTextureValid(const target: RenderTexture) -> bool;
+    UnloadRenderTexture(const target: RenderTexture) -> void;
+    UpdateTexture(const texture: Texture, const pixels: ref void) -> void;
+    UpdateTextureRec(const texture: Texture, const rec: Rectangle, const pixels: ref void) -> void;
+    GenTextureMipmaps(const texture: ref Texture2D) -> void;
+    SetTextureFilter(const texture: Texture, const filter: int) -> void;
+    SetTextureWrap(const texture: Texture, const wrap: int) -> void;
+    DrawTexture(const texture: Texture, const posX: int, const posY: int, const tint: Color) -> void;
+    DrawTextureV(const texture: Texture, const position: Vector2, const tint: Color) -> void;
+    DrawTextureEx(const texture: Texture, const position: Vector2, const rotation: float, const scale: float, const tint: Color) -> void;
+    DrawTextureRec(const texture: Texture, const source: Rectangle, const position: Vector2, const tint: Color) -> void;
+    DrawTexturePro(const texture: Texture, const source: Rectangle, const dest: Rectangle, const origin: Vector2, const rotation: float, const tint: Color) -> void;
+    DrawTextureNPatch(const texture: Texture, const nPatchInfo: NPatchInfo, const dest: Rectangle, const origin: Vector2, const rotation: float, const tint: Color) -> void;
+    ColorIsEqual(const col1: Color, const col2: Color) -> bool;
+    Fade(const color: Color, const alpha: float) -> Color;
+    ColorToInt(const color: Color) -> int;
+    ColorNormalize(const color: Color) -> Vector4;
+    ColorFromNormalized(const normalized: Vector4) -> Color;
+    ColorToHSV(const color: Color) -> Vector3;
+    ColorFromHSV(const hue: float, const saturation: float, const value: float) -> Color;
+    ColorTint(const color: Color, const tint: Color) -> Color;
+    ColorBrightness(const color: Color, const factor: float) -> Color;
+    ColorContrast(const color: Color, const contrast: float) -> Color;
+    ColorAlpha(const color: Color, const alpha: float) -> Color;
+    ColorAlphaBlend(const dst: Color, const src: Color, const tint: Color) -> Color;
+    ColorLerp(const color1: Color, const color2: Color, const factor: float) -> Color;
+    GetColor(const hexValue: uint32) -> Color;
+    GetPixelColor(const srcPtr: ref void, const format: int) -> Color;
+    SetPixelColor(const dstPtr: ref void, const color: Color, const format: int) -> void;
+    GetPixelDataSize(const width: int, const height: int, const format: int) -> int;
+    GetFontDefault() -> Font;
+    LoadFont(const fileName: ref char) -> Font;
+    LoadFontEx(const fileName: ref char, const fontSize: int, const codepoints: ref int, const codepointCount: int) -> Font;
+    LoadFontFromImage(const image: Image, const key: Color, const firstChar: int) -> Font;
+    LoadFontFromMemory(const fileType: ref char, const fileData: ref byte, const dataSize: int, const fontSize: int, const codepoints: ref int, const codepointCount: int) -> Font;
+    IsFontValid(const font: Font) -> bool;
+    LoadFontData(const fileData: ref byte, const dataSize: int, const fontSize: int, const codepoints: ref int, const codepointCount: int, const type: int) -> ref GlyphInfo;
+    GenImageFontAtlas(const glyphs: ref GlyphInfo, const glyphRecs: ref ref Rectangle, const glyphCount: int, const fontSize: int, const padding: int, const packMethod: int) -> Image;
+    UnloadFontData(const glyphs: ref GlyphInfo, const glyphCount: int) -> void;
+    UnloadFont(const font: Font) -> void;
+    ExportFontAsCode(const font: Font, const fileName: ref char) -> bool;
+    DrawFPS(const posX: int, const posY: int) -> void;
+    DrawText(const text: ref char, const posX: int, const posY: int, const fontSize: int, const color: Color) -> void;
+    DrawTextEx(const font: Font, const text: ref char, const position: Vector2, const fontSize: float, const spacing: float, const tint: Color) -> void;
+    DrawTextPro(const font: Font, const text: ref char, const position: Vector2, const origin: Vector2, const rotation: float, const fontSize: float, const spacing: float, const tint: Color) -> void;
+    DrawTextCodepoint(const font: Font, const codepoint: int, const position: Vector2, const fontSize: float, const tint: Color) -> void;
+    DrawTextCodepoints(const font: Font, const codepoints: ref int, const codepointCount: int, const position: Vector2, const fontSize: float, const spacing: float, const tint: Color) -> void;
+    SetTextLineSpacing(const spacing: int) -> void;
+    MeasureText(const text: ref char, const fontSize: int) -> int;
+    MeasureTextEx(const font: Font, const text: ref char, const fontSize: float, const spacing: float) -> Vector2;
+    GetGlyphIndex(const font: Font, const codepoint: int) -> int;
+    GetGlyphInfo(const font: Font, const codepoint: int) -> GlyphInfo;
+    GetGlyphAtlasRec(const font: Font, const codepoint: int) -> Rectangle;
+    LoadUTF8(const codepoints: ref int, const length: int) -> ref char;
+    UnloadUTF8(const text: ref char) -> void;
+    LoadCodepoints(const text: ref char, const count: ref int) -> ref int;
+    UnloadCodepoints(const codepoints: ref int) -> void;
+    GetCodepointCount(const text: ref char) -> int;
+    GetCodepoint(const text: ref char, const codepointSize: ref int) -> int;
+    GetCodepointNext(const text: ref char, const codepointSize: ref int) -> int;
+    GetCodepointPrevious(const text: ref char, const codepointSize: ref int) -> int;
+    CodepointToUTF8(const codepoint: int, const utf8Size: ref int) -> ref char;
+    TextCopy(const dst: ref char, const src: ref char) -> int;
+    TextIsEqual(const text1: ref char, const text2: ref char) -> bool;
+    TextLength(const text: ref char) -> uint32;
+    TextFormat(const text: ref char, ...) -> ref char;
+    TextSubtext(const text: ref char, const position: int, const length: int) -> ref char;
+    TextReplace(const text: ref char, const replace: ref char, const by: ref char) -> ref char;
+    TextInsert(const text: ref char, const insert: ref char, const position: int) -> ref char;
+    TextJoin(const textList: ref ref char, const count: int, const delimiter: ref char) -> ref char;
+    TextSplit(const text: ref char, const delimiter: char, const count: ref int) -> ref ref char;
+    TextAppend(const text: ref char, const append: ref char, const position: ref int) -> void;
+    TextFindIndex(const text: ref char, const find: ref char) -> int;
+    TextToUpper(const text: ref char) -> ref char;
+    TextToLower(const text: ref char) -> ref char;
+    TextToPascal(const text: ref char) -> ref char;
+    TextToSnake(const text: ref char) -> ref char;
+    TextToCamel(const text: ref char) -> ref char;
+    TextToInteger(const text: ref char) -> int;
+    TextToFloat(const text: ref char) -> float;
+    DrawLine3D(const startPos: Vector3, const endPos: Vector3, const color: Color) -> void;
+    DrawPoint3D(const position: Vector3, const color: Color) -> void;
+    DrawCircle3D(const center: Vector3, const radius: float, const rotationAxis: Vector3, const rotationAngle: float, const color: Color) -> void;
+    DrawTriangle3D(const v1: Vector3, const v2: Vector3, const v3: Vector3, const color: Color) -> void;
+    DrawTriangleStrip3D(const points: ref Vector3, const pointCount: int, const color: Color) -> void;
+    DrawCube(const position: Vector3, const width: float, const height: float, const length: float, const color: Color) -> void;
+    DrawCubeV(const position: Vector3, const size: Vector3, const color: Color) -> void;
+    DrawCubeWires(const position: Vector3, const width: float, const height: float, const length: float, const color: Color) -> void;
+    DrawCubeWiresV(const position: Vector3, const size: Vector3, const color: Color) -> void;
+    DrawSphere(const centerPos: Vector3, const radius: float, const color: Color) -> void;
+    DrawSphereEx(const centerPos: Vector3, const radius: float, const rings: int, const slices: int, const color: Color) -> void;
+    DrawSphereWires(const centerPos: Vector3, const radius: float, const rings: int, const slices: int, const color: Color) -> void;
+    DrawCylinder(const position: Vector3, const radiusTop: float, const radiusBottom: float, const height: float, const slices: int, const color: Color) -> void;
+    DrawCylinderEx(const startPos: Vector3, const endPos: Vector3, const startRadius: float, const endRadius: float, const sides: int, const color: Color) -> void;
+    DrawCylinderWires(const position: Vector3, const radiusTop: float, const radiusBottom: float, const height: float, const slices: int, const color: Color) -> void;
+    DrawCylinderWiresEx(const startPos: Vector3, const endPos: Vector3, const startRadius: float, const endRadius: float, const sides: int, const color: Color) -> void;
+    DrawCapsule(const startPos: Vector3, const endPos: Vector3, const radius: float, const slices: int, const rings: int, const color: Color) -> void;
+    DrawCapsuleWires(const startPos: Vector3, const endPos: Vector3, const radius: float, const slices: int, const rings: int, const color: Color) -> void;
+    DrawPlane(const centerPos: Vector3, const size: Vector2, const color: Color) -> void;
+    DrawRay(const ray: Ray, const color: Color) -> void;
+    DrawGrid(const slices: int, const spacing: float) -> void;
+    LoadModel(const fileName: ref char) -> Model;
+    LoadModelFromMesh(const mesh: Mesh) -> Model;
+    IsModelValid(const model: Model) -> bool;
+    UnloadModel(const model: Model) -> void;
+    GetModelBoundingBox(const model: Model) -> BoundingBox;
+    DrawModel(const model: Model, const position: Vector3, const scale: float, const tint: Color) -> void;
+    DrawModelEx(const model: Model, const position: Vector3, const rotationAxis: Vector3, const rotationAngle: float, const scale: Vector3, const tint: Color) -> void;
+    DrawModelWires(const model: Model, const position: Vector3, const scale: float, const tint: Color) -> void;
+    DrawModelWiresEx(const model: Model, const position: Vector3, const rotationAxis: Vector3, const rotationAngle: float, const scale: Vector3, const tint: Color) -> void;
+    DrawModelPoints(const model: Model, const position: Vector3, const scale: float, const tint: Color) -> void;
+    DrawModelPointsEx(const model: Model, const position: Vector3, const rotationAxis: Vector3, const rotationAngle: float, const scale: Vector3, const tint: Color) -> void;
+    DrawBoundingBox(const box: BoundingBox, const color: Color) -> void;
+    DrawBillboard(const camera: Camera3D, const texture: Texture, const position: Vector3, const scale: float, const tint: Color) -> void;
+    DrawBillboardRec(const camera: Camera3D, const texture: Texture, const source: Rectangle, const position: Vector3, const size: Vector2, const tint: Color) -> void;
+    DrawBillboardPro(const camera: Camera3D, const texture: Texture, const source: Rectangle, const position: Vector3, const up: Vector3, const size: Vector2, const origin: Vector2, const rotation: float, const tint: Color) -> void;
+    UploadMesh(const mesh: ref Mesh, const dynamic: bool) -> void;
+    UpdateMeshBuffer(const mesh: Mesh, const index: int, const data: ref void, const dataSize: int, const offset: int) -> void;
+    UnloadMesh(const mesh: Mesh) -> void;
+    DrawMesh(const mesh: Mesh, const material: Material, const transform: Matrix) -> void;
+    DrawMeshInstanced(const mesh: Mesh, const material: Material, const transforms: ref Matrix, const instances: int) -> void;
+    GetMeshBoundingBox(const mesh: Mesh) -> BoundingBox;
+    GenMeshTangents(const mesh: ref Mesh) -> void;
+    ExportMesh(const mesh: Mesh, const fileName: ref char) -> bool;
+    ExportMeshAsCode(const mesh: Mesh, const fileName: ref char) -> bool;
+    GenMeshPoly(const sides: int, const radius: float) -> Mesh;
+    GenMeshPlane(const width: float, const length: float, const resX: int, const resZ: int) -> Mesh;
+    GenMeshCube(const width: float, const height: float, const length: float) -> Mesh;
+    GenMeshSphere(const radius: float, const rings: int, const slices: int) -> Mesh;
+    GenMeshHemiSphere(const radius: float, const rings: int, const slices: int) -> Mesh;
+    GenMeshCylinder(const radius: float, const height: float, const slices: int) -> Mesh;
+    GenMeshCone(const radius: float, const height: float, const slices: int) -> Mesh;
+    GenMeshTorus(const radius: float, const size: float, const radSeg: int, const sides: int) -> Mesh;
+    GenMeshKnot(const radius: float, const size: float, const radSeg: int, const sides: int) -> Mesh;
+    GenMeshHeightmap(const heightmap: Image, const size: Vector3) -> Mesh;
+    GenMeshCubicmap(const cubicmap: Image, const cubeSize: Vector3) -> Mesh;
+    LoadMaterials(const fileName: ref char, const materialCount: ref int) -> ref Material;
+    LoadMaterialDefault() -> Material;
+    IsMaterialValid(const material: Material) -> bool;
+    UnloadMaterial(const material: Material) -> void;
+    SetMaterialTexture(const material: ref Material, const mapType: int, const texture: Texture) -> void;
+    SetModelMeshMaterial(const model: ref Model, const meshId: int, const materialId: int) -> void;
+    LoadModelAnimations(const fileName: ref char, const animCount: ref int) -> ref ModelAnimation;
+    UpdateModelAnimation(const model: Model, const anim: ModelAnimation, const frame: int) -> void;
+    UpdateModelAnimationBones(const model: Model, const anim: ModelAnimation, const frame: int) -> void;
+    UnloadModelAnimation(const anim: ModelAnimation) -> void;
+    UnloadModelAnimations(const animations: ref ModelAnimation, const animCount: int) -> void;
+    IsModelAnimationValid(const model: Model, const anim: ModelAnimation) -> bool;
+    CheckCollisionSpheres(const center1: Vector3, const radius1: float, const center2: Vector3, const radius2: float) -> bool;
+    CheckCollisionBoxes(const box1: BoundingBox, const box2: BoundingBox) -> bool;
+    CheckCollisionBoxSphere(const box: BoundingBox, const center: Vector3, const radius: float) -> bool;
+    GetRayCollisionSphere(const ray: Ray, const center: Vector3, const radius: float) -> RayCollision;
+    GetRayCollisionBox(const ray: Ray, const box: BoundingBox) -> RayCollision;
+    GetRayCollisionMesh(const ray: Ray, const mesh: Mesh, const transform: Matrix) -> RayCollision;
+    GetRayCollisionTriangle(const ray: Ray, const p1: Vector3, const p2: Vector3, const p3: Vector3) -> RayCollision;
+    GetRayCollisionQuad(const ray: Ray, const p1: Vector3, const p2: Vector3, const p3: Vector3, const p4: Vector3) -> RayCollision;
+    InitAudioDevice() -> void;
+    CloseAudioDevice() -> void;
+    IsAudioDeviceReady() -> bool;
+    SetMasterVolume(const volume: float) -> void;
+    GetMasterVolume() -> float;
+    LoadWave(const fileName: ref char) -> Wave;
+    LoadWaveFromMemory(const fileType: ref char, const fileData: ref byte, const dataSize: int) -> Wave;
+    IsWaveValid(const wave: Wave) -> bool;
+    LoadSound(const fileName: ref char) -> Sound;
+    LoadSoundFromWave(const wave: Wave) -> Sound;
+    LoadSoundAlias(const source: Sound) -> Sound;
+    IsSoundValid(const sound: Sound) -> bool;
+    UpdateSound(const sound: Sound, const data: ref void, const sampleCount: int) -> void;
+    UnloadWave(const wave: Wave) -> void;
+    UnloadSound(const sound: Sound) -> void;
+    UnloadSoundAlias(const alias_: Sound) -> void;
+    ExportWave(const wave: Wave, const fileName: ref char) -> bool;
+    ExportWaveAsCode(const wave: Wave, const fileName: ref char) -> bool;
+    PlaySound(const sound: Sound) -> void;
+    StopSound(const sound: Sound) -> void;
+    PauseSound(const sound: Sound) -> void;
+    ResumeSound(const sound: Sound) -> void;
+    IsSoundPlaying(const sound: Sound) -> bool;
+    SetSoundVolume(const sound: Sound, const volume: float) -> void;
+    SetSoundPitch(const sound: Sound, const pitch: float) -> void;
+    SetSoundPan(const sound: Sound, const pan: float) -> void;
+    WaveCopy(const wave: Wave) -> Wave;
+    WaveCrop(const wave: ref Wave, const initFrame: int, const finalFrame: int) -> void;
+    WaveFormat(const wave: ref Wave, const sampleRate: int, const sampleSize: int, const channels: int) -> void;
+    LoadWaveSamples(const wave: Wave) -> ref float;
+    UnloadWaveSamples(const samples: ref float) -> void;
+    LoadMusicStream(const fileName: ref char) -> Music;
+    LoadMusicStreamFromMemory(const fileType: ref char, const data: ref byte, const dataSize: int) -> Music;
+    IsMusicValid(const music: Music) -> bool;
+    UnloadMusicStream(const music: Music) -> void;
+    PlayMusicStream(const music: Music) -> void;
+    IsMusicStreamPlaying(const music: Music) -> bool;
+    UpdateMusicStream(const music: Music) -> void;
+    StopMusicStream(const music: Music) -> void;
+    PauseMusicStream(const music: Music) -> void;
+    ResumeMusicStream(const music: Music) -> void;
+    SeekMusicStream(const music: Music, const position: float) -> void;
+    SetMusicVolume(const music: Music, const volume: float) -> void;
+    SetMusicPitch(const music: Music, const pitch: float) -> void;
+    SetMusicPan(const music: Music, const pan: float) -> void;
+    GetMusicTimeLength(const music: Music) -> float;
+    GetMusicTimePlayed(const music: Music) -> float;
+    LoadAudioStream(const sampleRate: uint32, const sampleSize: uint32, const channels: uint32) -> AudioStream;
+    IsAudioStreamValid(const stream: AudioStream) -> bool;
+    UnloadAudioStream(const stream: AudioStream) -> void;
+    UpdateAudioStream(const stream: AudioStream, const data: ref void, const frameCount: int) -> void;
+    IsAudioStreamProcessed(const stream: AudioStream) -> bool;
+    PlayAudioStream(const stream: AudioStream) -> void;
+    PauseAudioStream(const stream: AudioStream) -> void;
+    ResumeAudioStream(const stream: AudioStream) -> void;
+    IsAudioStreamPlaying(const stream: AudioStream) -> bool;
+    StopAudioStream(const stream: AudioStream) -> void;
+    SetAudioStreamVolume(const stream: AudioStream, const volume: float) -> void;
+    SetAudioStreamPitch(const stream: AudioStream, const pitch: float) -> void;
+    SetAudioStreamPan(const stream: AudioStream, const pan: float) -> void;
+    SetAudioStreamBufferSizeDefault(const size: int) -> void;
+    SetAudioStreamCallback(const stream: AudioStream, const callback: fn(ref void, uint32) -> void) -> void;
+    AttachAudioStreamProcessor(const stream: AudioStream, const processor: fn(ref void, uint32) -> void) -> void;
+    DetachAudioStreamProcessor(const stream: AudioStream, const processor: fn(ref void, uint32) -> void) -> void;
+    AttachAudioMixedProcessor(const processor: fn(ref void, uint32) -> void) -> void;
+    DetachAudioMixedProcessor(const processor: fn(ref void, uint32) -> void) -> void;
+}

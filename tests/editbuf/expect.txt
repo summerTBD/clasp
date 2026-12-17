@@ -1,0 +1,15 @@
+len=8 lines=3
+cur=3 line=0 col=3
+after insert: len=9
+after backspace: len=8
+down cur=7 line=1 col=3
+up cur=3 line=0 col=3
+lines=4
+after del: lines=3 len=8
+utf8 len=11 lines=3
+char_len(0)=3 char_width(0)=2
+right cur=3 disp=2
+right2 cur=6 disp=4
+left cur=3 disp=2
+bs len=8 cur=0 first=E6
+ins len=9 cur=1 first=58

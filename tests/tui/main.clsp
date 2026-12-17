@@ -1,0 +1,42 @@
+package tui;
+
+#include "std/libc.clsp"
+#include "std/string.clsp"
+#include "std/tui.clsp"
+
+extern "C" strstr(const haystack: ref char, const needle: ref char) -> ref char;
+
+func main() -> int {
+    var s: Screen;
+    s.init(4, 12);
+    s.put(0, 0, "hello", 0);
+    s.put(1, 0, "wide", TUI_ATTR_REVERSE);
+    s.set_cursor(2, 3);
+
+    var out: String;
+    out.init(64);
+    s.render_to(ref(out));
+    printf("first=%d row1=%d row4=%d\n",
+           (int)(out.len() > 0),
+           (int)(strstr(out.cstr(), "[1;1H") != null),
+           (int)(strstr(out.cstr(), "[4;1H") != null));
+
+    out.clear();
+    s.put(0, 0, "hex", 0);
+    s.render_to(ref(out));
+    printf("second=%d row2=%d row4=%d\n",
+           (int)(out.len() > 0),
+           (int)(strstr(out.cstr(), "[2;1H") != null),
+           (int)(strstr(out.cstr(), "[4;1H") != null));
+
+    var col: int = s.put(2, 0, "中", 0);
+    printf("utf8_col=%d\n", col);
+
+    out.clear();
+    s.put(3, 0, "kw", tui_fg_color(TUI_COLOR_YELLOW));
+    s.render_to(ref(out));
+    printf("color=%d\n", (int)(strstr(out.cstr(), "[33mkw") != null));
+    out.free();
+    s.free();
+    return 0;
+}

@@ -1,3 +1,9 @@
 len=20 cap=32
 0 1 4 9 16 25 36 49 64 81 100 121 144 169 196 225 256 289 324 361 
+after clear: len=0 cap=32
+after re-push: len=1 v0=42
+at=45
+after pop: len=0
 d0=1.5 d1=2.5 len=2
+point=3,4
+str=hi
