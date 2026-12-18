@@ -65,6 +65,9 @@ prebuild = ["prepare"]
 run = pwsh -NoProfile -File tools/prepare.ps1
 ```
 
+也可以定义 `[vars]`，在路径字段中用 `${name}` / `${env:NAME:-default}`
+展开；`[task.*].run` 保持原样不展开，避免和 shell 的 `$` 变量冲突。
+
 ```powershell
 clasp make            # 运行 prebuild -> 编译 -> postbuild
 clasp make test       # 构建后运行 [task.test]
