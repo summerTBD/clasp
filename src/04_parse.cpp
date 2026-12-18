@@ -58,6 +58,7 @@ static Node *new_node(int kind, Type *ty)
     n->kind = kind;
     n->ty   = ty;
     n->line = peek()->line;
+    n->file = g_file;
     return n;
 }
 
@@ -95,6 +96,29 @@ static Type *const_type(Type *t)
     return c;
 }
 
+/* Volatile is a shallow qualifier on the value, just like const. For an
+ * array, the element type carries the qualifier (indexing yields an element
+ * lvalue). Pointer-to-volatile is written `ref volatile T`. */
+static Type *volatile_type(Type *t)
+{
+    if (!t) return t;
+    if (t->is_volatile && t->kind != TY_ARRAY) return t;
+    Type *v = xmalloc(sizeof(Type));
+    *v = *t;
+    v->is_volatile = true;
+    if (t->kind == TY_ARRAY) v->base = volatile_type(t->base);
+    return v;
+}
+
+static Type *unvolatile_type(Type *t)
+{
+    if (!t || !t->is_volatile) return t;
+    Type *v = xmalloc(sizeof(Type));
+    *v = *t;
+    v->is_volatile = false;
+    return v;
+}
+
 /* `:=` 推断出来的绑定默认可变:去掉右值顶层的 const 绑定,但保留 ref const T
  * 这种指向对象上的 const。 */
 static Type *unconst_type(Type *t)
@@ -121,6 +145,7 @@ static bool type_quals_equal(Type *a, Type *b)
     if (!a || !b) return a == b;
     if (a->kind != b->kind) return false;
     if (a->is_const != b->is_const) return false;
+    if (a->is_volatile != b->is_volatile) return false;
     if (a->kind == TY_PTR || a->kind == TY_ARRAY)
         return type_quals_equal(a->base, b->base);
     return true;
@@ -138,11 +163,15 @@ static bool ptr_implicit_ok(Type *dst, Type *src)
     Type *sb = src->base;
     if (!db || !sb) return false;
     if (db->kind == TY_VOID || sb->kind == TY_VOID) {
+        if (sb->is_volatile && !db->is_volatile) return false;
         if (db->is_const) return true;
         return db->is_const == sb->is_const;
     }
     if (!type_eq(db, sb)) return false;
+    if (sb->is_const && !db->is_const) return false;
+    if (sb->is_volatile && !db->is_volatile) return false;
     if (db->is_const) return true;
+    if (db->is_volatile && !sb->is_volatile) return true;
     return type_quals_equal(db, sb);
 }
 
@@ -160,7 +189,7 @@ static NodeList *push(NodeList *l, Node *n)
 static bool is_type_start(Token *t)
 {
     if (t->kind != TK_IDENT) return false;
-static const char *kw[] = {"void", "char", "short", "int", "long", "unsigned", "signed", "typeof", "ref", "fn", "double", "float", "bool", NULL};
+static const char *kw[] = {"void", "char", "short", "int", "long", "unsigned", "signed", "typeof", "ref", "fn", "double", "float", "bool", "volatile", "union", NULL};
     for (int i = 0; kw[i]; i++)
         if (strcmp(t->text, kw[i]) == 0) return true;
     return find_class(t->text) != NULL || find_alias(t->text) != NULL;
@@ -209,6 +238,7 @@ struct TypeBind {
 };
 static std::vector<TypeBind> g_tbinds;
 static int g_generic_depth;
+static bool g_generic_precheck;
 static int g_gt_pending;    /* '>>' 拆开解析时,第二个 '>' 还欠着 */
 
 /* 接口方法签名里的 Self:对 impl 来说 = 实现类型;对约束的泛型体来说 = T */
@@ -247,11 +277,50 @@ static bool type_has_self(Type *t)
     return false;
 }
 
+/* Replace an interface's Self placeholder with the concrete/constrained type. */
+static Type *subst_self_type(Type *t, Type *self)
+{
+    if (!t) return t;
+    if (t == &ty_self || t->is_self)
+        return t->is_const ? const_type(self) : self;
+    if (t->kind == TY_PTR) {
+        Type *r = xmalloc(sizeof(Type));
+        *r = *t;
+        r->base = subst_self_type(t->base, self);
+        return r;
+    }
+    if (t->kind == TY_ARRAY) {
+        Type *r = xmalloc(sizeof(Type));
+        *r = *t;
+        r->base = subst_self_type(t->base, self);
+        return r;
+    }
+    if (t->kind == TY_FUNC) {
+        Type *r = xmalloc(sizeof(Type));
+        *r = *t;
+        r->ret = subst_self_type(t->ret, self);
+        if (t->nparams > 0) {
+            r->params = xmalloc(sizeof(Type *) * (size_t)t->nparams);
+            for (int i = 0; i < t->nparams; i++)
+                r->params[i] = subst_self_type(t->params[i], self);
+        }
+        return r;
+    }
+    return t;
+}
+
 static GenericDef *find_generic_exact(const char *n)
 {
     for (size_t i = 0; i < g_generics.size(); i++)
         if (!g_generics[i].is_func && strcmp(g_generics[i].name, n) == 0) return &g_generics[i];
     return NULL;
+}
+
+static void check_generic_access(GenericDef *g)
+{
+    if (!g || !g->pkg || g->vis == 1 || same_package(g->pkg)) return;
+    die("generic '%s' is private to package '%s'; mark it @[public] to import it",
+        g->name, g->pkg);
 }
 
 static GenericDef *find_generic(const char *n)
@@ -262,13 +331,18 @@ static GenericDef *find_generic(const char *n)
             if (p[0] == ':' && p[1] == ':') { e += '$'; p++; }
             else e += *p;
         }
-        return find_generic_exact(e.c_str());
+        GenericDef *g = find_generic_exact(e.c_str());
+        check_generic_access(g);
+        return g;
     }
     for (int k = (int)g_ns_stack.size(); k >= 0; k--) {
         std::string s;
         for (int i = 0; i < k; i++) { s += g_ns_stack[i]; s += '$'; }
         s += n;
-        if (GenericDef *g = find_generic_exact(s.c_str())) return g;
+        if (GenericDef *g = find_generic_exact(s.c_str())) {
+            check_generic_access(g);
+            return g;
+        }
         if (ns_import_boundary(k)) break;
     }
     return NULL;
@@ -287,6 +361,12 @@ static Type *find_tparam(const char *n)
  * class 用类名;内建类型用 i8/u8/char/bool/i32/u32/... */
 static char *type_key(Type *t)
 {
+    if (t->is_volatile) {
+        Type *u = xmalloc(sizeof(Type));
+        *u = *t;
+        u->is_volatile = false;
+        return fmt("volatile_%s", type_key(u));
+    }
     switch (t->kind) {
     case TY_STRUCT: return t->name;
     case TY_PTR: return fmt("P%s", type_key(t->base));
@@ -303,6 +383,7 @@ static char *type_key(Type *t)
     case TY_I64: return t->is_unsigned ? (char *)"u64" : (char *)"i64";
     case TY_F64: return (char *)"f64";
     case TY_F32: return (char *)"f32";
+    case TY_RUNE: return (char *)"rune";
     case TY_VOID: return (char *)"void";
     }
     return (char *)"x";
@@ -324,6 +405,12 @@ static char *type_seg(Type *t);
  *   构造类型用带点的标签(源码标识符里没有 '.'): ptr. / arr.<len>. / fn.<n>. */
 static char *type_abi_key(Type *t)
 {
+    if (t->is_volatile) {
+        Type *u = xmalloc(sizeof(Type));
+        *u = *t;
+        u->is_volatile = false;
+        return fmt("volatile_%s", type_abi_key(u));
+    }
     switch (t->kind) {
     case TY_STRUCT:
         return t->sym ? t->sym : t->name;
@@ -340,6 +427,7 @@ static char *type_abi_key(Type *t)
     case TY_I64: return t->is_unsigned ? (char *)"u64" : (char *)"i64";
     case TY_F64: return (char *)"f64";
     case TY_F32: return (char *)"f32";
+    case TY_RUNE: return (char *)"rune";
     case TY_VOID: return (char *)"void";
     }
     return (char *)"x";
@@ -382,7 +470,7 @@ static bool is_c_abi_type_name(const char *n)
         "c_char", "c_schar", "c_uchar", "c_short", "c_ushort",
         "c_int", "c_uint", "c_long", "c_ulong", "c_longlong", "c_ulonglong",
         "c_float", "c_double", "c_size_t", "c_ssize_t", "c_ptrdiff_t", "c_bool",
-        NULL};
+        "rune", NULL};
     for (int i = 0; names[i]; i++)
         if (strcmp(n, names[i]) == 0) return true;
     return false;
@@ -393,11 +481,11 @@ static bool is_c_abi_type_name(const char *n)
 static void check_type_redef(const char *nm, const char *qnm)
 {
     if (is_c_abi_type_name(nm))
-        die("'%s' is a built-in C ABI type name and cannot be redefined", nm);
+        die("'%s' is a built-in type name and cannot be redefined", nm);
     static const char *reserved[] = {
         "i8", "u8", "i16", "u16", "i32", "u32", "i64", "u64", "f32", "f64",
         "char", "bool", "void", "int", "long", "short", "double", "float",
-        "ref", "fn", "Self", NULL};
+        "ref", "fn", "Self", "rune", "volatile", NULL};
     for (int i = 0; reserved[i]; i++)
         if (strcmp(nm, reserved[i]) == 0)
             die("'%s' is a built-in type keyword and cannot be used as a class/struct/interface name",
@@ -418,11 +506,17 @@ static void check_c_abi_sig(Func *f)
 {
     for (int i = 0; i < f->nparams; i++) {
         Type *t = f->params[i];
+        if (t && t->kind == TY_RUNE)
+            die("extern \"C\" function %s takes rune by value; rune is not a C ABI type "
+                "(use c_uint/u32 at the boundary)", func_label(f->name));
         if (t && t->kind == TY_STRUCT && (t->is_class || t->is_iface))
             die("extern \"C\" function %s takes %s by value; "
                 "C can only see structs and builtin types (use a struct or a pointer)",
                 func_label(f->name), type_name(t));
     }
+    if (f->ret && f->ret->kind == TY_RUNE)
+        die("extern \"C\" function %s returns rune by value; rune is not a C ABI type "
+            "(use c_uint/u32 at the boundary)", func_label(f->name));
     if (f->ret && f->ret->kind == TY_STRUCT && (f->ret->is_class || f->ret->is_iface))
         die("extern \"C\" function %s returns %s by value; "
             "C can only see structs and builtin types (use a struct or a pointer)",
@@ -531,13 +625,18 @@ static GenericDef *find_gfunc_scoped(const char *n)
             if (p[0] == ':' && p[1] == ':') { e += '$'; p++; }
             else e += *p;
         }
-        return find_gfunc(e.c_str());
+        GenericDef *g = find_gfunc(e.c_str());
+        check_generic_access(g);
+        return g;
     }
     for (int k = (int)g_ns_stack.size(); k >= 0; k--) {
         std::string s;
         for (int i = 0; i < k; i++) { s += g_ns_stack[i]; s += '$'; }
         s += n;
-        if (GenericDef *g = find_gfunc(s.c_str())) return g;
+        if (GenericDef *g = find_gfunc(s.c_str())) {
+            check_generic_access(g);
+            return g;
+        }
         if (ns_import_boundary(k)) break;
     }
     return NULL;
@@ -601,6 +700,26 @@ static Func *find_constrained_method(Type *st, const char *nm)
             if (!it || !it->is_iface) continue;
             for (size_t m = 0; m < it->imeths.size(); m++)
                 if (strcmp(it->imeths[m].name, nm) == 0) {
+                    if (tb.tys[i]->is_tparam) {
+                        /* Definition-time precheck: the concrete impl does not
+                         * exist yet, but the constraint signature is enough to
+                         * typecheck calls. Substitute Self -> T. */
+                        Type *self = tb.tys[i];
+                        IfaceMethod &im = it->imeths[m];
+                        Func *sf = xmalloc(sizeof(Func));
+                        sf->name     = fmt("constraint$%s$%s", iface, nm);
+                        sf->defined  = true;
+                        sf->is_method = true;
+                        sf->is_pure = im.is_pure;
+                        sf->is_readonly = im.is_readonly;
+                        sf->ret = subst_self_type(im.ret, self);
+                        sf->nparams = im.nparams + 1;
+                        sf->params = xmalloc(sizeof(Type *) * (size_t)sf->nparams);
+                        sf->params[0] = ptr_to(st);
+                        for (int k = 0; k < im.nparams; k++)
+                            sf->params[k + 1] = subst_self_type(im.params[k], self);
+                        return sf;
+                    }
                     Func *f = find_func(sym3(type_seg(tb.tys[i]), iface, nm));
                     if (f) return f;
                     die("impl %s for %s is missing method %s", iface, type_name(tb.tys[i]), nm);
@@ -692,21 +811,6 @@ static Type *instantiate_generic(GenericDef *g, std::vector<Type *> &args, int l
 static void parse_class_body(Type *st, char *nm, bool is_class, int vis);
 static void skip_braces(void);
 
-static bool type_is_unsigned(Type *t)
-{
-    return t && t->is_unsigned;
-}
-
-/* 把内置整数类型复制一份并打上 unsigned 标记 */
-static Type *make_unsigned(Type *t)
-{
-    if (!is_int(t)) return t;
-    Type *u = xmalloc(sizeof(Type));
-    *u = *t;
-    u->is_unsigned = true;
-    return u;
-}
-
 static Node *expr(void);
 
 static Type *declspec(void)
@@ -740,9 +844,16 @@ static Type *declspec(void)
     }
     if (is_ident(peek(), "ref")) {
         next();
-        bool c = accept("const");
+        bool c = false;
+        bool v = false;
+        for (;;) {
+            if (accept("const")) { c = true; continue; }
+            if (accept("volatile")) { v = true; continue; }
+            break;
+        }
         Type *base = declspec();
         if (c) base = const_type(base);
+        if (v) base = volatile_type(base);
         return ptr_to(base);
     }
     if (is_ident(peek(), "typeof")) {
@@ -754,9 +865,12 @@ static Type *declspec(void)
         /* 指针只用 ref 表示;* 只为乘法而生 */
         return ty;
     }
-    while (is_ident(peek(), "unsigned") || is_ident(peek(), "signed")) {
-        if (is_ident(peek(), "unsigned")) uns = true;
-        next();
+    bool vol = false;
+    for (;;) {
+        if (is_ident(peek(), "volatile")) { vol = true; next(); continue; }
+        if (is_ident(peek(), "unsigned")) { uns = true; next(); continue; }
+        if (is_ident(peek(), "signed")) { next(); continue; }
+        break;
     }
     if (accept("void")) ty = &ty_void;
     else if (accept("double")) ty = &ty_f64;
@@ -821,9 +935,10 @@ static Type *declspec(void)
     else die("expected a type, got '%s'", peek()->text);
     /* 指针只用 ref 表示;* 只为乘法而生 */
     if (uns) {
-        ty = make_unsigned(ty);
+    ty = type_unsigned_variant(ty);
         ty->is_char = false; /* unsigned char 不是 char */
     }
+    if (vol) ty = volatile_type(ty);
     return ty;
 }
 
@@ -919,6 +1034,39 @@ static bool type_has_pointer(Type *t)
     return type_has_pointer_rec(t, seen);
 }
 
+/* Volatile access is an observable side effect, so neither @[pure] nor
+ * @[readonly] may touch a volatile value or a pointer that can reach one. */
+static bool type_has_volatile_rec(Type *t, std::vector<Type *> &seen)
+{
+    if (!t) return false;
+    for (size_t i = 0; i < seen.size(); i++)
+        if (seen[i] == t) return false;
+    seen.push_back(t);
+    if (t->is_volatile) return true;
+    switch (t->kind) {
+    case TY_PTR:
+    case TY_ARRAY:
+        return type_has_volatile_rec(t->base, seen);
+    case TY_STRUCT:
+        for (size_t i = 0; i < t->fields.size(); i++)
+            if (type_has_volatile_rec(t->fields[i].ty, seen)) return true;
+        return false;
+    case TY_FUNC:
+        if (type_has_volatile_rec(t->ret, seen)) return true;
+        for (int i = 0; i < t->nparams; i++)
+            if (type_has_volatile_rec(t->params[i], seen)) return true;
+        return false;
+    default:
+        return false;
+    }
+}
+
+static bool type_has_volatile(Type *t)
+{
+    std::vector<Type *> seen;
+    return type_has_volatile_rec(t, seen);
+}
+
 /* A 档(readonly)要求每个数据指针的指向对象在每一层都带 const。
  * 接口值在语言层是不透明句柄,其内部 self/vt 指针不作为可写数据暴露;
  * readonly 接口方法本身也受 A2 检查,实现方法必须 readonly。 */
@@ -980,6 +1128,9 @@ static const char *pure_local_name(Local *l)
 static void pure_check_type(Func *f, Type *t, int line, const char *what)
 {
     if (!t) return;
+    if (type_has_volatile(t))
+        pure_err(f, line, "%s uses volatile type %s; volatile accesses are side effects "
+                 "and cannot appear in pure/readonly functions", what, type_name(t));
     if (f->is_pure) {
         if (type_has_pointer(t))
             pure_err(f, line, "%s uses pointer-containing type %s; pure (B) functions must be pointer-free",
@@ -1078,6 +1229,14 @@ static void pure_expr(Func *f, Node *n)
     case ND_NUM:
     case ND_STR:
     case ND_FPTR:
+        return;
+    case ND_ATOMIC_LOAD:
+    case ND_ATOMIC_STORE:
+    case ND_ATOMIC_FETCH_ADD:
+    case ND_ATOMIC_EXCHANGE:
+    case ND_ATOMIC_CAS:
+        pure_err(f, n->line, "atomic operations are side effects and cannot be used "
+                 "in pure/readonly functions");
         return;
     case ND_VAR:
         pure_check_var(f, n);
@@ -1359,6 +1518,109 @@ static void coerce_call_args(Node *call, Type **params, int nparams)
         if (i < nparams) l->node = coerce_to_iface(params[i], l->node, l->node->line);
 }
 
+/* Explicit atomic intrinsics. These operate on ordinary integer memory, not
+ * on a C _Atomic storage type; no aggregate/pointer atomics in this first
+ * version. */
+static int atomic_order_check(const char *name, long long ord, int line)
+{
+    if (ord == 1)
+        type_err(line, "memory_order_consume is not supported; use ACQUIRE for %s", name);
+    bool ok = false;
+    if (strcmp(name, "atomic_load") == 0)
+        ok = (ord == 0 || ord == 2 || ord == 5);
+    else if (strcmp(name, "atomic_store") == 0)
+        ok = (ord == 0 || ord == 3 || ord == 5);
+    else
+        ok = (ord == 0 || ord == 2 || ord == 3 || ord == 4 || ord == 5);
+    if (!ok)
+        type_err(line, "invalid memory order %lld for %s "
+                 "(use ATOMIC_RELAXED / ACQUIRE / RELEASE / ACQ_REL / SEQ_CST as appropriate)",
+                 ord, name);
+    return (int)ord;
+}
+
+static void atomic_value_check(Type *t, Node *v, const char *name, int line)
+{
+    if (!v || !v->ty) return;
+    if (!(type_eq(t, v->ty) || (is_int(t) && is_int(v->ty))))
+        type_err(line, "%s value must be %s, got %s", name, type_name(t), type_name(v->ty));
+}
+
+static Node *parse_atomic_intrinsic(const char *name, int line)
+{
+    expect("(");
+    Node *a[4];
+    int n = 0;
+    if (!accept(")")) {
+        for (;;) {
+            if (n >= 4) type_err(line, "%s has too many arguments", name);
+            a[n++] = assign();
+            if (!accept(",")) break;
+        }
+        expect(")");
+    }
+    int want = (strcmp(name, "atomic_load") == 0) ? 2
+             : (strcmp(name, "atomic_store") == 0) ? 3
+             : (strcmp(name, "atomic_compare_exchange") == 0) ? 4 : 3;
+    if (n != want)
+        type_err(line, "%s expects %d arguments, got %d", name, want, n);
+    if (!a[0] || !a[0]->ty || a[0]->ty->kind != TY_PTR)
+        type_err(line, "%s expects a pointer as argument 1, got %s", name,
+                 a[0] && a[0]->ty ? type_name(a[0]->ty) : "<none>");
+    Type *t = a[0]->ty->base;
+    if (type_has_volatile(t))
+        type_err(line, "atomic operations cannot be combined with volatile yet");
+    if (!is_int(t) || t->is_bool)
+        type_err(line, "atomic operations currently support non-bool integer types only, got %s",
+                 type_name(t));
+    bool mutating = strcmp(name, "atomic_load") != 0;
+    if (mutating && t->is_const)
+        type_err(line, "%s needs a pointer to mutable memory, got %s", name, type_name(a[0]->ty));
+    if (strcmp(name, "atomic_fetch_add") == 0 && t->is_const)
+        type_err(line, "atomic_fetch_add needs a pointer to mutable memory");
+
+    int oi = (strcmp(name, "atomic_load") == 0) ? 1
+           : (strcmp(name, "atomic_store") == 0) ? 2 : 2;
+    if (strcmp(name, "atomic_compare_exchange") == 0) oi = 3;
+    long long ord = 0;
+    if (!eval_const(a[oi], &ord))
+        type_err(line, "%s memory order must be a constant expression", name);
+    ord = atomic_order_check(name, ord, line);
+
+    Node *r = NULL;
+    if (strcmp(name, "atomic_load") == 0) {
+        r = new_node(ND_ATOMIC_LOAD, unconst_type(t));
+        r->lhs = a[0];
+        r->ival = ord;
+        return r;
+    }
+    if (strcmp(name, "atomic_store") == 0) {
+        atomic_value_check(t, a[1], name, line);
+        r = new_node(ND_ATOMIC_STORE, &ty_void);
+        r->lhs = a[0];
+        r->rhs = a[1];
+        r->ival = ord;
+        return r;
+    }
+    if (strcmp(name, "atomic_compare_exchange") == 0) {
+        atomic_value_check(t, a[1], name, line);
+        atomic_value_check(t, a[2], name, line);
+        r = new_node(ND_ATOMIC_CAS, &ty_bool);
+        r->lhs = a[0];
+        r->rhs = a[1];
+        r->cond = a[2];
+        r->ival = ord;
+        return r;
+    }
+    atomic_value_check(t, a[1], name, line);
+    r = new_node(strcmp(name, "atomic_fetch_add") == 0 ? ND_ATOMIC_FETCH_ADD
+                                                       : ND_ATOMIC_EXCHANGE, t);
+    r->lhs = a[0];
+    r->rhs = a[1];
+    r->ival = ord;
+    return r;
+}
+
 static Node *primary(void)
 {
     if (accept("(")) {
@@ -1368,7 +1630,19 @@ static Node *primary(void)
     }
     Token *t = peek();
     if (t->kind == TK_NUM) {
+        bool tok_rune = t->is_rune;
+        bool tok_bad_char = t->bad_char;
+        long long tok_val = t->ival;
         next();
+        if (tok_bad_char)
+            die("char literal must be a single ASCII byte; use a UTF-8 string or a rune literal");
+        if (tok_rune) {
+            if (tok_val < 0)
+                die("invalid rune literal; write '\\u{HEX}' with a Unicode scalar value");
+            Node *rn = new_node(ND_NUM, &ty_rune);
+            rn->ival = tok_val;
+            return rn;
+        }
         Type *lt = &ty_i32;
         if (t->ival > 2147483647LL && t->ival <= 4294967295LL) {
             Type *u = xmalloc(sizeof(Type));
@@ -1563,6 +1837,14 @@ static Node *primary(void)
                 die("'move' is not part of clasp: struct values are copied bytewise; "
                     "use '=' (and release resources yourself, like C)");
         }
+        if ((strcmp(name, "atomic_load") == 0 ||
+             strcmp(name, "atomic_store") == 0 ||
+             strcmp(name, "atomic_fetch_add") == 0 ||
+             strcmp(name, "atomic_exchange") == 0 ||
+             strcmp(name, "atomic_compare_exchange") == 0) &&
+            is_punct(peek(), "(")) {
+            return parse_atomic_intrinsic(name, peek()->line);
+        }
         if (is_punct(peek(), "(")) {
             Local *fl = find_local(name);
             if (fl && fl->ty->kind == TY_FUNC) {
@@ -1722,6 +2004,7 @@ static Node *postfix_tail(Node *n)
         bool  was_ptr = (n->ty->kind == TY_PTR);
         Type *st  = was_ptr ? n->ty->base : n->ty;
         bool  st_const = st->is_const;
+        bool  st_volatile = st->is_volatile;
         int idx = -1;
         for (int i = 0; i < st->fields.size(); i++)
             if (strcmp(st->fields[i].name, nm) == 0) idx = i;
@@ -1789,7 +2072,9 @@ static Node *postfix_tail(Node *n)
         if (idx < 0) die("class %s has no field %s", st->name, nm);
         if (idx < 0) die("class %s has no field %s", st->name, nm);
         Node *d = n;   /* gen_addr 会处理指针接收者 */
-        Type *mty = st_const ? const_type(st->fields[idx].ty) : st->fields[idx].ty;
+        Type *mty = st->fields[idx].ty;
+        if (st_const) mty = const_type(mty);
+        if (st_volatile) mty = volatile_type(mty);
         Node *m = new_node(ND_MEMBER, mty);
         m->lhs  = d;
         m->field = idx;
@@ -1995,7 +2280,8 @@ static Node *cmp_int(Node *l, Node *r, int kind, const char *op)
     }
     bool ok_ptr = (l->ty->kind == TY_PTR && (is_int(r->ty) || r->ty->kind == TY_PTR || r->ty->kind == TY_FUNC)) ||
                   (r->ty->kind == TY_PTR && (is_int(l->ty) || l->ty->kind == TY_FUNC));
-    if (!(is_int(l->ty) && is_int(r->ty)) && !ok_ptr)
+    bool ok_rune = l->ty->kind == TY_RUNE && r->ty->kind == TY_RUNE;
+    if (!(is_int(l->ty) && is_int(r->ty)) && !ok_ptr && !ok_rune)
         type_err(l->line, "'%s' cannot compare %s with %s", op, type_name(l->ty),
                  type_name(r->ty));
     Node *x = new_node(kind, &ty_i32);
@@ -2766,6 +3052,7 @@ static bool c_struct_field_ok(Type *t)
     case TY_PTR:
     case TY_FUNC: return true;
     case TY_STRUCT: return is_c_struct(t);
+    case TY_RUNE: return false;
     case TY_VOID: return false;
     default: return true;
     }
@@ -2779,6 +3066,8 @@ struct DeclAttrs {
     bool pure;
     bool readonly;
     bool inline_;
+    int  pack;   /* -1 unset; 1 = packed; power of two = pack(N) */
+    int  align;  /* -1 unset; power of two = align(N) */
 };
 
 /* @[public], @[readonly, inline], or several @[...] groups in sequence.
@@ -2794,6 +3083,8 @@ static DeclAttrs parse_decl_attrs(void)
     a.pure = false;
     a.readonly = false;
     a.inline_ = false;
+    a.pack = -1;
+    a.align = -1;
     while (is_punct(peek(), "@")) {
         next();
         expect("[");
@@ -2801,12 +3092,43 @@ static DeclAttrs parse_decl_attrs(void)
             if (peek()->kind != TK_IDENT)
                 die("expected an attribute name inside @[...]");
             char *name = next()->text;
-            if (strcmp(name, "public") == 0) a.vis = 1;
-            else if (strcmp(name, "private") == 0) a.vis = 0;
-            else if (strcmp(name, "pure") == 0) a.pure = true;
-            else if (strcmp(name, "readonly") == 0) a.readonly = true;
-            else if (strcmp(name, "inline") == 0) a.inline_ = true;
-            else die("unknown attribute '%s' (expected public, private, pure, readonly, inline)", name);
+            bool has_arg = false;
+            long long arg = 0;
+            if (accept("(")) {
+                if (peek()->kind != TK_NUM || next()->is_rune)
+                    die("attribute '%s' expects an integer argument", name);
+                arg = toks[tok_i - 1].ival;
+                has_arg = true;
+                expect(")");
+            }
+            if (strcmp(name, "public") == 0) {
+                if (has_arg) die("@[public] takes no argument");
+                a.vis = 1;
+            } else if (strcmp(name, "private") == 0) {
+                if (has_arg) die("@[private] takes no argument");
+                a.vis = 0;
+            } else if (strcmp(name, "pure") == 0) {
+                if (has_arg) die("@[pure] takes no argument");
+                a.pure = true;
+            } else if (strcmp(name, "readonly") == 0) {
+                if (has_arg) die("@[readonly] takes no argument");
+                a.readonly = true;
+            } else if (strcmp(name, "inline") == 0 ||
+                       strcmp(name, "always_inline") == 0) {
+                if (has_arg) die("@[inline] takes no argument");
+                a.inline_ = true;
+            } else if (strcmp(name, "packed") == 0) {
+                if (has_arg) die("@[packed] takes no argument; use @[pack(N)]");
+                a.pack = 1;
+            } else if (strcmp(name, "pack") == 0) {
+                if (!has_arg || arg <= 0 || (arg & (arg - 1)) != 0)
+                    die("@[pack(N)] needs a positive power-of-two argument");
+                a.pack = (int)arg;
+            } else if (strcmp(name, "align") == 0) {
+                if (!has_arg || arg <= 0 || (arg & (arg - 1)) != 0 || arg > 16)
+                    die("@[align(N)] needs a power-of-two argument in 1..16");
+                a.align = (int)arg;
+            } else die("unknown attribute '%s' (expected public, private, pure, readonly, inline, always_inline, packed, pack(N), align(N))", name);
             if (accept(",")) continue;
             break;
         }
@@ -2824,6 +3146,8 @@ static void parse_class_body(Type *st, char *nm, bool is_class, int vis)
             die("clasp has no destructors: '~Name();' is not supported; "
                 "release resources explicitly, like C");
         DeclAttrs ma = parse_decl_attrs();
+        if (ma.pack >= 0 || ma.align >= 0)
+            die("@[pack]/@[align] can only be applied to top-level struct or union types");
         if (ma.vis != -1)
             die("@[public]/@[private] can only be used on top-level declarations, not class members");
         bool mpure = ma.pure;
@@ -2865,7 +3189,8 @@ static void parse_class_body(Type *st, char *nm, bool is_class, int vis)
         }
         if (is_punct(peek(), "(")) {
             /* 方法:声明或内联定义 */
-            if (!is_class) die("a struct cannot have methods");
+            if (!is_class)
+                die(st->is_union ? "a union cannot have methods" : "a struct cannot have methods");
             if (!math_method)
                 die("class methods must be written  func name(...) -> ret;");
             Func *f      = add_func(method_sym(st, mn));
@@ -2925,11 +3250,20 @@ static void parse_class_body(Type *st, char *nm, bool is_class, int vis)
     int off = 0, align = 1;
     for (int i = 0; i < (int)st->fields.size(); i++) {
         int a = st->fields[i].ty->align;
+        if (st->pack > 0 && a > st->pack) a = st->pack;
+        if (a < 1) a = 1;
         if (a > align) align = a;
-        off = (off + a - 1) / a * a;
-        st->fields[i].offset = off;
-        off += st->fields[i].ty->size;
+        if (st->is_union) {
+            st->fields[i].offset = 0;
+            if (st->fields[i].ty->size > off) off = st->fields[i].ty->size;
+        } else {
+            off = (off + a - 1) / a * a;
+            st->fields[i].offset = off;
+            off += st->fields[i].ty->size;
+        }
     }
+    if (st->align_override > align) align = st->align_override;
+    if (align < 1) align = 1;
     off = (off + align - 1) / align * align;
     st->size  = off;
     st->align = align;
@@ -2943,11 +3277,14 @@ static Type *instantiate_generic(GenericDef *g, std::vector<Type *> &args, int l
     if (args.size() != g->params.size())
         die("'%s' takes %d type argument%s, got %d", g->name, (int)g->params.size(),
             g->params.size() == 1 ? "" : "s", (int)args.size());
+    bool symbolic = false;
     for (size_t i = 0; i < args.size(); i++)
-        if (args[i] && args[i]->is_tparam)
+        if (args[i] && args[i]->is_tparam) symbolic = true;
+    for (size_t i = 0; i < args.size(); i++)
+        if (args[i] && args[i]->is_tparam && !g_generic_precheck)
             die("%s<%s>: a generic function signature cannot instantiate a generic class "
                 "with an unresolved type parameter yet", g->name, args[i]->name);
-    check_type_constraints(g, args);
+    if (!symbolic) check_type_constraints(g, args);
     std::string disp = g->name;
     std::string nm   = g->name;   /* 符号名:sym */
     for (size_t i = 0; i < args.size(); i++) {
@@ -2967,6 +3304,8 @@ static Type *instantiate_generic(GenericDef *g, std::vector<Type *> &args, int l
     int         ul = (tok_i < ntok) ? toks[tok_i].line : g_cur_line;
 
     Type *st = new_class(fmt("%s", disp.c_str()));
+    st->pkg = g->pkg;
+    st->is_public = (g->vis == 1);
     st->gbase    = g->name;
     st->gargs    = args;
     st->is_class = g->is_class;
@@ -3018,9 +3357,12 @@ static Func *instantiate_gfunc(GenericDef *g, std::vector<Type *> &args)
             Func *hit = g_generic_finsts[i].fn;
             g_ns_stack = sv_ns;
             return hit;
-        }
+    }
     if (g_generic_depth > 32) die("%s instantiates itself too deeply", nm.c_str());
-    check_type_constraints(g, args);
+    bool symbolic = false;
+    for (size_t i = 0; i < args.size(); i++)
+        if (args[i] && args[i]->is_tparam) symbolic = true;
+    if (!symbolic) check_type_constraints(g, args);
     const char *uf = (tok_i < ntok && tok_files[tok_i]) ? tok_files[tok_i] : g_file;
     int         ul = (tok_i < ntok) ? toks[tok_i].line : g_cur_line;
 
@@ -3143,6 +3485,12 @@ _start:
         if (qual_pure) g_pending_pure = true;
         if (qual_readonly) g_pending_readonly = true;
         if (qual_inline) g_pending_inline = true;
+        bool record_decl = is_ident(peek(), "class") || is_ident(peek(), "struct") ||
+                           is_ident(peek(), "union");
+        if ((qa.pack >= 0 || qa.align >= 0) && !record_decl)
+            die("@[pack]/@[align] can only be applied to top-level struct or union types");
+        if ((qa.pack >= 0 || qa.align >= 0) && is_ident(peek(), "class"))
+            die("@[pack]/@[align] can only be applied to struct or union types, not class");
         /* 顶层 constexpr:编译期常量,同时有一个只读的全局存储 */
         if (is_ident(peek(), "constexpr")) {
             next();
@@ -3243,7 +3591,7 @@ _start:
             next();
             char *en = expect_ident();
             if (is_c_abi_type_name(en))
-                die("'%s' is a built-in C ABI type name and cannot be redefined", en);
+                die("'%s' is a built-in type name and cannot be redefined", en);
             char *qen = qualified(en);
             Type *under = &ty_i32;
             if (accept(":")) under = declspec();
@@ -3260,14 +3608,14 @@ _start:
                 if (!accept(",")) { expect("}"); break; }
             }
             expect(";");
-            add_alias(qen, under);
+            add_alias_owned(qen, under, current_package_name(), vis == 1);
             continue;
         }
         if (is_ident(peek(), "alias")) {
             next();
             char *alias = expect_ident();
             if (is_c_abi_type_name(alias))
-                die("'%s' is a built-in C ABI type name and cannot be redefined", alias);
+                die("'%s' is a built-in type name and cannot be redefined", alias);
             char *qalias = qualified(alias);
             expect("=");
             Type *ty = declspec();
@@ -3282,7 +3630,7 @@ _start:
                 ty = array_of(ty, (int)lv);
             }
             expect(";");
-            add_alias(qalias, ty);
+            add_alias_owned(qalias, ty, current_package_name(), vis == 1);
             continue;
         }
         /* extern 允许新形状:extern name(params) -> ret;  —— 走数学形式 */
@@ -3326,13 +3674,12 @@ _start:
         }
         if (accept("interface")) {
             char *nm = expect_ident();
-            if (vis != -1)
-                die("an interface cannot have public/private visibility: "
-                    "types are internal; use visibility on top-level functions/globals");
             char *qnm = qualified(nm);
             check_type_redef(nm, qnm);
             Type *st = new_class(qnm);
             st->sym = clasp_sym(qnm);
+            st->pkg = current_package_name();
+            st->is_public = (vis == 1);
             g_ns_names.push_back(nm);   /* class 也能当 namespace */
             st->is_iface = true;
             st->size     = 16;
@@ -3614,6 +3961,8 @@ _start:
             ig->vtbl_name = sym3(tseg, iface, "vtbl");
             while (!accept("}")) {
         DeclAttrs ia = parse_decl_attrs();
+        if (ia.pack >= 0 || ia.align >= 0)
+            die("@[pack]/@[align] can only be applied to top-level struct or union types");
         if (ia.vis != -1)
             die("@[public]/@[private] are not allowed on impl methods");
         bool mpure = ia.pure;
@@ -3696,20 +4045,19 @@ _start:
             g_self_type = saved_self;
             continue;
         }
-        if (is_ident(peek(), "class") || is_ident(peek(), "struct")) {
+        if (is_ident(peek(), "class") || is_ident(peek(), "struct") ||
+            is_ident(peek(), "union")) {
             bool  is_class = is_ident(peek(), "class");
-            if (vis != -1)
-                die("a class/struct cannot have public/private visibility: "
-                    "types are internal; use visibility on top-level functions/globals");
-            next(); /* class / struct */
+            bool  is_union = is_ident(peek(), "union");
+            next(); /* class / struct / union */
             char *nm = expect_ident();
             if (!is_class && in_user_namespace())
-                die("a struct cannot be declared inside a namespace: "
-                    "a struct is a C struct and its name is global");
+                die("a struct or union cannot be declared inside a namespace: "
+                    "it is a C aggregate and its name is global");
             char *qnm = qualified(nm);
             if (is_punct(peek(), "<")) {
                 if (!is_class)
-                    die("a struct cannot be generic: a struct is a C struct; "
+                    die("a struct/union cannot be generic: a C aggregate is not a class; "
                         "use class for generic types");
                 check_type_redef(nm, qnm);
                 /* 泛型类:只记下 token 范围,实例化的时候再解析 */
@@ -3750,7 +4098,12 @@ _start:
             check_type_redef(nm, qnm);
             Type *st = new_class(qnm);
             st->is_class = is_class;
+            st->is_union = is_union;
+            st->pack = qa.pack >= 0 ? qa.pack : 0;
+            st->align_override = qa.align >= 0 ? qa.align : 0;
             st->sym = is_class ? clasp_sym(qnm) : qnm;
+            st->pkg = current_package_name();
+            st->is_public = (vis == 1);
             if (is_class) g_ns_names.push_back(nm);   /* class 也能当 namespace;struct 不行 */
             expect("{");
             parse_class_body(st, nm, is_class, vis);
@@ -3766,66 +4119,109 @@ _start:
         die("unclosed  extern \"C\" { ... }  block");
 }
 
-/* ================================================================== */
-/* 代码生成                                                            */
-/* ================================================================== */
+/* At definition time instantiate a generic once with symbolic T placeholders.
+ * This catches syntax, name-resolution, constraint-method, return-path and
+ * purity errors without waiting for an external caller. Instantiation still
+ * runs later with concrete types for the T-dependent checks. */
+struct GenericPrecheckSnapshot {
+    Func *funcs;
+    size_t classes, generic_insts, generic_finsts, statics, strlits, tbinds;
+    std::vector<std::string> ns;
+    Local *locals;
+    Func *pfn;
+    Type *cur_class, *self_type;
+    int tok, cur_line, sdepth, generic_depth, gt_pending, extern_c_block;
+    const char *file;
+    bool pending_c_abi, pending_pure, pending_readonly, pending_inline;
+};
 
-static FILE *out;
-static int   g_tmp;
-static int   g_label;
-static bool  g_terminated;
-static Func *g_cur;
-
-/* 作用域栈:每个块记下本块里登记的 defer 语句,退出时逆序展开 */
-typedef struct {
-    Node  *defer[64];      /* 本作用域里登记的 defer 语句,退出时逆序展开 */
-    int    ndefer;
-} Scope;
-static Scope g_scopes[64];
-static int   g_nscope;
-
-static void emit(const char *f, ...);
-
-static void gen_stmt(Node *n);
-
-/* defer 的展开点:离开作用域时,把登记的语句逆序抄一遍。
- * 不做任何运行时簿记 —— 代价只在代码体积(和 C++ 的 inline 析构同一个模型)。 */
-static void flush_scope(int i)
+static GenericPrecheckSnapshot save_precheck_state(void)
 {
-    Scope *s = &g_scopes[i];
-    /* 不清空:同一个作用域可能有很多出口(每个 return 都要抄一遍) */
-    for (int k = s->ndefer - 1; k >= 0; k--) gen_stmt(s->defer[k]);
+    GenericPrecheckSnapshot s;
+    s.funcs = g_funcs;
+    s.classes = g_classes.size();
+    s.generic_insts = g_generic_insts.size();
+    s.generic_finsts = g_generic_finsts.size();
+    s.statics = g_statics.size();
+    s.strlits = g_strlits.size();
+    s.tbinds = g_tbinds.size();
+    s.ns = g_ns_stack;
+    s.locals = g_locals;
+    s.pfn = g_pfn;
+    s.cur_class = g_cur_class;
+    s.self_type = g_self_type;
+    s.tok = tok_i;
+    s.cur_line = g_cur_line;
+    s.sdepth = g_sdepth;
+    s.generic_depth = g_generic_depth;
+    s.gt_pending = g_gt_pending;
+    s.extern_c_block = g_extern_c_block;
+    s.file = g_file;
+    s.pending_c_abi = g_pending_c_abi;
+    s.pending_pure = g_pending_pure;
+    s.pending_readonly = g_pending_readonly;
+    s.pending_inline = g_pending_inline;
+    return s;
 }
 
-/* 所有作用域(函数返回时用) */
-static void flush_all(void)
+static void restore_precheck_state(const GenericPrecheckSnapshot &s)
 {
-    for (int i = g_nscope - 1; i >= 0; i--) flush_scope(i);
+    g_funcs = s.funcs;
+    g_classes.resize(s.classes);
+    g_generic_insts.resize(s.generic_insts);
+    g_generic_finsts.resize(s.generic_finsts);
+    g_statics.resize(s.statics);
+    g_strlits.resize(s.strlits);
+    g_tbinds.resize(s.tbinds);
+    g_ns_stack = s.ns;
+    g_locals = s.locals;
+    g_pfn = s.pfn;
+    g_cur_class = s.cur_class;
+    g_self_type = s.self_type;
+    tok_i = s.tok;
+    g_cur_line = s.cur_line;
+    g_sdepth = s.sdepth;
+    g_generic_depth = s.generic_depth;
+    g_gt_pending = s.gt_pending;
+    g_extern_c_block = s.extern_c_block;
+    g_file = s.file;
+    g_pending_c_abi = s.pending_c_abi;
+    g_pending_pure = s.pending_pure;
+    g_pending_readonly = s.pending_readonly;
+    g_pending_inline = s.pending_inline;
 }
 
-/* 只展开到第 from 层(break/continue 用) */
-static void flush_to(int from)
+static std::vector<Type *> make_precheck_args(GenericDef *gd)
 {
-    for (int i = g_nscope - 1; i >= from; i--) flush_scope(i);
+    std::vector<Type *> args;
+    for (size_t i = 0; i < gd->params.size(); i++) {
+        Type *t = xmalloc(sizeof(Type));
+        t->kind = TY_STRUCT;
+        t->name = gd->params[i];
+        t->sym = fmt("$tparam$%s$%s", gd->name, gd->params[i]);
+        t->is_tparam = true;
+        t->size = 1;
+        t->align = 1;
+        args.push_back(t);
+    }
+    return args;
 }
 
-static void emit(const char *f, ...)
+static void precheck_generics(void)
 {
-    va_list ap;
-    va_start(ap, f);
-    vfprintf(out, f, ap);
-    va_end(ap);
-    fputc('\n', out);
-}
-
-static char *tmp(void) { return fmt("%%t%d", g_tmp++); }
-static char *label(void) { return fmt("L%d", g_label++); }
-
-/* 记录"当前基本块",短路的 phi 需要真实的前驱块 */
-static char *g_cur_bb = (char *)"entry";
-
-static void bb(char *l)
-{
-    emit("%s:", l);
-    g_cur_bb = l;
+    if (g_generics.empty()) return;
+    g_generic_precheck = true;
+    for (size_t gi = 0; gi < g_generics.size(); gi++) {
+        GenericDef *gd = &g_generics[gi];
+        GenericPrecheckSnapshot snap = save_precheck_state();
+        std::vector<Type *> args = make_precheck_args(gd);
+        if (gd->is_func) instantiate_gfunc(gd, args);
+        else             instantiate_generic(gd, args, 0);
+        /* check_pure_func normally runs on the real function list after parse;
+         * run it now on the throw-away instances before restoring the lists. */
+        for (Func *f = g_funcs; f && f != snap.funcs; f = f->next)
+            check_pure_func(f);
+        restore_precheck_state(snap);
+    }
+    g_generic_precheck = false;
 }

@@ -1,0 +1,7 @@
+package mlir_not;
+
+func main() -> int {
+    var x: int = 7;
+    var y: int = ~x;
+    return y & 15;
+}

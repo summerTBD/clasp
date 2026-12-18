@@ -11,3 +11,7 @@ tests/out/
 *.imp
 *.i
 work/
+examples/input_probe/*.log
+examples/tui_input_probe/*.log
+tools/mlir-poc/out/
+tools/c-diff/out/

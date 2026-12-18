@@ -1,0 +1,8 @@
+package c_diff_macros_preprocessor;
+#include "std/libc.clsp"
+#define N 5
+#define ADD(a, b) ((a) + (b))
+func main() -> int {
+    printf("%d %d %d\n", N, ADD(3, 4), ADD(10, 20) * 2);
+    return 0;
+}

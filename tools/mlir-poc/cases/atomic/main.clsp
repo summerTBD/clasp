@@ -1,0 +1,14 @@
+package mlir_atomic;
+
+#include "std/atomic.clsp"
+
+func main() -> int {
+    var x: int = 1;
+    var a: int = atomic_load(ref(x), ATOMIC_RELAXED);
+    atomic_store(ref(x), 5, ATOMIC_RELEASE);
+    var old: int = atomic_fetch_add(ref(x), 3, ATOMIC_ACQ_REL);
+    old = atomic_exchange(ref(x), 10, ATOMIC_SEQ_CST);
+    var ok: bool = atomic_compare_exchange(ref(x), 10, 11, ATOMIC_SEQ_CST);
+    var ok2: bool = atomic_compare_exchange(ref(x), 9, 12, ATOMIC_SEQ_CST);
+    return x + (int)ok * 100 + (int)ok2 * 1000;
+}

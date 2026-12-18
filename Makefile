@@ -1,19 +1,20 @@
-# 构建 / 测试 / 跑示例
-CXX    ?= g++
-CXXFLAGS ?= -std=c++20 -O2 -Wall -Wextra -fno-exceptions -fno-rtti
+# 仅用于 bootstrap：clasp 编译器本身是 C++/LLVM。
+# 普通 clasp 项目请使用 Claspfile + `clasp make`。
 SRC    := src/claspc.cpp
-FRAG   := $(wildcard src/0*.cpp)
+FRAG   := $(wildcard src/*.cpp)
 BIN    := clasp.exe
 
 all: $(BIN)
 
-# 一个翻译单元,七个片段:任何片段变了都要重编
+# 通过 CMake/Ninja 构建 LLVM API 后端，然后把结果放到仓库根目录。
 $(BIN): $(SRC) $(FRAG)
-	$(CXX) $(CXXFLAGS) -o $(BIN) $(SRC)
+	pwsh -NoProfile -File tools/build.ps1
 
 test: $(BIN)
-	pwsh -NoProfile -File tests/run.ps1
-	pwsh -NoProfile -File tests/run-negative.ps1 -Backend text
+	pwsh -NoProfile -File tools/check-all.ps1 -NoBuild
+
+check: $(BIN)
+	pwsh -NoProfile -File tools/check-all.ps1 -NoBuild
 
 demo: $(BIN)
 	pwsh -NoProfile -File demo.ps1
@@ -21,4 +22,4 @@ demo: $(BIN)
 clean:
 	rm -f $(BIN) *.ll *.i *.obj examples/*.exe examples/*.ll
 
-.PHONY: all test demo clean
+.PHONY: all test check demo clean

@@ -1,0 +1,14 @@
+package c_diff_ternary_conversions;
+
+#include "std/libc.clsp"
+
+func main() -> int {
+    var neg: int = -1;
+    var zero: uint32 = 0;
+    var umax: uint32 = 4294967295;
+    var c: int = 1;
+    var picked: uint32 = (c ? neg : zero);
+    var other: uint32 = (c ? umax : zero);
+    printf("%u %d %u %u\n", picked, (int)(picked == umax), other, other);
+    return 0;
+}

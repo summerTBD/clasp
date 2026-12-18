@@ -95,6 +95,10 @@ static char *fmt(const char *f, ...)
 
 static int         g_cur_line = 1;
 static const char *g_file     = "?";
+/* 仅在 CIR verifier 检查一条指令期间设置；die() 会把 CIR 锚点一起打印。 */
+static const char *g_diag_cir_file = nullptr;
+static int         g_diag_cir_line = 0;
+static int         g_diag_cir_id   = 0;
 
 /* 诊断上下文:泛型实例化时报错要说清楚"是在实例化谁的时候出错的" */
 struct DiagCtx {
@@ -128,6 +132,9 @@ static void die(const char *f, ...)
     fprintf(stderr, "%s:%d: error: ", g_file, g_cur_line);
     vfprintf(stderr, f, ap);
     fputc('\n', stderr);
+    if (g_diag_cir_id != 0)
+        fprintf(stderr, "  in CIR instruction #%d at %s:%d\n",
+                g_diag_cir_id, g_diag_cir_file ? g_diag_cir_file : "?", g_diag_cir_line);
     va_end(ap);
     diag_ctx_print();
     exit(1);

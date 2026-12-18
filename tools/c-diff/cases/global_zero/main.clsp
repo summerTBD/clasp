@@ -1,0 +1,10 @@
+package c_diff_global_zero;
+#include "std/libc.clsp"
+var g: int;
+var sg: int;
+func main() -> int {
+    g += 2;
+    sg += 3;
+    printf("%d %d\n", g, sg);
+    return 0;
+}

@@ -1,0 +1,8 @@
+package c_diff_mixed_unsigned_arith;
+#include "std/libc.clsp"
+func main() -> int {
+    var u: uint32 = 10;
+    var s: int = -3;
+    printf("%u %u %d %d\n", u * s, u + s, s > u, (int)(s < u));
+    return 0;
+}

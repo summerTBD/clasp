@@ -31,17 +31,22 @@ tokens → AST(一个 enum + 一个 struct)→ CIR → LLVM IR → clang
 - 只有一个 `Type` 结构体、一个 `Node` 结构体、一个 `cir_expr`/`cir_stmt`。
 - 没有第二遍 pass、没有回边；每个新特性只是在这条线上加一个分支。
   `defer`、`__ret`、`value { }` 全部是**单趟展开**，不需要额外的分析或表示。
-- 代价是规模：从 2,500 长到约 6,500 行（两个后端 + C ABI + 包导入 + 绑定工具）。
+- 代价是规模：从 2,500 长到约 6,000 行（CIR/API + C ABI + 包导入 + 绑定工具）。
 
-### 一条还没还清的债：两套 codegen
+### 还清的债：两套 codegen
 
-`05_gen.cpp`（文本后端，直接印 LLVM IR 文本）比 CIR 更早，现在仍然在生产路径上；
-`07_api.cpp`（AST → CIR → LLVM C++ API）是后来的。**这就是两套表示**——
-VOX 的病。它已经咬过一次：结构体赋值在文本后端报错、在 API 后端却正常，
-直到两边都跑 59 个测试才暴露。
+`05_gen.cpp`（文本后端，直接印 LLVM IR 文本）比 CIR 更早，曾在生产路径上；
+`07_api.cpp`（AST → CIR → LLVM C++ API）是后来的。这两套表示曾导致多次文本后端
+独有的 bug（整数提升、一元负号、浮点比较、结构体 ABI 等）。
 
-当前的约束：**任何改动必须让两个后端都过**（`tests/run.ps1` + `cir-status.ps1 -Run`）。
-长期目标：让文本后端退休，只留 CIR 一条路。
+后来已经让独立文本后端退休：`05_gen.cpp` 移到 `work/legacy/` 归档，不再参与构建；
+共享的源码读取/包预处理拆到 `04_io.cpp`。现在只有一条路：
+
+```text
+AST → CIR → LLVM C++ API → LLVM Module → .ll / exe
+```
+
+文本 `.ll` 仍由同一个 LLVM Module 打印；没有第二套 AST codegen。
 
 **判据**:一个特性如果需要"一套新模型"或"一趟新 pass",它就会让架构长歪。
 所以这些一个都没做:

@@ -1,0 +1,5 @@
+package bad_pack_value;
+
+@[pack(3)] struct S {
+    a: byte;
+};

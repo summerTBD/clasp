@@ -1,0 +1,39 @@
+package rune;
+
+#include "std/libc.clsp"
+#include "std/utf8.clsp"
+
+func main() -> int {
+    var r: rune = '\u{4F60}';
+    printf("rune=%u same=%d size=%d scalar=%d\n",
+           (uint32)r, (int)(r == '\u{4F60}'), (int)sizeof(rune),
+           (int)utf8_is_scalar((rune)0xD800));
+
+    var s: ref char = "A你😀";
+    var len: long = 0;
+    while (s[len] != 0) { len += 1; }
+    printf("bytes=%d count=%d valid=%d\n",
+           (int)len, (int)utf8_count(s, len), (int)utf8_validate(s, len));
+
+    var pos: long = 0;
+    while (pos < len) {
+        var st: Utf8Step = utf8_next(s, len, pos);
+        if (pos == 0) { printf("%d", (int)(uint32)st.value); }
+        else { printf(" %d", (int)(uint32)st.value); }
+        pos += (long)st.bytes;
+    }
+    printf("\n");
+
+    var buf: char[4];
+    var n: int = utf8_encode('\u{1F600}', buf, 4);
+    printf("enc=%d bytes=%d %d %d %d\n", n,
+           (int)(byte)buf[0], (int)(byte)buf[1],
+           (int)(byte)buf[2], (int)(byte)buf[3]);
+
+    var bad: char[1];
+    bad[0] = (char)0x80;
+    var step: Utf8Step = utf8_next(bad, 1, 0);
+    printf("bad=%d step=%d %d\n",
+           (int)utf8_validate(bad, 1), (int)step.valid, step.bytes);
+    return 0;
+}

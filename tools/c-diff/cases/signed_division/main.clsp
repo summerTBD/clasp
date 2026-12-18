@@ -1,0 +1,11 @@
+package c_diff_signed_division;
+
+#include "std/libc.clsp"
+
+func main() -> int {
+    var a: int = -7;
+    var b: int = 2;
+    printf("%d %d %d %d %d %d\n",
+        a / b, a % b, 7 / -2, 7 % -2, -7 / -2, -7 % -2);
+    return 0;
+}

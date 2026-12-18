@@ -1,0 +1,5 @@
+package bad_generic_pure_pointer;
+
+@[pure] func broken<T>(const p: ref const T) -> int {
+    return 0;
+}

@@ -1,0 +1,212 @@
+package input_probe;
+
+/* 最小 GUI 键鼠输入探针（raylib + clasp）。
+ * 目标：在真实窗口里观察键鼠事件顺序、失焦释放、鼠标坐标/滚轮/双击。
+ * 运行后把 stdout 日志保存为 input_probe.log；窗口本身是 960x620 的 HUD。
+ */
+
+#include "std/libc.clsp"
+#include "std/raylib.clsp"
+
+extern "C" snprintf(const buf: ref c_char, const n: long,
+                    const fmt: ref c_char, ...) -> int;
+extern "C" __acrt_iob_func(const index: int) -> ref void;
+
+func flush_out() -> void {
+    fflush(__acrt_iob_func(1));
+}
+
+func abs_i(const v: int) -> int {
+    if (v < 0) { return 0 - v; }
+    return v;
+}
+
+func main() -> int {
+    SetConfigFlags(ConfigFlags.FLAG_WINDOW_HIGHDPI);
+    InitWindow(960, 620, "clasp GUI input probe");
+    SetTargetFPS(60);
+    SetExitKey(KeyboardKey.KEY_ESCAPE);
+
+    printf("INPUT_PROBE_START\n");
+    flush_out();
+    printf("instructions: A/B/D/SPACE, Left Ctrl/Shift modifiers, mouse move, L/R/M buttons, wheel, double-click, Alt+Tab focus loss, F12 screenshot\n");
+    flush_out();
+
+    var tracked: int[7];
+    tracked[0] = KeyboardKey.KEY_A;
+    tracked[1] = KeyboardKey.KEY_B;
+    tracked[2] = KeyboardKey.KEY_D;
+    tracked[3] = KeyboardKey.KEY_LEFT_CONTROL;
+    tracked[4] = KeyboardKey.KEY_LEFT_SHIFT;
+    tracked[5] = KeyboardKey.KEY_RIGHT_SHIFT;
+    tracked[6] = KeyboardKey.KEY_SPACE;
+    var tracked_names: ref char[7];
+    tracked_names[0] = "A";
+    tracked_names[1] = "B";
+    tracked_names[2] = "D";
+    tracked_names[3] = "LCTRL";
+    tracked_names[4] = "LSHIFT";
+    tracked_names[5] = "RSHIFT";
+    tracked_names[6] = "SPACE";
+    var prev_keys: int[7];
+    var ki: int = 0;
+    while (ki < 7) { prev_keys[ki] = 0; ki = ki + 1; }
+
+    var prev_left: int = 0;
+    var prev_right: int = 0;
+    var prev_middle: int = 0;
+    var prev_focus: int = 1;
+    var last_log_x: int = 0;
+    var last_log_y: int = 0;
+    var last_click_time: double = 0.0;
+    var last_click_x: int = 0;
+    var last_click_y: int = 0;
+    var double_clicks: int = 0;
+    var key_events: int = 0;
+    var mouse_events: int = 0;
+    var last_char: int = 0;
+    var line: c_char[256];
+
+    while (!WindowShouldClose()) {
+        var x: int = GetMouseX();
+        var y: int = GetMouseY();
+        var md: Vector2 = GetMouseDelta();
+        var now: double = GetTime();
+        var focus: int = 0;
+        if (IsWindowFocused()) { focus = 1; }
+        if (focus != prev_focus) {
+            if (focus != 0) {
+                printf("FOCUS_GAINED t=%.3f\n", now);
+            } else {
+                printf("FOCUS_LOST t=%.3f\n", now);
+            }
+            flush_out();
+            prev_focus = focus;
+        }
+
+        ki = 0;
+        while (ki < 7) {
+            var down: int = 0;
+            if (IsKeyDown(tracked[ki])) { down = 1; }
+            if (down != prev_keys[ki]) {
+                if (down != 0) {
+                    printf("KEY_DOWN %s\n", tracked_names[ki]);
+                } else {
+                    printf("KEY_UP %s\n", tracked_names[ki]);
+                }
+                flush_out();
+                key_events = key_events + 1;
+                prev_keys[ki] = down;
+            }
+            ki = ki + 1;
+        }
+
+        var cp: int = GetCharPressed();
+        while (cp > 0) {
+            last_char = cp;
+            printf("CHAR code=%d\n", cp);
+            flush_out();
+            cp = GetCharPressed();
+        }
+
+        var left: int = 0;
+        if (IsMouseButtonDown(0)) { left = 1; }
+        if (left != prev_left) {
+            if (left != 0) {
+                printf("MOUSE_DOWN LEFT t=%.3f x=%d y=%d\n", now, x, y);
+                if (now - last_click_time <= 0.35 &&
+                    abs_i(x - last_click_x) <= 8 &&
+                    abs_i(y - last_click_y) <= 8) {
+                    printf("DOUBLE_CLICK LEFT t=%.3f x=%d y=%d\n", now, x, y);
+                    double_clicks = double_clicks + 1;
+                }
+                last_click_time = now;
+                last_click_x = x;
+                last_click_y = y;
+            } else {
+                printf("MOUSE_UP LEFT t=%.3f x=%d y=%d\n", now, x, y);
+            }
+            flush_out();
+            mouse_events = mouse_events + 1;
+            prev_left = left;
+        }
+
+        var right: int = 0;
+        if (IsMouseButtonDown(1)) { right = 1; }
+        if (right != prev_right) {
+            if (right != 0) {
+                printf("MOUSE_DOWN RIGHT x=%d y=%d\n", x, y);
+            } else {
+                printf("MOUSE_UP RIGHT x=%d y=%d\n", x, y);
+            }
+            flush_out();
+            mouse_events = mouse_events + 1;
+            prev_right = right;
+        }
+
+        var middle: int = 0;
+        if (IsMouseButtonDown(2)) { middle = 1; }
+        if (middle != prev_middle) {
+            if (middle != 0) {
+                printf("MOUSE_DOWN MIDDLE x=%d y=%d\n", x, y);
+            } else {
+                printf("MOUSE_UP MIDDLE x=%d y=%d\n", x, y);
+            }
+            flush_out();
+            mouse_events = mouse_events + 1;
+            prev_middle = middle;
+        }
+
+        var wheel: float = GetMouseWheelMove();
+        if (wheel > 0.0f || wheel < 0.0f) {
+            printf("MOUSE_WHEEL %.2f x=%d y=%d\n", (double)wheel, x, y);
+            flush_out();
+            mouse_events = mouse_events + 1;
+        }
+
+        if (abs_i(x - last_log_x) + abs_i(y - last_log_y) >= 10) {
+            printf("MOUSE_MOVE x=%d y=%d\n", x, y);
+            flush_out();
+            last_log_x = x;
+            last_log_y = y;
+        }
+
+        BeginDrawing();
+        ClearBackground(rgb(18, 20, 28, 255));
+        DrawRectangleLines(16, 16, 928, 588, rgb(90, 110, 140, 255));
+        DrawText("clasp GUI input probe", 32, 30, 24, rgb(160, 220, 255, 255));
+
+        snprintf(line, 256, "focus=%d   keys(DOWN)=A%d B%d D%d LCTRL%d LSHIFT%d RSHIFT%d SPACE%d",
+            focus,
+            (int)IsKeyDown(KeyboardKey.KEY_A), (int)IsKeyDown(KeyboardKey.KEY_B), (int)IsKeyDown(KeyboardKey.KEY_D),
+            (int)IsKeyDown(KeyboardKey.KEY_LEFT_CONTROL), (int)IsKeyDown(KeyboardKey.KEY_LEFT_SHIFT),
+            (int)IsKeyDown(KeyboardKey.KEY_RIGHT_SHIFT), (int)IsKeyDown(KeyboardKey.KEY_SPACE));
+        DrawText(line, 32, 76, 20, rgb(235, 240, 250, 255));
+        snprintf(line, 256, "mouse x=%d y=%d   delta=(%.2f, %.2f)   buttons L%d R%d M%d   wheel=%.2f",
+            x, y, (double)md.x, (double)md.y,
+            left, right, middle, (double)wheel);
+        DrawText(line, 32, 108, 20, rgb(235, 240, 250, 255));
+        snprintf(line, 256, "events: keys=%d mouse=%d double_clicks=%d last_char=%d",
+            key_events, mouse_events, double_clicks, last_char);
+        DrawText(line, 32, 140, 20, rgb(235, 240, 250, 255));
+
+        if (left != 0) {
+            DrawCircle(x, y, 26.0f, rgb(255, 170, 60, 255));
+        } else {
+            DrawCircle(x, y, 26.0f, rgb(80, 95, 120, 255));
+        }
+        DrawCircleLines(x, y, 27.0f, rgb(255, 235, 190, 255));
+        snprintf(line, 256, "drag marker at (%d, %d)   [left button = orange]", x, y);
+        DrawText(line, 32, 178, 18, rgb(180, 190, 210, 255));
+
+        DrawText("Try: A / B / D / SPACE, Left Ctrl+Shift, mouse move, L/R/M click, wheel, double-click.", 32, 388, 18, rgb(190, 200, 220, 255));
+        DrawText("Also: hold a key and Alt+Tab away, then come back. F12 saves a raylib screenshot.", 32, 418, 18, rgb(190, 200, 220, 255));
+        DrawText("Close the window or press ESC to finish; stdout is saved as input_probe.log.", 32, 448, 18, rgb(190, 200, 220, 255));
+        EndDrawing();
+    }
+    printf("INPUT_PROBE_STOP events: keys=%d mouse=%d double_clicks=%d\n",
+        key_events, mouse_events, double_clicks);
+    flush_out();
+    CloseWindow();
+    return 0;
+}

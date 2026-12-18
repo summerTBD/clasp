@@ -8,6 +8,9 @@
 
 #include "libc.clsp"
 #include "string.clsp"
+#include "utf8.clsp"
+#include "unicode_width.clsp"
+#include "grapheme.clsp"
 
 constexpr TUI_ESC = 27;
 
@@ -21,6 +24,8 @@ constexpr TUI_KEY_HOME = -7;
 constexpr TUI_KEY_END = -8;
 constexpr TUI_KEY_PGUP = -9;
 constexpr TUI_KEY_PGDN = -10;
+constexpr TUI_KEY_RESIZE = -11;
+constexpr TUI_KEY_TICK = -12;
 
 constexpr TUI_ATTR_BOLD = 1;
 constexpr TUI_ATTR_UNDERLINE = 2;
@@ -58,7 +63,7 @@ func tui_bg_color(const color: int) -> int {
 }
 
 struct Cell {
-    bytes: char[8];
+    bytes: char[64];
     n: int;
     w: int;
     attr: int;
@@ -150,16 +155,10 @@ class Screen {
         this.cursor_row = 0;
         this.cursor_col = 0;
         this.cursor_visible = 1;
-        this.cells.init((long)rows * (long)cols);
-        this.prev.init((long)rows * (long)cols);
         var blank: Cell = tui_blank_cell();
-        var i: long = 0;
         var total: long = (long)rows * (long)cols;
-        while (i < total) {
-            this.cells.push(blank);
-            this.prev.push(blank);
-            i += 1;
-        }
+        this.cells.init_filled(total, blank);
+        this.prev.init_filled(total, blank);
     }
 
     func free(const this: ref Screen) -> void {
@@ -215,35 +214,54 @@ class Screen {
         var i: int = 0;
         var c: int = col;
         while (i < len && c < this.cols) {
-            var b: int = (int)(byte)data[i];
-            if (b == 0) { i += 1; continue; }
-            var n: int = 1;
-            if (b >= 0xF0) { n = 4; }
-            else if (b >= 0xE0) { n = 3; }
-            else if (b >= 0x80) { n = 2; }
-            if (i + n > len) { n = 1; }
-            var w: int = 1;
-            if (n >= 3) { w = 2; }
+            if (data[i] == 0) { i += 1; continue; }
+            var first: Utf8Step = utf8_next(data, (long)len, (long)i);
+            if (first.bytes <= 0) { break; }
+            if (!first.valid) {
+                if (c + 1 > this.cols) { break; }
+                var badcell: Cell;
+                badcell.n = 1;
+                badcell.w = 1;
+                badcell.attr = attr;
+                badcell.bytes[0] = '?';
+                this.cells.set((long)row * (long)this.cols + (long)c, badcell);
+                c += 1;
+                i += first.bytes;
+                continue;
+            }
+            var next: long = grapheme_next(data, (long)len, (long)i);
+            if (next <= (long)i) { next = (long)i + 1; }
+            var adv: int = (int)(next - (long)i);
+            if (adv > len - i) { adv = len - i; }
+            var w: int = grapheme_width(data, (long)len, (long)i);
+            if (w <= 0) { i += adv; continue; }
             if (c + w > this.cols) { break; }
             var cell: Cell;
-            cell.n = n;
-            cell.w = w;
             cell.attr = attr;
-            var k: int = 0;
-            while (k < n) {
-                cell.bytes[k] = data[i + k];
-                k += 1;
+            if (adv > 64) {
+                /* A pathological cluster longer than one cell; keep progress. */
+                cell.n = 1;
+                cell.w = 1;
+                cell.bytes[0] = '?';
+            } else {
+                cell.n = adv;
+                cell.w = w;
+                var k: int = 0;
+                while (k < adv) {
+                    cell.bytes[k] = data[i + k];
+                    k += 1;
+                }
             }
             this.cells.set((long)row * (long)this.cols + (long)c, cell);
-            if (w == 2) {
+            if (cell.w == 2) {
                 var cont: Cell;
                 cont.n = 0;
                 cont.w = 0;
                 cont.attr = attr;
                 this.cells.set((long)row * (long)this.cols + (long)c + 1, cont);
             }
-            c += w;
-            i += n;
+            c += cell.w;
+            i += adv;
         }
         return c;
     }

@@ -13,6 +13,13 @@ func main() -> int {
     printf("h=%.4f\n", (double)h);
     var i: int = (int)(f * 4.0f);
     printf("i=%d\n", i);
+    var from_int: float = (float)7;
+    var pi: float = 3.14159265f;
+    var neg: float = -1.25f;
+    printf("i2f=%.4f pi=%.6f neg=%.2f\n", (double)from_int, (double)pi, (double)neg);
+    var nan: float = 0.0f / 0.0f;
+    printf("nan != self = %d\n", nan != nan);
+    printf("ternary float = %.2f\n", (double)(1 > 0 ? 1.25f : 0.5f));
     printf("f > g = %d, f == 1.5 = %d\n", f > g, f == 1.5f);
     return 0;
 }

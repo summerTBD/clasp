@@ -1,0 +1,10 @@
+package c_diff_logical_truth;
+#include "std/libc.clsp"
+func main() -> int {
+    var a: int = 0;
+    var b: int = -5;
+    var c: int = 2;
+    printf("%d %d %d %d\n", !a, !b, a || b, b && c);
+    return 0;
+}
+

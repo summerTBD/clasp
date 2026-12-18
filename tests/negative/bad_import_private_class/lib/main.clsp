@@ -1,0 +1,3 @@
+package lib;
+
+class Secret { v: int; };

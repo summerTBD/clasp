@@ -1,0 +1,44 @@
+package packalign;
+
+#include "std/libc.clsp"
+
+@[packed] struct P {
+    a: byte;
+    b: int;
+    c: byte;
+};
+
+@[pack(4)] struct Q {
+    a: byte;
+    b: long;
+    c: byte;
+};
+
+@[align(16)] struct A {
+    x: int;
+};
+
+extern "C" sum_p(const p: P) -> int;
+extern "C" make_p(const a: byte, const b: int, const c: byte) -> P;
+extern "C" sum_q(const q: Q) -> long;
+
+func main() -> int {
+    var p: P;
+    p.a = 1;
+    p.b = 0x01020304;
+    p.c = 5;
+    printf("p=%d,%d,%d size=%d c_sum=%d\n",
+           (int)p.a, p.b, (int)p.c, (int)sizeof(P), sum_p(p));
+    var made: P = make_p(2, 0x05060708, 6);
+    printf("made=%d,%d,%d\n", (int)made.a, made.b, (int)made.c);
+    var q: Q;
+    q.a = 3;
+    q.b = 0x0102030405060708;
+    q.c = 7;
+    printf("q=%d,%d,%d size=%d c_sum=%d\n",
+           (int)q.a, (int)q.b, (int)q.c, (int)sizeof(Q), (int)sum_q(q));
+    var a: A;
+    a.x = 9;
+    printf("a=%d size=%d\n", a.x, (int)sizeof(A));
+    return 0;
+}

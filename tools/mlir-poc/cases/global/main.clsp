@@ -1,0 +1,8 @@
+package mlir_global;
+
+var g: int = 5;
+
+func main() -> int {
+    g += 1;
+    return g;
+}

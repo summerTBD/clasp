@@ -1,0 +1,14 @@
+package mlir_poc;
+
+func add(const a: int, const b: int) -> int {
+    return a + b;
+}
+
+func main() -> int {
+    var x: int = add(3, 4);
+    var big: long = 4294967297;
+    var y: int = (int)big;
+    var z: int = x * 10 + y;
+    if (z > 10) { z = z - 2; }
+    return z;
+}

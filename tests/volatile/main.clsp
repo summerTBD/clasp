@@ -1,0 +1,40 @@
+package volatile_test;
+
+#include "std/libc.clsp"
+
+extern "C" read_volatile_int(const p: ref volatile int) -> int;
+extern "C" write_volatile_int(const p: ref volatile int, const v: int) -> void;
+
+var g: volatile int = 7;
+
+struct Regs {
+    control: int;
+    data: int;
+};
+
+func read_reg(const p: ref volatile int) -> int {
+    return *p;
+}
+
+func main() -> int {
+    var v: volatile int = 5;
+    printf("v=%d g=%d\n", v, g);
+    v = 9;
+    var p: ref volatile int = ref(v);
+    *p = 11;
+    var r: volatile Regs;
+    r.control = 3;
+    r.data = 4;
+    printf("v=%d g=%d r=%d,%d\n", v, g, r.control, r.data);
+    printf("read=%d\n", read_reg(ref(v)));
+    v++;
+    printf("after_inc=%d\n", v);
+    printf("c_read=%d\n", read_volatile_int(ref(v)));
+    write_volatile_int(ref(v), 21);
+    printf("after_c_write=%d\n", v);
+    var normal: int = 30;
+    var pv: ref volatile int = ref(normal);
+    *pv = 31;
+    printf("normal=%d\n", normal);
+    return 0;
+}

@@ -1,0 +1,20 @@
+package c_diff_static_global;
+
+#include "std/libc.clsp"
+
+var g: int = 0;
+var sg: int = 5;
+
+func next() -> int {
+    static n: int = 0;
+    n += 2;
+    return n;
+}
+
+func main() -> int {
+    var a: int = next();
+    var b: int = next();
+    g = g + sg;
+    printf("%d %d %d %d %d\n", a, b, g, sg, next());
+    return 0;
+}

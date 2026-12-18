@@ -1,0 +1,7 @@
+package c_diff_unsigned_div_mod;
+#include "std/libc.clsp"
+func main() -> int {
+    var a: uint32 = 0xFFFFFFFF;
+    printf("%u %u %u %u\n", a / 3, a % 3, a / 2, a % 2);
+    return 0;
+}

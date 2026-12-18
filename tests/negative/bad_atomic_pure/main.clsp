@@ -1,0 +1,7 @@
+package bad_atomic_pure;
+
+#include "std/atomic.clsp"
+
+@[readonly] func f(const p: ref const int) -> int {
+    return atomic_load(p, ATOMIC_RELAXED);
+}

@@ -1,0 +1,10 @@
+package c_diff_many_args;
+#include "std/libc.clsp"
+func sum8(const a: int, const b: int, const c: int, const d: int,
+          const e: int, const f: int, const g: int, const h: int) -> int {
+    return a + b + c + d + e + f + g + h;
+}
+func main() -> int {
+    printf("%d\n", sum8(1, 2, 3, 4, 5, 6, 7, 8));
+    return 0;
+}

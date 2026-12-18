@@ -1,0 +1,10 @@
+package mlir_struct;
+
+struct Pair { a: int; b: int; }
+
+func main() -> int {
+    var p: Pair;
+    p.a = 4;
+    p.b = 6;
+    return p.a * 10 + p.b;
+}

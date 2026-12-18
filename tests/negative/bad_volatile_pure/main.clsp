@@ -1,0 +1,5 @@
+package bad_volatile_pure;
+
+@[pure] func f(const v: volatile int) -> int {
+    return v;
+}

@@ -1,0 +1,11 @@
+package c_diff_designated_init;
+
+#include "std/libc.clsp"
+
+struct P { x: int; y: int; }
+
+func main() -> int {
+    var p: P = {.y = 4, .x = 3};
+    printf("%d %d\n", p.x, p.y);
+    return 0;
+}

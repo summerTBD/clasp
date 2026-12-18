@@ -1,0 +1,11 @@
+package mlir_float;
+
+func main() -> int {
+    var f: float = 1.5f;
+    var g: float = 0.25f;
+    var d: double = (double)f * 2.0;
+    var h: float = (float)d;
+    var i: int = (int)(h * 2.0f);
+    if (f > g) { i = i + 1; }
+    return i;
+}

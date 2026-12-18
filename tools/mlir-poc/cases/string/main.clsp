@@ -1,0 +1,6 @@
+package mlir_string;
+
+func main() -> int {
+    var s: ref char = "abc";
+    return s[1];
+}

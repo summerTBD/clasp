@@ -1,0 +1,26 @@
+package grapheme;
+
+#include "std/libc.clsp"
+#include "std/grapheme.clsp"
+
+func show(const label: ref char, const s: ref char) -> void {
+    var len: long = 0;
+    while (s[len] != 0) { len += 1; }
+    printf("%s: len=%d count=%d width0=%d\n", label, (int)len,
+           (int)grapheme_count(s, len), grapheme_width(s, len, 0));
+}
+
+func main() -> int {
+    show("ascii", "abc");
+    show("combining", "é");
+    show("cjk", "中");
+    show("family", "👨‍👩‍👧‍👦");
+    show("flag", "🇨🇳");
+    show("keycap", "1️⃣");
+    show("heart", "❤️");
+    show("hangul", "각");
+    var crlf: char[3] = {13, 10, 0};
+    show("crlf", crlf);
+    printf("prev_e_acute=%d\n", (int)grapheme_prev("é", 3, 3));
+    return 0;
+}

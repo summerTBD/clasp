@@ -1,0 +1,18 @@
+package c_diff_function_pointer;
+
+#include "std/libc.clsp"
+
+func add(const a: int, const b: int) -> int { return a + b; }
+func mul(const a: int, const b: int) -> int { return a * b; }
+
+func apply(const f: fn(int, int) -> int, const a: int, const b: int) -> int {
+    return f(a, b);
+}
+
+func main() -> int {
+    var fp: fn(int, int) -> int = add;
+    printf("%d %d %d\n", fp(2, 3), apply(mul, 4, 5), apply(add, 10, 20));
+    fp = mul;
+    printf("%d %d\n", fp(6, 7), fp(8, 9));
+    return 0;
+}

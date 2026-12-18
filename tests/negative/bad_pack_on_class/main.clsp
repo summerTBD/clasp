@@ -1,0 +1,5 @@
+package bad_pack_on_class;
+
+@[pack(1)] class C {
+    x: int;
+};

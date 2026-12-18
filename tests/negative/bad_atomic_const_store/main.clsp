@@ -1,0 +1,7 @@
+package bad_atomic_const_store;
+
+#include "std/atomic.clsp"
+
+func f(const p: ref const int) -> void {
+    atomic_store(p, 1, ATOMIC_RELAXED);
+}

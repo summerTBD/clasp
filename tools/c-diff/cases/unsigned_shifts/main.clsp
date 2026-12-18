@@ -1,0 +1,11 @@
+package c_diff_unsigned_shifts;
+
+#include "std/libc.clsp"
+
+func main() -> int {
+    var u: uint32 = 0x80000000;
+    var s: int = 0x40000000;
+    printf("%u %u %d %u\n",
+        u >> 31, u >> 1, s >> 1, u << 1);
+    return 0;
+}

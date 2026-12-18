@@ -20,5 +20,9 @@ func main() -> int {
     printf("as int: %d + %d = %d\n", t, f, t + f);
 
     if (g) { printf("g 为真\n"); } else { printf("g 为假\n"); }
+    var cb: c_bool = 1;
+    if (cb) { printf("c_bool cond=1\n"); } else { printf("c_bool cond=0\n"); }
+    cb = 0;
+    if (cb) { printf("c_bool false\n"); } else { printf("c_bool false ok\n"); }
     return 0;
 }

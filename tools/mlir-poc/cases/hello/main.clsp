@@ -1,0 +1,9 @@
+package hello;
+
+extern "C" printf(const fmt: ref char, ...) -> int;
+
+func main() -> int
+{
+    printf("hello, clasp! %d\n", 40 + 2);
+    return 0;
+}

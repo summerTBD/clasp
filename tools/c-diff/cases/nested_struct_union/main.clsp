@@ -1,0 +1,20 @@
+package c_diff_nested_struct_union;
+
+#include "std/libc.clsp"
+
+struct Inner { a: int; b: int; }
+struct Outer { in: Inner; c: int; }
+union U { i: int; b: byte[4]; }
+
+func main() -> int {
+    var o: Outer;
+    o.in.a = 1;
+    o.in.b = 2;
+    o.c = 3;
+    var u: U;
+    u.i = 0x01020304;
+    printf("%d %d %d %d %d\n",
+        o.in.a, o.in.b, o.c, (int)sizeof(Outer), (int)sizeof(U));
+    printf("%d %d %d %d\n", (int)u.b[0], (int)u.b[1], (int)u.b[2], (int)u.b[3]);
+    return 0;
+}

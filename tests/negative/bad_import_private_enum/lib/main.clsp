@@ -1,0 +1,3 @@
+package lib;
+
+enum Color { RED, GREEN };

@@ -21,6 +21,23 @@ class Vec<T> {
         this.limit = this.begin + cap;
     }
 
+    /* Allocate exactly n elements and fill them with x.  Unlike calling
+     * push(x) in a long loop, this keeps the by-value x in one stack slot
+     * instead of letting large aggregate temporaries grow the frame. */
+    func init_filled(const this: ref Vec<T>, const n: long, const x: T) -> void {
+        var cap: long = n;
+        if (cap < 4) { cap = 4; }
+        this.begin = (ref T)malloc(cap * sizeof(T));
+        this.end = this.begin;
+        this.limit = this.begin + cap;
+        var i: long = 0;
+        while (i < n) {
+            this.begin[i] = x;
+            i += 1;
+        }
+        this.end = this.begin + n;
+    }
+
     func len(const this: ref Vec<T>) -> long { return this.end - this.begin; }
     func cap(const this: ref Vec<T>) -> long { return this.limit - this.begin; }
 

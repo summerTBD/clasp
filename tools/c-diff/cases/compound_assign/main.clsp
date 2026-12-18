@@ -1,0 +1,22 @@
+package c_diff_compound_assign;
+
+#include "std/libc.clsp"
+
+func main() -> int {
+    var x: int = 10;
+    x += 5;
+    x -= 3;
+    x *= 2;
+    x /= 4;
+    x %= 4;
+    x <<= 3;
+    x >>= 1;
+    x |= 5;
+    x &= 13;
+    x ^= 3;
+    var u: uint32 = 0x80000000;
+    u >>= 31;
+    u <<= 1;
+    printf("%d %u\n", x, u);
+    return 0;
+}

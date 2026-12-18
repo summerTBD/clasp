@@ -1,0 +1,163 @@
+package tui_input_probe;
+
+/* Minimal Win32 console input probe (not a full-screen TUI).
+ * It uses ReadConsoleInputA rather than _getch so console mouse/key events
+ * can be observed before wiring them into std/tui_win32.
+ */
+
+#include "std/libc.clsp"
+
+struct KeyEventRecord {
+    key_down: int;
+    repeat_count: uint16;
+    virtual_key: uint16;
+    scan_code: uint16;
+    char_code: uint16;
+    control_state: uint32;
+}
+
+struct MouseEventRecord {
+    x: short;
+    y: short;
+    buttons: uint32;
+    control_state: uint32;
+    flags: uint32;
+}
+
+struct WindowSizeRecord {
+    x: short;
+    y: short;
+}
+
+struct FocusEventRecord {
+    set_focus: int;
+}
+
+union InputData {
+    key: KeyEventRecord;
+    mouse: MouseEventRecord;
+    window: WindowSizeRecord;
+    focus: FocusEventRecord;
+    raw: int[4];
+}
+
+struct InputRecord {
+    event_type: uint16;
+    pad: uint16;
+    data: InputData;
+}
+
+extern "C" GetStdHandle(const n: int) -> ref void;
+extern "C" GetConsoleMode(const h: ref void, const mode: ref int) -> int;
+extern "C" SetConsoleMode(const h: ref void, const mode: int) -> int;
+extern "C" FlushConsoleInputBuffer(const h: ref void) -> int;
+extern "C" ReadConsoleInputA(const h: ref void, const record: ref InputRecord,
+                             const n: uint32, const count: ref uint32) -> int;
+extern "C" printf(const fmt: ref char, ...) -> int;
+extern "C" fflush(const f: ref void) -> int;
+
+func main() -> int {
+    var hin: ref void = GetStdHandle(-10);
+    var old_mode: int = 0;
+    if (hin == null || GetConsoleMode(hin, ref(old_mode)) == 0) {
+        printf("TUI_INPUT_PROBE_ERROR: stdin is not a Windows console\n");
+        fflush(null);
+        return 2;
+    }
+    /* ReadConsoleInput needs mouse/window records. Disable line/echo/quick-edit
+     * and processed Ctrl-C input; ENABLE_EXTENDED_FLAGS is required to disable
+     * Quick Edit mode. Clear VIRTUAL_TERMINAL_INPUT (0x200) too: Windows
+     * Terminal/PowerShell may set it, in which case input is a VT byte stream
+     * instead of ReadConsoleInput KEY_EVENT/MOUSE_EVENT records. */
+    var mode: int = old_mode;
+    mode = mode & ~(1 | 2 | 4 | 32 | 64 | 128 | 256 | 512);
+    mode = mode | 8 | 16 | 128;
+    var set_mode: int = SetConsoleMode(hin, mode);
+    FlushConsoleInputBuffer(hin);
+
+    printf("TUI_INPUT_PROBE_START\n");
+    printf("console mode old=%d new=%d set_result=%d\n", old_mode, mode, set_mode);
+    printf("Press: A/B, arrows, Left Ctrl/Shift, Esc to finish; mouse move/click/wheel inside console; resize window.\n");
+    printf("If mouse events do not appear, this console does not deliver ENABLE_MOUSE_INPUT records.\n");
+    fflush(null);
+
+    var record: InputRecord;
+    var count: uint32 = 0;
+    var prev_left: int = 0;
+    var prev_right: int = 0;
+    var prev_middle: int = 0;
+    while (true) {
+        var ok: int = ReadConsoleInputA(hin, ref(record), 1, ref(count));
+        if (ok == 0 || count == 0) { break; }
+        if (record.event_type == 1) {
+            var kd: int = record.data.key.key_down;
+            if (kd != 0) {
+                printf("KEY_DOWN vk=%d scan=%d repeat=%d char=%d ctrl=%u\n",
+                    (int)record.data.key.virtual_key,
+                    (int)record.data.key.scan_code,
+                    (int)record.data.key.repeat_count,
+                    (int)record.data.key.char_code,
+                    record.data.key.control_state);
+                fflush(null);
+                if ((int)record.data.key.virtual_key == 27) { break; }
+            } else {
+                printf("KEY_UP vk=%d scan=%d repeat=%d char=%d ctrl=%u\n",
+                    (int)record.data.key.virtual_key,
+                    (int)record.data.key.scan_code,
+                    (int)record.data.key.repeat_count,
+                    (int)record.data.key.char_code,
+                    record.data.key.control_state);
+                fflush(null);
+            }
+        } else if (record.event_type == 2) {
+            var flags: uint32 = record.data.mouse.flags;
+            var buttons: uint32 = record.data.mouse.buttons;
+            var x: int = (int)record.data.mouse.x;
+            var y: int = (int)record.data.mouse.y;
+            var left: int = (buttons & 1) != 0;
+            var right: int = (buttons & 2) != 0;
+            var middle: int = (buttons & 4) != 0;
+            if ((flags & 1) != 0) {
+                printf("MOUSE_MOVE x=%d y=%d buttons=%u\n", x, y, buttons);
+                fflush(null);
+            }
+            if (left != prev_left) {
+                if (left != 0) { printf("MOUSE_DOWN LEFT x=%d y=%d\n", x, y); }
+                else { printf("MOUSE_UP LEFT x=%d y=%d\n", x, y); }
+                fflush(null);
+                prev_left = left;
+            }
+            if (right != prev_right) {
+                if (right != 0) { printf("MOUSE_DOWN RIGHT x=%d y=%d\n", x, y); }
+                else { printf("MOUSE_UP RIGHT x=%d y=%d\n", x, y); }
+                fflush(null);
+                prev_right = right;
+            }
+            if (middle != prev_middle) {
+                if (middle != 0) { printf("MOUSE_DOWN MIDDLE x=%d y=%d\n", x, y); }
+                else { printf("MOUSE_UP MIDDLE x=%d y=%d\n", x, y); }
+                fflush(null);
+                prev_middle = middle;
+            }
+            if ((flags & 2) != 0) {
+                printf("DOUBLE_CLICK x=%d y=%d buttons=%u\n", x, y, buttons);
+                fflush(null);
+            }
+            if ((flags & 4) != 0) {
+                printf("MOUSE_WHEEL x=%d y=%d raw=%u\n", x, y, buttons);
+                fflush(null);
+            }
+        } else if (record.event_type == 4) {
+            printf("RESIZE x=%d y=%d\n",
+                (int)record.data.window.x, (int)record.data.window.y);
+            fflush(null);
+        } else if (record.event_type == 8) {
+            printf("FOCUS set=%d\n", record.data.focus.set_focus);
+            fflush(null);
+        }
+    }
+    SetConsoleMode(hin, old_mode);
+    printf("TUI_INPUT_PROBE_STOP\n");
+    fflush(null);
+    return 0;
+}

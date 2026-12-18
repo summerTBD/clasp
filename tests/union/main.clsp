@@ -1,0 +1,44 @@
+package union;
+
+#include "std/libc.clsp"
+
+union U {
+    i: int;
+    f: float;
+    b: byte;
+};
+
+struct Mix {
+    tag: int;
+    u: U;
+    tail: byte;
+};
+
+class Holder {
+    u: U;
+    x: int;
+    func get(const this: ref Holder) -> int { return this.u.i + this.x; }
+};
+
+extern "C" sum_c_union(const u: U) -> int;
+extern "C" make_c_union(const v: int) -> U;
+
+func main() -> int {
+    var u: U;
+    u.i = 0x41424344;
+    printf("u=%d,%d size=%d\n", u.i, (int)u.b, (int)sizeof(U));
+    u.f = (float)1.0;
+    printf("f=%d i=%d\n", (int)u.f, u.i);
+    var m: Mix;
+    m.tag = 7;
+    m.u.i = 9;
+    m.tail = 2;
+    printf("mix=%d,%d,%d size=%d\n", m.tag, m.u.i, (int)m.tail, (int)sizeof(Mix));
+    var h: Holder;
+    h.u.i = 4;
+    h.x = 5;
+    printf("holder=%d size=%d\n", h.get(), (int)sizeof(Holder));
+    var c: U = make_c_union(77);
+    printf("c_union=%d sum=%d\n", c.i, sum_c_union(c));
+    return 0;
+}

@@ -79,10 +79,17 @@ enum CirOp {
     CI_MEMCPY,     /* memcpy(a <- b, imm)            */
     CI_MEMSET0,    /* memset(a, 0, imm)              */
     CI_FNADDR,     /* t = &$f                        */
+    CI_ATOMIC_LOAD,  /* dst = atomic load *a (imm=order) */
+    CI_ATOMIC_STORE, /* atomic store *a <- b (imm=order) */
+    CI_ATOMIC_RMW,   /* dst = atomicrmw bop *a, b (imm=order) */
+    CI_ATOMIC_CAS    /* dst = bool cmpxchg *a, b, args[0] (imm=order) */
 };
 
 struct CirInstr {
     CirOp  op;
+    int    id = 0;            /* 稳定锚点:每条 CIR 指令一个 */
+    const char *loc_file = nullptr;
+    int    loc_line = 0;
     CirVal dst;         /* 结果(CI_STORE/CI_MEMCPY 不用) */
     CirVal a, b;        /* 操作数 */
     CirSlot slot;       /* load/store 的槽 */
@@ -126,6 +133,9 @@ struct CirFunc {
     int nextval  = 1;
     int nextslot = 1;
     int nextlabel = 1;                /* 自动生成的基本块名,必须唯一 */
+    int nextinstr = 1;                /* 指令锚点 */
+    const char *file = nullptr;
+    int    line = 0;
     const char *ir_name;
     bool  is_c_abi;
 };
@@ -136,6 +146,27 @@ struct CirProgram {
 };
 
 static CirProgram g_cir;
+static CirFunc *g_cir_emit_func = nullptr;
+static const char *g_cir_cur_file = "?";
+static int g_cir_cur_line = 0;
+
+/* 用 RAII 维护当前 AST 节点的位置：递归生成子表达式后恢复父节点位置。 */
+struct CirLocGuard {
+    const char *prev_file;
+    int prev_line;
+    explicit CirLocGuard(Node *n) {
+        prev_file = g_cir_cur_file;
+        prev_line = g_cir_cur_line;
+        if (n) {
+            if (n->file) g_cir_cur_file = n->file;
+            if (n->line > 0) g_cir_cur_line = n->line;
+        }
+    }
+    ~CirLocGuard() {
+        g_cir_cur_file = prev_file;
+        g_cir_cur_line = prev_line;
+    }
+};
 
 /* 字符串常量池:同一个字面量只存一份 */
 static std::vector<std::string> g_cir_strings;
@@ -164,6 +195,9 @@ static CirInstr &cir_emit(CirBlock &b, CirOp op)
 {
     CirInstr i{};
     i.op = op;
+    if (g_cir_emit_func) i.id = g_cir_emit_func->nextinstr++;
+    i.loc_file = g_cir_cur_file;
+    i.loc_line = g_cir_cur_line;
     b.instrs.push_back(i);
     return b.instrs.back();
 }
@@ -212,6 +246,7 @@ static const char *cir_ty(Type *t)
     case TY_I64:    return "i64";
     case TY_F32:    return "f32";
     case TY_F64:    return "f64";
+    case TY_RUNE:   return "i32";
     case TY_PTR:    return "ptr";
     case TY_FUNC:   return "fn";
     case TY_STRUCT: return fmt(":%s", t->name);
@@ -271,6 +306,9 @@ static void cir_print_into(FILE *o, const CirProgram &p)
 
             for (size_t ii = 0; ii < b.instrs.size(); ii++) {
                 const CirInstr &in = b.instrs[ii];
+                if (in.id != 0)
+                    fprintf(o, "    ; @cir #%d %s:%d\n", in.id,
+                            in.loc_file ? in.loc_file : "?", in.loc_line);
                 switch (in.op) {
                 case CI_CONST:
                     if (consts.count(in.dst.id)) continue;   /* 整数常量内联 */
@@ -385,6 +423,12 @@ static void cir_print_into(FILE *o, const CirProgram &p)
                 case CI_FNADDR:
                     fprintf(o, "    %%t%d =ptr $%s\n", in.dst.id, in.callee ? in.callee : "?");
                     break;
+                /* 原子指令由 lowering 直接消费；文本 CIR dump 暂时不展开。 */
+                case CI_ATOMIC_LOAD:
+                case CI_ATOMIC_STORE:
+                case CI_ATOMIC_RMW:
+                case CI_ATOMIC_CAS:
+                    break;
                 }
             }
 
@@ -406,6 +450,321 @@ static void cir_print_into(FILE *o, const CirProgram &p)
         }
         fprintf(o, "}\n\n");
     }
+}
+
+/* 类型视图兼容: CIR 的 SSA 值在 builder 里可能被同一 id 重新标注为同宽
+ * 整数(view)或另一种指针类型(指针互转不产生 LLVM 指令)。 */
+static bool cir_verify_view_ok(Type *a, Type *b)
+{
+    if (type_eq(a, b)) return true;
+    if (!a || !b) return false;
+    if (is_int(a) && is_int(b) && a->size == b->size) return true;
+    /* rune 和 4 字节整数在 CIR 中也可能共享同一个 SSA id。 */
+    if ((a->kind == TY_RUNE && b->kind == TY_I32) ||
+        (b->kind == TY_RUNE && a->kind == TY_I32)) return true;
+    if (a->kind == TY_PTR && b->kind == TY_PTR) return true;
+    /* CIR 的聚合"值"就是它的地址：同一个 id 可以按 struct 值使用，
+     * 也可以按 struct* 指针使用。 */
+    if (a->kind == TY_STRUCT && b->kind == TY_PTR && type_eq(b->base, a)) return true;
+    if (b->kind == TY_STRUCT && a->kind == TY_PTR && type_eq(a->base, b)) return true;
+    return false;
+}
+
+static bool cir_verify_float(Type *t)
+{
+    return t && (t->kind == TY_F32 || t->kind == TY_F64);
+}
+
+static bool cir_verify_ptr_to(Type *p, Type *v)
+{
+    if (!p) return false;
+    if (p->kind == TY_PTR) return cir_verify_view_ok(p->base, v);
+    /* 聚合值本身就是地址，没有额外的 * 指针值。 */
+    if (p->kind == TY_STRUCT) return cir_verify_view_ok(p, v);
+    return false;
+}
+
+/* CIR 自己的轻量校验:LLVM verifyModule 只能在后端降级之后检查 LLVM
+ * 合法性，不能检查 CIR 的槽/标签/终结符约定。这里在降级之前检查
+ * 结构性不变量，错误直接报成内部编译器错误，避免默默生成错误 IR。 */
+static void cir_verify_program(const CirProgram &p)
+{
+    for (size_t fi = 0; fi < p.funcs.size(); fi++) {
+        const CirFunc &f = p.funcs[fi];
+        const char *fname = f.name ? f.name : "?";
+        if (f.blocks.empty()) die("cir verify: function %s has no entry block", fname);
+
+        std::map<std::string, int> labels;
+        for (size_t bi = 0; bi < f.blocks.size(); bi++) {
+            const CirBlock &b = f.blocks[bi];
+            if (b.label.empty()) die("cir verify: function %s has an empty block label", fname);
+            if (labels.count(b.label)) die("cir verify: function %s has duplicate block %s", fname, b.label.c_str());
+            labels[b.label] = (int)bi;
+        }
+
+        std::map<int, int> slots;
+        for (size_t si = 0; si < f.slots.size(); si++) {
+            const CirSlot &s = f.slots[si];
+            if (s.id <= 0) die("cir verify: function %s has an invalid slot id", fname);
+            if (slots.count(s.id)) die("cir verify: function %s has duplicate slot %d", fname, s.id);
+            if (!s.ty) die("cir verify: function %s slot %d has no type", fname, s.id);
+            slots[s.id] = 1;
+        }
+        for (size_t pi = 0; pi < f.params.size(); pi++)
+            if (!slots.count(f.params[pi].id))
+                die("cir verify: function %s parameter %d has no slot", fname, f.params[pi].id);
+
+        if (f.blocks[0].dead) die("cir verify: function %s entry block is dead", fname);
+        /* CFG 可达性与支配关系。CIR 的值是函数作用域，但定义仍必须支配
+         * 所有使用；LLVM verifier 最终会查，提前在 CIR 层报错更容易定位。 */
+        const int nb = (int)f.blocks.size();
+        std::vector<std::vector<int>> preds((size_t)nb);
+        for (int bi = 0; bi < nb; bi++) {
+            const CirBlock &b = f.blocks[(size_t)bi];
+            if (b.dead) continue;
+            auto add_edge = [&](const std::string &to) {
+                auto it = labels.find(to);
+                if (it == labels.end()) return;
+                int ti = it->second;
+                if (!f.blocks[(size_t)ti].dead) preds[(size_t)ti].push_back(bi);
+            };
+            if (b.term == CirBlock::T_JUMP) add_edge(b.target);
+            else if (b.term == CirBlock::T_BRANCH) { add_edge(b.iftrue); add_edge(b.iffalse); }
+        }
+        std::vector<char> reachable((size_t)nb, 0);
+        std::vector<int> work;
+        reachable[0] = 1;
+        work.push_back(0);
+        while (!work.empty()) {
+            int bi = work.back(); work.pop_back();
+            const CirBlock &b = f.blocks[(size_t)bi];
+            auto visit = [&](const std::string &to) {
+                auto it = labels.find(to);
+                if (it == labels.end()) return;
+                int ti = it->second;
+                if (!f.blocks[(size_t)ti].dead && !reachable[(size_t)ti]) {
+                    reachable[(size_t)ti] = 1;
+                    work.push_back(ti);
+                }
+            };
+            if (b.term == CirBlock::T_JUMP) visit(b.target);
+            else if (b.term == CirBlock::T_BRANCH) { visit(b.iftrue); visit(b.iffalse); }
+        }
+        std::vector<std::vector<char>> dom((size_t)nb, std::vector<char>((size_t)nb, 0));
+        for (int bi = 0; bi < nb; bi++) {
+            if (!reachable[(size_t)bi]) continue;
+            for (int j = 0; j < nb; j++) dom[(size_t)bi][(size_t)j] = 1;
+        }
+        bool dom_changed = true;
+        while (dom_changed) {
+            dom_changed = false;
+            for (int bi = 1; bi < nb; bi++) {
+                if (!reachable[(size_t)bi]) continue;
+                std::vector<char> nd((size_t)nb, 1);
+                bool saw_pred = false;
+                for (size_t pi = 0; pi < preds[(size_t)bi].size(); pi++) {
+                    int p = preds[(size_t)bi][pi];
+                    if (!reachable[(size_t)p]) continue;
+                    saw_pred = true;
+                    for (int j = 0; j < nb; j++)
+                        if (!dom[(size_t)p][(size_t)j]) nd[(size_t)j] = 0;
+                }
+                if (!saw_pred) for (int j = 0; j < nb; j++) nd[(size_t)j] = 0;
+                nd[(size_t)bi] = 1;
+                if (nd != dom[(size_t)bi]) {
+                    dom[(size_t)bi] = nd;
+                    dom_changed = true;
+                }
+            }
+        }
+
+        std::map<int, Type *> defs;
+        std::map<int, int> def_block;
+        int cur_bi = -1;
+        auto use = [&](const CirVal &v) {
+            if (v.id > 0) {
+                auto it = defs.find(v.id);
+                if (it == defs.end())
+                    die("cir verify: function %s uses undefined value %%t%d", fname, v.id);
+                int db = def_block[v.id];
+                if (cur_bi >= 0 && db != cur_bi && !(reachable[(size_t)cur_bi] &&
+                    reachable[(size_t)db] && dom[(size_t)db][(size_t)cur_bi]))
+                    die("cir verify: function %s value %%t%d does not dominate its use", fname, v.id);
+                if (!v.ty || !cir_verify_view_ok(it->second, v.ty))
+                    die("cir verify: function %s uses %%t%d with a mismatched type", fname, v.id);
+            }
+            if (v.id < 0 && !slots.count(-v.id))
+                die("cir verify: function %s uses unknown slot %d", fname, -v.id);
+            if (v.id < 0 && !v.ty)
+                die("cir verify: function %s uses a slot address without a type", fname);
+        };
+        for (size_t bi = 0; bi < f.blocks.size(); bi++) {
+            const CirBlock &b = f.blocks[bi];
+            if (b.dead) continue;
+            cur_bi = (int)bi;
+            if (b.term == CirBlock::T_NONE)
+                die("cir verify: function %s block %s has no terminator", fname, b.label.c_str());
+
+            for (size_t ii = 0; ii < b.instrs.size(); ii++) {
+                const CirInstr &in = b.instrs[ii];
+                g_diag_cir_id = in.id;
+                g_diag_cir_file = in.loc_file;
+                g_diag_cir_line = in.loc_line;
+                use(in.a);
+                use(in.b);
+                for (size_t ai = 0; ai < in.args.size(); ai++) use(in.args[ai]);
+
+                if (in.op == CI_LOAD || in.op == CI_STORE) {
+                    if (in.slot.id <= 0 || !slots.count(in.slot.id))
+                        die("cir verify: function %s uses unknown load/store slot %d", fname, in.slot.id);
+                } else if (in.op == CI_STR) {
+                    if (in.strid < 0 || in.strid >= (int)g_cir_strings.size())
+                        die("cir verify: function %s uses invalid string id %d", fname, in.strid);
+                } else if (in.op == CI_CALL) {
+                    if (!in.callee) die("cir verify: function %s has a call without callee", fname);
+                    if (in.args.size() < in.callee_params.size())
+                        die("cir verify: function %s call %s has too few arguments", fname, in.callee);
+                    if (!in.callee_variadic && in.args.size() != in.callee_params.size())
+                        die("cir verify: function %s call %s has wrong argument count", fname, in.callee);
+                } else if (in.op == CI_ICALL) {
+                    if (in.args.size() < in.callee_params.size())
+                        die("cir verify: function %s indirect call has too few arguments", fname);
+                } else if (in.op == CI_FNADDR) {
+                    if (!in.callee) die("cir verify: function %s has a function address without target", fname);
+                } else if (in.op == CI_GEP) {
+                    if (!in.gep_ty) die("cir verify: function %s has GEP without base type", fname);
+                    if (in.index < -2) die("cir verify: function %s has invalid GEP index", fname);
+                } else if (in.op == CI_ALLOCA) {
+                    if (!in.dst.ty || in.dst.ty->kind == TY_VOID)
+                        die("cir verify: function %s has an untyped alloca", fname);
+                }
+                if (in.dst.id > 0 && !in.dst.ty)
+                    die("cir verify: function %s instruction %d has no result type", fname, (int)in.op);
+
+                /* 类型约定与 07_api.cpp 的 CIR -> LLVM lowering 对齐。
+                 * 这里只验 CIR 自己的契约；最终 LLVM 类型由 verifyModule 再验。 */
+                if (in.op == CI_LOAD) {
+                    if (!type_eq(in.dst.ty, in.slot.ty))
+                        die("cir verify: function %s load result does not match slot type", fname);
+                } else if (in.op == CI_STORE) {
+                    if (!cir_verify_view_ok(in.a.ty, in.slot.ty))
+                        die("cir verify: function %s store value does not match slot type", fname);
+                } else if (in.op == CI_LOADP) {
+                    if (!cir_verify_ptr_to(in.a.ty, in.dst.ty))
+                        die("cir verify: function %s load pointer type mismatch", fname);
+                } else if (in.op == CI_STOREP) {
+                    if (!cir_verify_ptr_to(in.b.ty, in.a.ty))
+                        die("cir verify: function %s store pointer type mismatch", fname);
+                } else if (in.op == CI_ATOMIC_LOAD) {
+                    if (!cir_verify_ptr_to(in.a.ty, in.dst.ty) || !is_int(in.dst.ty))
+                        die("cir verify: function %s atomic load type mismatch", fname);
+                } else if (in.op == CI_ATOMIC_STORE) {
+                    if (!cir_verify_ptr_to(in.a.ty, in.b.ty) || !is_int(in.b.ty))
+                        die("cir verify: function %s atomic store type mismatch", fname);
+                } else if (in.op == CI_ATOMIC_RMW) {
+                    if (!cir_verify_ptr_to(in.a.ty, in.dst.ty) ||
+                        !cir_verify_view_ok(in.b.ty, in.dst.ty) || !is_int(in.dst.ty))
+                        die("cir verify: function %s atomic rmw type mismatch", fname);
+                } else if (in.op == CI_ATOMIC_CAS) {
+                    if (!cir_verify_ptr_to(in.a.ty, in.b.ty) ||
+                        in.args.size() != 1 ||
+                        !cir_verify_view_ok(in.args[0].ty, in.b.ty) ||
+                        !is_int(in.b.ty) || !in.dst.ty || !is_int(in.dst.ty))
+                        die("cir verify: function %s atomic compare-exchange type mismatch", fname);
+                } else if (in.op == CI_BINOP) {
+                    if (!cir_verify_view_ok(in.a.ty, in.b.ty) ||
+                        !cir_verify_view_ok(in.dst.ty, in.a.ty) || !in.a.ty ||
+                        !(is_int(in.a.ty) || cir_verify_float(in.a.ty)))
+                        die("cir verify: function %s binary operand/result type mismatch", fname);
+                } else if (in.op == CI_CMP) {
+                    if (!cir_verify_view_ok(in.a.ty, in.b.ty) || !in.dst.ty ||
+                        !is_int(in.dst.ty))
+                        die("cir verify: function %s compare operand/result type mismatch", fname);
+                } else if (in.op == CI_NOT) {
+                    if (!is_int(in.dst.ty) || !cir_verify_view_ok(in.dst.ty, in.a.ty))
+                        die("cir verify: function %s bitwise-not type mismatch", fname);
+                } else if (in.op == CI_GEP) {
+                    if (!in.dst.ty || in.dst.ty->kind != TY_PTR)
+                        die("cir verify: function %s GEP result must be a pointer", fname);
+                    if (in.index >= 0 &&
+                        (in.index >= (int)in.gep_ty->fields.size()))
+                        die("cir verify: function %s GEP field index %d out of range", fname, in.index);
+                } else if (in.op == CI_CAST) {
+                    Type *from = in.a.ty;
+                    Type *to = in.dst.ty;
+                    bool ok = false;
+                    switch (in.cast) {
+                    case CV_TRUNC:
+                        ok = is_int(from) && is_int(to) && to->size < from->size; break;
+                    case CV_ZEXT:
+                    case CV_SEXT:
+                        ok = is_int(from) && is_int(to) && to->size > from->size; break;
+                    case CV_BITCAST:
+                        ok = from && to && from->size == to->size; break;
+                    case CV_FPTOSI:
+                    case CV_FPTOUI:
+                        ok = cir_verify_float(from) && is_int(to); break;
+                    case CV_SITOFp:
+                    case CV_UITOFp:
+                        ok = is_int(from) && cir_verify_float(to); break;
+                    case CV_PTRTOINT:
+                        ok = from && from->kind == TY_PTR && is_int(to); break;
+                    case CV_INTTOPTR:
+                        ok = is_int(from) && to && to->kind == TY_PTR; break;
+                    case CV_FPTRUNC:
+                        ok = cir_verify_float(from) && cir_verify_float(to) && to->size < from->size; break;
+                    case CV_FPEXT:
+                        ok = cir_verify_float(from) && cir_verify_float(to) && to->size > from->size; break;
+                    default:
+                        die("cir verify: function %s has unknown cast kind %d", fname, in.cast);
+                    }
+                    if (!ok)
+                        die("cir verify: function %s cast kind %d has mismatched types", fname, in.cast);
+                } else if (in.op == CI_CALL || in.op == CI_ICALL) {
+                    if (!in.callee_ret || !in.dst.ty ||
+                        !cir_verify_view_ok(in.dst.ty, in.callee_ret))
+                        die("cir verify: function %s call result type does not match callee return", fname);
+                    for (size_t k = 0; k < in.callee_params.size(); k++)
+                        if (!cir_verify_view_ok(in.args[k].ty, in.callee_params[k]))
+                            die("cir verify: function %s call argument %d type mismatch", fname, (int)k);
+                } else if (in.op == CI_STR) {
+                    if (!in.dst.ty || in.dst.ty->kind != TY_PTR || !in.dst.ty->base ||
+                        !is_int(in.dst.ty->base) || in.dst.ty->base->size != 1)
+                        die("cir verify: function %s string result must be a byte pointer", fname);
+                } else if (in.op == CI_MEMCPY || in.op == CI_MEMSET0) {
+                    if (!in.a.ty || (in.op == CI_MEMCPY && !in.b.ty) || in.imm < 0)
+                        die("cir verify: function %s has a memory operation with bad type/size", fname);
+                }
+
+                if (in.dst.id > 0) {
+                    if (defs.count(in.dst.id))
+                        die("cir verify: function %s defines %%t%d twice", fname, in.dst.id);
+                    defs[in.dst.id] = in.dst.ty;
+                    def_block[in.dst.id] = cur_bi;
+                } else if (in.dst.id < 0) {
+                    die("cir verify: function %s has a negative destination id", fname);
+                }
+                g_diag_cir_id = 0;
+            }
+
+            if (b.term == CirBlock::T_RET) {
+                use(b.retv);
+                if (f.ret && f.ret->kind != TY_VOID &&
+                    (!b.retv.ty || !cir_verify_view_ok(b.retv.ty, f.ret)))
+                    die("cir verify: function %s return value type mismatch", fname);
+            }
+            if (b.term == CirBlock::T_BRANCH) {
+                use(b.cond);
+                if (!b.cond.ty || !is_int(b.cond.ty))
+                    die("cir verify: function %s branch condition is not an integer", fname);
+                if (!labels.count(b.iftrue) || !labels.count(b.iffalse))
+                    die("cir verify: function %s branch target missing", fname);
+            }
+            if (b.term == CirBlock::T_JUMP && !labels.count(b.target))
+                die("cir verify: function %s jump target %s missing", fname, b.target.c_str());
+        }
+    }
+    g_diag_cir_id = 0;
 }
 
 #endif /* CLASP_API */

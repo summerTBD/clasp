@@ -1,0 +1,9 @@
+package c_diff_hex_octal_literals;
+#include "std/libc.clsp"
+func main() -> int {
+    var a: int = 0x2A;
+    var b: int = 052;
+    printf("%d %d %d %d\n", a, b, 'A', '\101');
+    return 0;
+}
+

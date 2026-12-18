@@ -1,0 +1,13 @@
+package c_diff_bitwise_ops;
+
+#include "std/libc.clsp"
+
+func main() -> int {
+    var a: uint32 = 0xF0F0F0F0;
+    var b: uint32 = 0x0F0F0F0F;
+    var s: int = -16;
+    printf("%u %u %u %d %d\n",
+        a & b, a | b, a ^ b, ~s, s >> 2);
+    printf("%u %d %d\n", a << 4, s & 15, (int)(a >> 28));
+    return 0;
+}

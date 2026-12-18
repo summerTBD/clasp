@@ -1,0 +1,8 @@
+package bad_atomic_order;
+
+#include "std/atomic.clsp"
+
+func main() -> int {
+    var x: int = 0;
+    return atomic_load(ref(x), ATOMIC_RELEASE);
+}

@@ -4,3 +4,5 @@ assign 0 -> 0
 flag(99)=1
 as int: 1 + 0 = 1
 g 为假
+c_bool cond=1
+c_bool false ok

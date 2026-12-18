@@ -37,6 +37,9 @@ extern "C" GetConsoleScreenBufferInfo(const h: ref void, const info: ref Console
 extern "C" GetConsoleCursorInfo(const h: ref void, const info: ref ConsoleCursorInfo) -> int;
 extern "C" SetConsoleCursorInfo(const h: ref void, const info: ref ConsoleCursorInfo) -> int;
 extern "C" _getch() -> int;
+extern "C" _kbhit() -> int;
+extern "C" Sleep(const ms: int) -> void;
+extern "C" GetTickCount() -> int;
 extern "C" getenv(const name: ref char) -> ref char;
 
 class Terminal {
@@ -55,6 +58,9 @@ class Terminal {
     old_cursor_visible: int;
     old_cursor_ok: int;
     wt_session: int;
+    hin: ref void;
+    old_in_mode: int;
+    old_in_mode_ok: int;
 
     func init(const this: ref Terminal, const script_path: ref char) -> void {
         this.script = null;
@@ -64,6 +70,9 @@ class Terminal {
         this.old_cursor_visible = 0;
         this.old_cursor_ok = 0;
         this.wt_session = 0;
+        this.hin = null;
+        this.old_in_mode = 0;
+        this.old_in_mode_ok = 0;
         if (script_path != null && script_path[0] != 0) {
             this.script = fopen(script_path, "rb");
             if (this.script != null) { this.script_mode = 1; }
@@ -82,6 +91,18 @@ class Terminal {
         if (GetConsoleMode(this.hout, ref(this.old_mode)) != 0) {
             this.old_mode_ok = 1;
             SetConsoleMode(this.hout, this.old_mode | 4);
+        }
+        this.hin = GetStdHandle(-10);
+        if (this.hin != null && GetConsoleMode(this.hin, ref(this.old_in_mode)) != 0) {
+            this.old_in_mode_ok = 1;
+            /* ENABLE_PROCESSED_INPUT makes Ctrl-C terminate the process before
+             * _getch can return 3. That kills the editor without running the
+             * shutdown defer and leaves the alternate screen/prompt mixed. */
+            /* Clear ENABLE_PROCESSED_INPUT (0x1) and
+             * ENABLE_VIRTUAL_TERMINAL_INPUT (0x200). PowerShell/Windows Terminal
+             * may leave 0x200 set; then arrows/mouse arrive as a VT byte stream
+             * instead of the Win32 key records _getch()/read_event expect. */
+            SetConsoleMode(this.hin, this.old_in_mode & ~(1 | 512));
         }
         var ci: ConsoleCursorInfo;
         if (GetConsoleCursorInfo(this.hout, ref(ci)) != 0) {
@@ -124,6 +145,9 @@ class Terminal {
         if (this.old_mode_ok != 0) {
             SetConsoleMode(this.hout, this.old_mode);
         }
+        if (this.old_in_mode_ok != 0) {
+            SetConsoleMode(this.hin, this.old_in_mode);
+        }
         SetConsoleOutputCP(this.old_out_cp);
         SetConsoleCP(this.old_in_cp);
         this.active = 0;
@@ -162,6 +186,29 @@ class Terminal {
             var n: int = (int)fread(b, 1, 1, this.script);
             if (n <= 0) { return TUI_KEY_EOF; }
             return (int)(byte)b[0];
+        }
+        /* Windows Terminal consumes F11 in the terminal itself, so the
+         * console does not deliver a key for a resize.  Poll the window
+         * size while waiting; return a synthetic key so the caller can
+         * redraw immediately instead of waiting for the next real key. */
+        var last_tick: int = GetTickCount();
+        while (_kbhit() == 0) {
+            var info: ConsoleInfo;
+            if (GetConsoleScreenBufferInfo(this.hout, ref(info)) != 0) {
+                var rr: int = (int)info.srWindow.bottom - (int)info.srWindow.top + 1;
+                var cc: int = (int)info.srWindow.right - (int)info.srWindow.left + 1;
+                if (rr < 4) { rr = 4; }
+                if (cc < 20) { cc = 20; }
+                if (rr != this.rows || cc != this.cols) {
+                    this.rows = rr;
+                    this.cols = cc;
+                    return TUI_KEY_RESIZE;
+                }
+            }
+            if (GetTickCount() - last_tick >= 500) {
+                return TUI_KEY_TICK;
+            }
+            Sleep(15);
         }
         var k: int = _getch();
         if (k == -1) { return TUI_KEY_EOF; }

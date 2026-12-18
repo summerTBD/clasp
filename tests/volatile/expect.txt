@@ -1,0 +1,7 @@
+v=5 g=7
+v=11 g=7 r=3,4
+read=11
+after_inc=12
+c_read=12
+after_c_write=21
+normal=31

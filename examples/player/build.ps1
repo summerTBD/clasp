@@ -23,7 +23,7 @@ if ($LASTEXITCODE -ne 0) { throw 'clasp_miniaudio.c compile failed' }
 
 if (-not $Out) { $Out = Join-Path $work 'player.exe' }
 if ($Backend -eq 'api') {
-    $compiler = Join-Path $root 'work\api-build\build-clang\clasp_api.exe'
+    $compiler = Join-Path $root 'work\api-build-mlir\build\clasp_api.exe'
 } else {
     $compiler = Join-Path $root 'clasp.exe'
 }

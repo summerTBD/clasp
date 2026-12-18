@@ -1,0 +1,27 @@
+package atomic;
+
+#include "std/libc.clsp"
+#include "std/atomic.clsp"
+
+func main() -> int {
+    var x: int = 1;
+    printf("load=%d\n", atomic_load(ref(x), ATOMIC_RELAXED));
+    atomic_store(ref(x), 5, ATOMIC_RELEASE);
+    printf("store=%d\n", x);
+    var old: int = atomic_fetch_add(ref(x), 3, ATOMIC_ACQ_REL);
+    printf("add old=%d x=%d\n", old, x);
+    old = atomic_exchange(ref(x), 10, ATOMIC_SEQ_CST);
+    printf("xchg old=%d x=%d\n", old, x);
+    var ok: bool = atomic_compare_exchange(ref(x), 10, 11, ATOMIC_SEQ_CST);
+    printf("cas ok=%d x=%d\n", (int)ok, x);
+    ok = atomic_compare_exchange(ref(x), 9, 12, ATOMIC_SEQ_CST);
+    printf("cas2 ok=%d x=%d\n", (int)ok, x);
+    var y: long = 100;
+    var yold: long = atomic_fetch_add(ref(y), 5, ATOMIC_RELAXED);
+    printf("long old=%d y=%d\n", (int)yold, (int)y);
+    var l2: long = 41;
+    var lv: long = atomic_load(ref(l2), ATOMIC_ACQUIRE);
+    atomic_store(ref(l2), lv + 1, ATOMIC_RELEASE);
+    printf("long load/store=%d\n", (int)l2);
+    return 0;
+}

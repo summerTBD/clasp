@@ -1,0 +1,1 @@
+can only be applied to struct or union types, not class

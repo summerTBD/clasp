@@ -1,0 +1,16 @@
+package c_diff_nested_loops;
+#include "std/libc.clsp"
+func main() -> int {
+    var sum: int = 0;
+    var count: int = 0;
+    for (var i: int = 0; i < 4; i += 1) {
+        for (var j: int = 0; j < 4; j += 1) {
+            if (j == 1) continue;
+            if (i == 2 && j == 2) break;
+            sum += i * 10 + j;
+            count += 1;
+        }
+    }
+    printf("%d %d\n", sum, count);
+    return 0;
+}

@@ -34,6 +34,9 @@ func main() -> int {
     printf("alias=%d\n", mm::add(1, 1));
     /* support 同时被 mathlib 和 main import:只应展开一次 */
     printf("support=%d\n", s::triple(4));
+    var bx: mathlib::Box<int>;
+    bx.set(6);
+    printf("box=%d\n", bx.get());
 
     /* C 链接的名字不该被命名空间改写(否则链接不到 printf) */
     printf("ok\n");

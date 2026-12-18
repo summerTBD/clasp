@@ -1,0 +1,8 @@
+package bad_import_private_alias;
+
+import lib;
+
+func main() -> int {
+    var x: lib::Hidden;
+    return 0;
+}

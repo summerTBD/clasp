@@ -1,0 +1,1 @@
+can only be applied to top-level struct or union types

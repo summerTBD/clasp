@@ -31,11 +31,29 @@ func main() -> int {
 
     var col: int = s.put(2, 0, "中", 0);
     printf("utf8_col=%d\n", col);
+    var arrow_col: int = s.put(2, 0, "→", 0);
+    var emoji_col: int = s.put(2, 0, "😀", 0);
+    var e_acute: char[4] = {'e', (char)0xCC, (char)0x81, 0};
+    var comb_col: int = s.put(2, 0, e_acute, 0);
+    printf("widths=%d %d %d\n", arrow_col, emoji_col, comb_col);
+    var family_col: int = s.put(2, 0, "👨‍👩‍👧‍👦", 0);
+    var flag_col: int = s.put(2, 0, "🇨🇳", 0);
+    var keycap_col: int = s.put(2, 0, "1️⃣", 0);
+    printf("graphemes=%d %d %d\n", family_col, flag_col, keycap_col);
 
     out.clear();
     s.put(3, 0, "kw", tui_fg_color(TUI_COLOR_YELLOW));
     s.render_to(ref(out));
     printf("color=%d\n", (int)(strstr(out.cstr(), "[33mkw") != null));
+
+    /* F11/fullscreen used to stack-overflow here: push(blank) in a long
+     * loop grew the frame for the 80-byte Cell aggregate. */
+    s.resize(46, 158);
+    s.clear();
+    printf("resize1=%d %d\n", s.rows, s.cols);
+    s.resize(30, 120);
+    s.clear();
+    printf("resize2=%d %d\n", s.rows, s.cols);
     out.free();
     s.free();
     return 0;

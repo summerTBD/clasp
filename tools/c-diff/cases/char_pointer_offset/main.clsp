@@ -1,0 +1,8 @@
+package c_diff_char_pointer_offset;
+#include "std/libc.clsp"
+func main() -> int {
+    var s: char[6] = {'a', 'b', 'c', 'd', 'e', 0};
+    var p: ref char = s;
+    printf("%c %c %d\n", deref(p), deref(p + 3), (int)((p + 4) - p));
+    return 0;
+}

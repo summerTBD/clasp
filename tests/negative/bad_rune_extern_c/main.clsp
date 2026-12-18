@@ -1,0 +1,3 @@
+package bad_rune_extern_c;
+
+extern "C" cfun() -> rune;

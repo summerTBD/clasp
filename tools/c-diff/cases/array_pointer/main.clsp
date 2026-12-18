@@ -1,0 +1,11 @@
+package c_diff_array_pointer;
+
+#include "std/libc.clsp"
+
+func main() -> int {
+    var a: int[5] = {1, 2, 3, 4, 5};
+    var p: ref int = a;
+    printf("%d %d %d %d %d\n",
+        p[2], deref(p + 4), a[0], (int)sizeof(a), (int)sizeof(p));
+    return 0;
+}

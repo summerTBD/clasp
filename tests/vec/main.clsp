@@ -8,6 +8,7 @@ package vec;
 #include "std/vec.clsp"
 
 class Point { x: int; y: int; };
+struct Big { bytes: char[64]; n: int; w: int; attr: int; };
 
 func main() -> int {
     var v: Vec<int>;
@@ -58,5 +59,19 @@ func main() -> int {
     s.push(0);
     printf("str=%s\n", s.begin);
     s.free_vec();
+
+    /* 大聚合体按值 push: 曾因 alloca 留在循环体内，15000 次后栈溢出。 */
+    var bs: Vec<Big>;
+    bs.init(15000);
+    var b: Big;
+    b.bytes[0] = 'x';
+    b.n = 1;
+    b.w = 1;
+    b.attr = 0;
+    i = 0;
+    while (i < 15000) { bs.push(b); i = i + 1; }
+    qb := bs.get(0);
+    printf("biglen=%ld first=%d\n", bs.len(), qb.bytes[0]);
+    bs.free_vec();
     return 0;
 }

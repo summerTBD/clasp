@@ -1,0 +1,13 @@
+package c_diff_array_pass_pointer;
+#include "std/libc.clsp"
+func fill(const a: ref int, const n: int) -> void {
+    for (var i: int = 0; i < n; i += 1) a[i] = i * i;
+}
+func main() -> int {
+    var a: int[5];
+    fill(a, 5);
+    var s: int = 0;
+    for (var i: int = 0; i < 5; i += 1) s += a[i];
+    printf("%d %d\n", a[3], s);
+    return 0;
+}

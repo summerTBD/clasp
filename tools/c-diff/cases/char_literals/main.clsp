@@ -1,0 +1,10 @@
+package c_diff_char_literals;
+#include "std/libc.clsp"
+func main() -> int {
+    var c1: char = '\n';
+    var c2: char = '\t';
+    var c3: char = '\\';
+    var c4: char = '\'';
+    printf("%d %d %d %d\n", (int)c1, (int)c2, (int)c3, (int)c4);
+    return 0;
+}

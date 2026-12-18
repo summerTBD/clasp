@@ -1,0 +1,10 @@
+package mlir_fp;
+
+func add(const a: int, const b: int) -> int {
+    return a + b;
+}
+
+func main() -> int {
+    var fp: fn(int, int) -> int = add;
+    return fp(3, 4);
+}

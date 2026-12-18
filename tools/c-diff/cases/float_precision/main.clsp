@@ -1,0 +1,8 @@
+package c_diff_float_precision;
+#include "std/libc.clsp"
+func main() -> int {
+    var f: float = 1.0f / 3.0f;
+    var d: double = (double)f;
+    printf("%.6f %.6f %d\n", (double)f, d, (float)d == f);
+    return 0;
+}

@@ -1,0 +1,8 @@
+package bad_import_private_class;
+
+import lib;
+
+func main() -> int {
+    var x: lib::Secret;
+    return 0;
+}

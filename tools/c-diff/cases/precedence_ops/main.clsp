@@ -1,0 +1,10 @@
+package c_diff_precedence_ops;
+#include "std/libc.clsp"
+func main() -> int {
+    var a: int = 2;
+    var b: int = 3;
+    var c: int = 4;
+    printf("%d %d %d %d\n", a + b * c, a << b & 7, a < b && b < c, a | b & c);
+    return 0;
+}
+

@@ -1,9 +1,10 @@
-int main(int argc, char **argv)
+static int clasp_compile_main(int argc, char **argv)
 {
     const char *input = NULL;
     const char *output = NULL;
     bool        no_pp = false;
     const char *link_flags = "";
+    const char *target_name = getenv("CLASP_TARGET");
     /* 编译器自带 std/ 的定位:argv[0] 的目录 */
     {
         std::string self = argv[0];
@@ -14,12 +15,16 @@ int main(int argc, char **argv)
         if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) output = argv[++i];
         else if (strcmp(argv[i], "--no-pp") == 0) no_pp = true;
         else if (strcmp(argv[i], "--link") == 0 && i + 1 < argc) link_flags = argv[++i];
+        else if (strcmp(argv[i], "--target") == 0 && i + 1 < argc) target_name = argv[++i];
+        else if (strncmp(argv[i], "--target=", 9) == 0) target_name = argv[i] + 9;
         else if (!input) input = argv[i];
     }
     if (!input) {
-        fprintf(stderr, "usage: clasp <dir> [-o out.exe] [--no-pp] [--link FLAGS]\n");
+        fprintf(stderr, "usage: clasp <dir> [-o out.exe] [--target TRIPLE] [--no-pp] [--link FLAGS]\n"
+                        "       clasp make [task] [--file Claspfile]\n");
         return 2;
     }
+    select_target(target_name);
 
     g_file = input;
     /* ① 按 package 声明解析:扫当前目录下的子目录,找声明了这个包名的包 */
@@ -83,6 +88,7 @@ int main(int argc, char **argv)
 
     lex(src, input);
     parse_top();
+    precheck_generics();
     validate_pure_functions();
 
     std::string ll;
@@ -98,11 +104,7 @@ int main(int argc, char **argv)
     out = fopen(ll.c_str(), "wb");
     if (!out) die("cannot write %s", ll.c_str());
 
-#ifdef CLASP_API
     emit_program_api();      /* LLVM C++ API 后端 */
-#else
-    emit_program_text();     /* 文本 IR 后端 */
-#endif
 
     fclose(out);
 
@@ -151,12 +153,22 @@ int main(int argc, char **argv)
         /* 没有入口:这是一个库,只产出目标文件 */
         std::string obj = std::string(input) + ".obj";
 
-        cmd = std::string(clang_bin) + " -c \"" + ll + "\" -o \"" + obj + "\" -Wno-override-module";
+        cmd = std::string(clang_bin) + " --target=" + g_target_abi.triple +
+              " -c \"" + ll + "\" -o \"" + obj + "\" -Wno-override-module";
         fprintf(stderr, "clasp: no main() in this package -- compiled to %s (library)\n", obj.c_str());
         return system(cmd.c_str()) == 0 ? 0 : 1;
     }
-    cmd = std::string(clang_bin) + " \"" + ll + "\" -o \"" + output + "\" -Wno-override-module " + std::string(link_flags);
+    cmd = std::string(clang_bin) + " --target=" + g_target_abi.triple +
+          " \"" + ll + "\" -o \"" + output + "\" -Wno-override-module " + std::string(link_flags);
     printf("%s\n", cmd.c_str());
     int rc = system(cmd.c_str());
     return rc == 0 ? 0 : 1;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc >= 2 && strcmp(argv[1], "make") == 0) {
+        return clasp_make_main(argc, argv);
+    }
+    return clasp_compile_main(argc, argv);
 }

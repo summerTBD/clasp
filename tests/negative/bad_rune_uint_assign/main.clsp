@@ -1,0 +1,6 @@
+package bad_rune_uint_assign;
+
+func main() -> int {
+    var x: uint32 = '\u{41}';
+    return 0;
+}

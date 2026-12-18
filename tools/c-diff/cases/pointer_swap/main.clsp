@@ -1,0 +1,13 @@
+package c_diff_pointer_swap;
+#include "std/libc.clsp"
+func swap(const a: ref int, const b: ref int) -> void {
+    var t: int = deref(a); deref(a) = deref(b); deref(b) = t;
+}
+func main() -> int {
+    var a: int = 3;
+    var b: int = 9;
+    swap(ref(a), ref(b));
+    printf("%d %d\n", a, b);
+    return 0;
+}
+

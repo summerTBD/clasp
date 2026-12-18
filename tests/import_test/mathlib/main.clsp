@@ -8,11 +8,16 @@ import support;
 
 @[public] const BONUS: int = 7;
 @[public] var counter: int = 1;
-enum Color { RED, GREEN };
-alias Number = int;
+@[public] enum Color { RED, GREEN };
+@[public] alias Number = int;
 
-class Vec { x: int; y: int; };
-struct Pair { a: int; b: int; };
+@[public] class Vec { x: int; y: int; };
+@[public] struct Pair { a: int; b: int; };
+@[public] class Box<T> {
+    v: T;
+    func set(const this: ref Box<T>, const x: T) -> void { this.v = x; }
+    func get(const this: ref const Box<T>) -> T { return this.v; }
+};
 
 @[public] func add(const a: int, const b: int) -> int { return a + b; }
 @[public] func mul(const a: int, const b: int) -> int { return a * b; }

@@ -14,7 +14,7 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $root   = Split-Path -Parent $PSScriptRoot
-$compiler = Join-Path $root 'work\api-build\build-clang\clasp_api.exe'
+$compiler = Join-Path $root 'work\api-build-mlir\build\clasp_api.exe'
 # API 后端链接的是 LLVM 23 的库,生成 .ll 的 clang 也必须是 23 ——
 # 22 的解析器不认识 23 打印的浮点常量(f0x…)
 if (-not $env:CLASP_CLANG) {
@@ -23,8 +23,8 @@ if (-not $env:CLASP_CLANG) {
 }
 if (-not (Test-Path $compiler)) {
     Write-Host "先构建 API 后端:" -ForegroundColor Red
-    Write-Host "  cmake -S work/api-build -B work/api-build/build-clang -G Ninja \"
-    Write-Host "        -DCMAKE_CXX_COMPILER=<clang++> -DLLVM_DIR=<llvm>/lib/cmake/llvm"
+    Write-Host "  cmake -S work/api-build-mlir -B work/api-build-mlir/build -G Ninja \"
+    Write-Host "        -DCMAKE_CXX_COMPILER=<clang++>"
     exit 2
 }
 

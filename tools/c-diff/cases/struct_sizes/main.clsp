@@ -1,0 +1,23 @@
+package c_diff_struct_sizes;
+
+#include "std/libc.clsp"
+
+struct S {
+    a: int;
+    b: char;
+    c: int;
+    d: uint16;
+}
+
+func main() -> int {
+    var s: S;
+    s.a = 1;
+    s.b = 'x';
+    s.c = 3;
+    s.d = 40000;
+    printf("%d %d %d %d %d %d\n",
+        (int)sizeof(S), (int)sizeof(s), (int)sizeof(char),
+        s.a, (int)s.b, (int)s.c);
+    printf("%d %d %d\n", (int)s.d, (int)sizeof(int), (int)sizeof(uint16));
+    return 0;
+}

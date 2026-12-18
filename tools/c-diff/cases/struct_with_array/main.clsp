@@ -1,0 +1,10 @@
+package c_diff_struct_with_array;
+#include "std/libc.clsp"
+struct S { a: int[3]; n: int; }
+func main() -> int {
+    var s: S;
+    s.a[0] = 1; s.a[1] = 2; s.a[2] = 3; s.n = 9;
+    printf("%d %d %d %d %d\n",
+        s.a[0], s.a[1], s.a[2], s.n, (int)sizeof(S));
+    return 0;
+}

@@ -57,7 +57,7 @@ func f(const a: int) -> int { ... }
 func g(const a: int) -> int { ... }
 ```
 
-属性名目前是 `public`、`private`、`pure`、`readonly`、`inline`。`@` 不是 C 预处理指令，
+属性名目前是 `public`、`private`、`pure`、`readonly`、`inline`、`always_inline`。`@` 不是 C 预处理指令，
 所以来源文件仍能交给 `clang -E` 处理 `#include`/`#define`。
 
 `constexpr` 只支持整数类型（含 `unsigned`、`char`、`short`、`int`、`long`）。顶层
@@ -72,15 +72,162 @@ func g(const a: int) -> int { ... }
 | 布尔 | `bool`（4 字节，赋值时归一化成 0/1） |
 | 指针 | `ref T`、`ref const T`（指向只读数据） |
 | 数组 | `T[N]`，定长数组（数组本身一维）；数组类型可 `alias`，函数参数可按 C 语义退化 |
-| 聚合 | `struct S { ... };`（纯数据）、`class C { ... };` |
+| 聚合 | `struct S { ... };`（C 数据）、`union U { ... };`（C 联合）、`class C { ... };` |
 | 函数指针 | `fn(T, U) -> R` |
 | 别名 | `alias Name = T;` |
 | 从表达式取类型 | `typeof(expr) y` |
+| 原始字节 | `byte`（`uint8` 的别名，无符号 1 字节） |
+| Unicode | `rune`（4 字节 Unicode scalar；独立类型，不是 `uint32` 别名） |
 
 `sizeof(T)`、`sizeof expr`、`(int)x` 强转都可用。
 
 `int`、`long`、`bool` 等是 clasp 的固定语义类型（`long` 固定 8 字节，`bool` 固定 4 字节），
 不随目标平台改变。
+
+### union
+
+`union` 是与 C 兼容的联合类型，必须具名；字段全部从 offset 0 开始，size 是最大字段
+（按对齐取整），align 是最大字段对齐：
+
+```clasp
+union U {
+    i: int;
+    f: float;
+    b: byte;
+};
+
+struct Mix { tag: int; u: U; tail: byte; };
+class Holder { u: U; x: int; };     // union 可以作为 struct/class 字段
+```
+
+- 没有运行时 tag，也没有 active-member 检查；读哪个字段就是按那个字段解释同一块内存；
+- union 不能有方法；不能泛型；不能声明在 namespace 里；目前只支持具名 union，匿名
+  union/匿名 struct 尚未支持；
+- union 可以出现在 `struct` 字段里，也可以出现在 `class` 字段里（class 本身仍走
+  LLVM 聚合 ABI）；按值传参/返回走和 C struct 相同的 MS x64 大小分类；
+- 文本/API 后端都用显式的“带对齐的字节载体”表示 union/打包记录，成员地址按字段的
+  实际 offset 计算，而不是 LLVM 的自然 struct 字段布局。
+
+### pack / align
+
+记录级属性写在 `struct`/`union` 前（`class` 不支持）：
+
+```clasp
+@[packed] struct P { a: byte; b: int; c: byte; };       // 等价 pack(1)
+@[pack(4)] struct Q { a: byte; b: long; c: byte; };    // 字段对齐上限 4
+@[align(16)] struct A { x: int; };                     // 记录对齐至少 16
+```
+
+- `@[packed]` / `@[pack(N)]`：N 必须是正 2 的幂；字段实际对齐取 `min(field.align, N)`，
+  union 同样按最大字段 size；packed 结构体允许字段处于非自然对齐 offset；
+- `@[align(N)]`：N 必须是 1..16 的 2 的幂，提升记录最终对齐，size 按该对齐取整；
+- 只支持记录级 pack/align，不支持字段级 alignas，也不直接解析 `#pragma pack` 源码；
+  `tools/cbindgen.py` 会读取 clang 的 record layout 并为 `#pragma pack`、packed、
+  aligned 记录生成相应 `@[pack(N)]` / `@[packed]` / `@[align(N)]`；
+- C ABI 的 size/align 已按 pack 重新计算；packed 大小不是 1/2/4/8 的 struct 仍走
+  指针/sret，和 C 的目标规则一致。
+
+### rune 与 UTF-8
+
+`char` 是 1 字节的 C/ASCII 字符类型，**不等于 Unicode 字符**；`byte` 是 8 位原始字节；
+`rune` 是独立的 Unicode scalar value 类型（4 字节，合法范围 `0..0x10FFFF` 且不含代理区）。
+
+```clasp
+var r: rune = '\u{4F60}';   // U+4F60 你
+var s: ref char = "A你😀";  // UTF-8 字节串，仍是 ref char
+```
+
+- `'a'` 是 `char`；`'\u{HEX}'` 是 `rune` 字面量；非 ASCII 的单引号 char 字面量会报错；
+- `rune` 与 `char`、`byte`、`uint32` 之间没有隐式转换；显式 `(uint32)r` 可读回码点，
+  `(rune)uint32` 是未校验的强制转换（和 C cast 一样），需要验证时用 `std/utf8`；
+- `rune` 不是 C ABI 类型：`extern "C"` 不能按值接收/返回 `rune`，`struct` 字段也不能是
+  `rune`（C struct 要保持 C 布局）；跨 C 边界用 `c_uint`/`uint32` 并显式转换；
+- `rune` 可以放进 `class` 字段、数组、泛型；`std/utf8.clsp` 的 `Utf8Step` 因此是 class。
+
+`std/utf8.clsp` 提供：
+
+```clasp
+#include "std/utf8.clsp"
+
+class Utf8Step { value: rune; bytes: int; valid: bool; };
+func utf8_next(const s: ref const char, const len: long, const pos: long) -> Utf8Step;
+func utf8_encode(const r: rune, const out: ref char, const cap: long) -> int;
+func utf8_count(const s: ref const char, const len: long) -> long;
+func utf8_validate(const s: ref const char, const len: long) -> bool;
+func utf8_is_scalar(const r: rune) -> bool;
+```
+
+UTF-8 函数接受显式字节长度，不要求 NUL（所以可以处理带 0 的字符串）；非法序列返回
+`valid=false, bytes=1`，截断序列同样按 1 字节跳过。`utf8_encode` 对非法 scalar 或容量
+不足返回 0，不做部分写入。字符串长度仍是**字节数**；Unicode 归一化和 grapheme cluster
+不在核心类型里，显示宽度由 std/TUI 工具层单独处理。
+
+显示宽度由刚生成的 `std/unicode_width.clsp` 提供：`unicode_width(r: rune)` 对
+Mn/Me/Cf 返回 0、East Asian Wide/Fullwidth 返回 2、其余返回 1。
+
+grapheme cluster 由 `std/grapheme.clsp` 处理（UAX #29，Unicode 15.0）：
+
+```clasp
+#include "std/grapheme.clsp"
+
+func grapheme_next(const s: ref const char, const len: long, const pos: long) -> long;
+func grapheme_prev(const s: ref const char, const len: long, const pos: long) -> long;
+func grapheme_count(const s: ref const char, const len: long) -> long;
+func grapheme_width(const s: ref const char, const len: long, const pos: long) -> int;
+```
+
+`std/tui_core.clsp` 的 `Screen.put_n` 按 cluster 写入 cell（Cell 可存整簇字节）；
+Easedit 的 `TextBuf.next_pos`/`prev_pos` 是 cluster 边界，`cluster_width` +
+`render_text` 按整簇绘制，左右移动、退格、删除和普通模式的删除都按 grapheme 工作。
+ZWJ emoji、regional-indicator 国旗、keycap、Hangul jamo 和组合字符均已覆盖；
+Unicode 15.0 不包含 GB9c（Indic conjunct），因此未实现该规则。
+
+### volatile
+
+`volatile` 是类型限定符，写在类型前：
+
+```clasp
+var mmio: volatile int;
+var p: ref volatile int;
+var q: ref const volatile int;
+```
+
+- 每次读写 volatile 对象都生成 LLVM `load volatile` / `store volatile`（结构体拷贝用
+  volatile memcpy），文本/API 两个后端都保留；
+- `volatile` 不改变 size、align、函数符号或 C ABI；`extern "C"` 可用
+  `ref volatile int`（对应 C 的 `volatile int *`），按值参数顶层 `volatile` 也可以；
+- 指针只允许加限定（`ref int` → `ref volatile int`），不能隐式丢掉 volatile；
+  显式 cast 可以，就像 C；
+- `volatile` 是访问可见性，不是原子性；`@[pure]` / `@[readonly]` 不能使用任何
+  volatile 类型（volatile 访问是副作用）。
+
+### atomic 操作
+
+原子操作是编译器内建函数，不用声明、不引入 `_Atomic` 存储类型：
+
+```clasp
+#include "std/atomic.clsp"
+
+var x: int = 1;
+var v: int = atomic_load(ref(x), ATOMIC_ACQUIRE);
+atomic_store(ref(x), v + 1, ATOMIC_RELEASE);
+var old: int = atomic_fetch_add(ref(x), 3, ATOMIC_ACQ_REL);
+var old2: int = atomic_exchange(ref(x), 10, ATOMIC_SEQ_CST);
+var ok: bool = atomic_compare_exchange(ref(x), 10, 11, ATOMIC_SEQ_CST);
+```
+
+- 支持 `atomic_load`、`atomic_store`、`atomic_fetch_add`、`atomic_exchange`、
+  `atomic_compare_exchange`；
+- `std/atomic.clsp` 提供 C `memory_order` 编号的常量：
+  `ATOMIC_RELAXED=0`、`ATOMIC_ACQUIRE=2`、`ATOMIC_RELEASE=3`、`ATOMIC_ACQ_REL=4`、
+  `ATOMIC_SEQ_CST=5`（`ATOMIC_CONSUME=1` 存在但暂不支持）；
+- 当前只支持非 bool 的整数类型（包括 char/short/int/long 的无符号形式）；
+  不支持指针原子、rune、浮点、聚合，也不支持 `volatile` + atomic 组合；
+- `atomic_compare_exchange` 的 expected 是按值传入，返回 bool；失败时不回写旧值
+  （不是 C 的 `_Atomic` 指针 expected 协议）；
+- 这些操作对普通整数内存发射 LLVM `load atomic` / `store atomic` / `atomicrmw` /
+  `cmpxchg`，不改变 `int` / `long` 的布局或 C ABI；要和 C 的 `_Atomic T` 互操作需要
+  另设目标相关 `c_atomic_*` 类型，目前未提供。
 
 ### C ABI 类型
 
@@ -95,9 +242,12 @@ func g(const a: int) -> int { ... }
 | C 浮点 | `c_float` `c_double` |
 | 目标尺寸 | `c_size_t` `c_ssize_t` `c_ptrdiff_t` |
 
-当前 Windows x64 目标下：`c_int`=i32、`c_long`=i32、`c_ulong`=u32、`c_size_t`=u64、
-`c_ssize_t`=i64、`c_ptrdiff_t`=i64、`c_bool` 是 1 字节的 0/1 布尔。Linux x64 上
-`c_long`/`c_ulong` 会是 64 位。`c_bool` 不是 4 字节的 clasp `bool`；赋值时同样归一化为 0/1。
+所有目标数据都在前端的 `TargetAbi` 表中；当前只实现一个目标
+`x86_64-pc-windows-msvc`（也可以写 `--target windows-x64`）：
+`c_int`=i32、`c_long`=i32、`c_ulong`=u32、`c_size_t`=u64、`c_ssize_t`=i64、
+`c_ptrdiff_t`=i64、`c_bool` 是 1 字节的 0/1 布尔。以后的 Linux 等目标从同一张表读取
+`long_size`/`ptr_size`，但 C struct ABI lowering 目前仍是 MS x64 专用。`c_bool` 不是
+4 字节的 clasp `bool`；赋值时同样归一化为 0/1。
 
 `c_char` 是 C 的 plain char（符号性按目标）；要明确符号时用 `c_schar`/`c_uchar`。
 没有 `c_void` / `c_void_p` / `c_char_p`：C 指针仍写 `ref void` / `ref char`。
@@ -194,7 +344,8 @@ func f() -> int { __ret = 1; defer __ret = 2; return; }   // 返回 2
 
 ### readonly / pure / inline
 
-`@[readonly]` 和 `@[pure]` 是两档语法纯度检查，`@[inline]` 只是独立的优化提示。
+`@[readonly]` 和 `@[pure]` 是两档语法纯度检查，`@[inline]` 只是独立的优化提示；
+`@[always_inline]` 是它的显式同义写法（当前两个属性都发 LLVM `alwaysinline`）。
 
 | 档位 | 属性 | 允许 | LLVM 属性 |
 | --- | --- | --- | --- |
@@ -234,8 +385,9 @@ func f() -> int { __ret = 1; defer __ret = 2; return; }   // 返回 2
 - A1：`readonly`/`pure` 函数内的栈局部变量可以写 `var` 并赋值，但地址一旦被取走、或数组退化
   为指针传入调用，编译器就把它视为逃逸并要求改成 `const`；参数始终是 `const`。这两档不能访问
   非 `constexpr` 的全局变量或静态变量。
-- A2/A3 与 B1/B2：`readonly` 用递归 const 指针并禁止写入（volatile/atomic 目前语言没有）；
-  `pure` 递归禁止指针，并禁止 volatile/atomic/内联汇编（后两者目前也没有）。
+- A2/A3 与 B1/B2：`readonly` 用递归 const 指针并禁止写入；`readonly` 和 `pure` 都禁止
+  volatile 类型和 atomic 操作（它们是副作用）；`pure` 还递归禁止指针并禁止内联汇编
+  （内联汇编目前没有）。
 - 两档共同遵守 **P1/P2/P3**：
   - **P1 作用域**：只能访问参数和内部局部绑定；全局变量只允许 `constexpr`，并在两档函数里
     折叠成字面量（不会生成对全局存储的 load）。
@@ -330,11 +482,11 @@ class Point {
 - `struct` 是 **C struct**：布局、字段偏移、按值传递和 C 完全一致（只是语法不是 C），
   不能有方法（包括 `S::method` 这种类外定义），不能 `impl` 接口，也不当 namespace 用；
   按值传参/返回在所有函数里都按 C ABI；字段只能是 C 可见值类型（class/interface 按值不能做字段，
-  指针可以）；不能写 `@[public]`/`@[private]`；
+  指针可以）；可以写 `@[public]` 把类型导出给 import 方；
   `class` 是语言内部用的（方法、泛型、接口），默认 internal 链接。
-- 类成员没有 public/private 权限这一说；class/struct/interface 声明本身不能写
-  `@[public]`/`@[private]`（会报错）。
-  对外接口请用顶层 `@[public]` 函数。
+- 类型（class/struct/interface/泛型类/alias/enum）默认只在本包可见；import 方访问必须
+  `@[public]`。`@[private]` 或省略属性都是包内可见。类型里的方法/字段没有单独可见性：
+  类型公开后，它的成员也都能被 import 方使用。
 
 ## 泛型类
 
@@ -354,6 +506,9 @@ var c: Box<Box<int>>;      // 嵌套:>> 自动拆成两个闭合
 - 实例化是**显式**的：必须写 `Box<int>`，没有推导；
 - 编译期把类体按 `T` 的绑定**重新解析一遍**，得到普通类 `Box$i32`；
   两个后端照常处理，没有第二套 IR；
+- 泛型定义在解析完整个包后、代码生成前会先用占位 T 做一次**定义时预检**：名字/函数
+  解析、参数和返回类型、return 路径、约束方法调用、泛型类方法体和纯度签名都在定义处报错；
+  即使从未被实例化也会检查。具体 `T` 是否实现约束等依赖实参的检查仍在实例化时报错；
 - 方法接收者和其他参数一样必须写 `const`/`var`；可以写完整类型
   `const this: ref Box<T>`，也可以省略 `this` 后面的类型 `const this`；
 - 约束写在头的后面、`{` 前面，放进方括号：
@@ -489,7 +644,7 @@ extern "C" {                            // 块形式:里面都是 C ABI
 在根包里名字仍是原名（LLVM 类型 `%Q`、类型 key `Q`）；在 import 的包里会带包前缀
 （LLVM 类型 `%pkg$Q`），但不能声明在用户手写 namespace 里。class 的特殊行为它完全没有：
 不能有方法（类内和 `S::method` 都报错）、不能 `impl` 接口、不能泛型（`struct S<T>` 报错）、
-不能声明在 namespace 里、不能写 `@[public]`/`@[private]`。字段只能是 C 可见的值类型：内建、struct、
+不能声明在用户手写 namespace 里；跨包引用需 `@[public]`。字段只能是 C 可见的值类型：内建、struct、
 数组（元素也合法）、指针和函数指针；class/interface **按值**不能做字段（指针作为不透明句柄可以）。
 按值传参/返回在所有函数里都按 C ABI（和 `extern "C"` 完全一致）。`class`/接口是语言内部用的，内部名带 namespace 路径和 `$`
 （LLVM 类型 `%$ns$C`），默认内部链接；源码里用 `ns::C` 引用。错误信息里泛型实例显示成
@@ -540,13 +695,13 @@ import 过不算（没有隐式传递 import）；同一包里的文件仍不需
 @[private] helper(...)  -> int { ... }   // 默认，不导出且其他包不能调用
 ```
 
-跨包引用函数或全局变量时，目标必须是 `@[public]`；否则报
-`is private to package ...`。这是编译期访问检查，不只是链接符号；同一包内访问不受影响。
-extern "C" 的 C 符号保持裸名，不走这个可见性检查。
+跨包引用函数、全局变量、class/struct/interface、泛型类、alias 或 enum 时，目标必须是
+`@[public]`；否则报 `is private to package ...`。这是编译期访问检查，不只是链接符号；
+同一包内访问不受影响。extern "C" 的 C 符号保持裸名，不走这个可见性检查。
 
-可见性属性只用于顶层函数和全局变量；`class`/`struct`/`interface` 声明上写
-`@[public]`/`@[private]` 会报错。类型、别名、枚举暂不检查 visibility：包被 import
-后这些名字都可访问。`@[...]` 可以每个属性单独一组，也可以逗号合在一组。
+方法、字段没有单独的可见性：类型本身公开后，成员随类型可见。类型没有额外的符号导出；
+`@[public]` 类型只表示“import 方可以引用这个名字”。`@[...]` 可以每个属性单独一组，
+也可以逗号合在一组。
 
 ## 预处理
 
@@ -566,6 +721,10 @@ extern "C" 的 C 符号保持裸名，不走这个可见性检查。
 #include "std/sort.clsp"    // sort_ints/bsearch_int + 泛型 sort<T>/bsearch<T> where [T: Ord]
 #include "std/str.clsp"     // clasp 自己写的字符串函数
 #include "std/string.clsp"  // String: 拥有的、NUL 结尾的字节串（不解释 UTF-8）
+#include "std/utf8.clsp"    // rune/UTF-8 解码、编码、计数、校验
+#include "std/unicode_width.clsp" // 单 rune 显示宽度（Mn/Me/Cf=0，W/F=2）
+#include "std/grapheme.clsp" // UAX #29 grapheme cluster 分割、计数、宽度
+#include "std/atomic.clsp"  // 原子操作的内存序常量（操作本身是内建函数）
 #include "std/option.clsp"  // Option<T>: 零初始化为 none，set/clear/unwrap
 #include "std/result.clsp"  // Result<T,E>: init_ok/init_err、is_ok/is_err
 #include "std/editbuf.clsp" // EditBuf: 独立于终端的文本缓冲区

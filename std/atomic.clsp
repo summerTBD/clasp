@@ -1,0 +1,22 @@
+#pragma once
+/* std/atomic.clsp — memory orders for the built-in atomic operations.
+ *
+ * Atomic operations work on ordinary integer memory (the compiler emits
+ * LLVM atomic instructions); they do not introduce a C _Atomic storage type
+ * and do not change the C ABI of int/long. Supported operations:
+ *   atomic_load(ptr, order)
+ *   atomic_store(ptr, value, order)
+ *   atomic_fetch_add(ptr, value, order)
+ *   atomic_exchange(ptr, value, order)
+ *   atomic_compare_exchange(ptr, expected, desired, order) -> bool
+ *
+ * compare_exchange here compares by value and does not write back the old
+ * value on failure. Orders use the C memory_order numbering.
+ */
+
+constexpr ATOMIC_RELAXED = 0;
+constexpr ATOMIC_CONSUME = 1;
+constexpr ATOMIC_ACQUIRE = 2;
+constexpr ATOMIC_RELEASE = 3;
+constexpr ATOMIC_ACQ_REL = 4;
+constexpr ATOMIC_SEQ_CST = 5;

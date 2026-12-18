@@ -1,0 +1,9 @@
+package c_diff_sizeof_scalar_types;
+#include "std/libc.clsp"
+func main() -> int {
+    printf("%d %d %d %d %d %d %d %d\n",
+        (int)sizeof(char), (int)sizeof(short), (int)sizeof(int),
+        (int)sizeof(uint16), (int)sizeof(uint32), (int)sizeof(uint64),
+        (int)sizeof(float), (int)sizeof(double));
+    return 0;
+}

@@ -1,0 +1,15 @@
+package c_diff_float_semantics;
+
+#include "std/libc.clsp"
+
+func main() -> int {
+    var nanv: float = 0.0f / 0.0f;
+    var infv: float = 1.0f / 0.0f;
+    var nz: float = -0.0f;
+    var seven: float = (float)7;
+    printf("%d %d %d %d %d\n",
+        nanv != nanv, nanv == nanv, infv > 1.0f, nz == 0.0f, seven == 7.0f);
+    printf("%.4f %.4f\n",
+        (double)(1 > 0 ? 1.25f : 0.5f), (double)seven);
+    return 0;
+}

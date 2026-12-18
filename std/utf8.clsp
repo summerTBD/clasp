@@ -1,0 +1,133 @@
+#pragma once
+/* std/utf8.clsp — UTF-8 over byte-sized char strings.
+ *
+ * Runes are Unicode scalar values (not UTF-16 units, not grapheme clusters).
+ * All functions take an explicit byte length; NUL is just another byte and a
+ * caller with a C string can pass strlen(s).
+ *
+ * Invalid input is never silently accepted: utf8_next returns valid=false and
+ * bytes=1 so callers can resynchronise. Truncated sequences use bytes=1 too.
+ */
+
+class Utf8Step {
+    value: rune;
+    bytes: int;
+    valid: bool;
+};
+
+func utf8_next(const s: ref const char, const len: long, const pos: long) -> Utf8Step {
+    var res: Utf8Step;
+    res.value = (rune)0;
+    res.bytes = 0;
+    res.valid = false;
+    if (pos < 0 || pos >= len) { return res; }
+
+    var b0: int = (int)(byte)s[pos];
+    if (b0 < 0x80) {
+        res.value = (rune)b0;
+        res.bytes = 1;
+        res.valid = true;
+        return res;
+    }
+
+    var need: int = 0;
+    var cp: uint32 = 0;
+    if (b0 >= 0xC2 && b0 <= 0xDF) {
+        need = 1;
+        cp = (uint32)(b0 & 0x1F);
+    } else if (b0 >= 0xE0 && b0 <= 0xEF) {
+        need = 2;
+        cp = (uint32)(b0 & 0x0F);
+    } else if (b0 >= 0xF0 && b0 <= 0xF4) {
+        need = 3;
+        cp = (uint32)(b0 & 0x07);
+    } else {
+        res.bytes = 1;
+        return res;
+    }
+
+    if (pos + (long)need >= len) {
+        res.bytes = 1;
+        return res;
+    }
+
+    var i: int = 1;
+    while (i <= need) {
+        var bi: int = (int)(byte)s[pos + (long)i];
+        if (bi < 0x80 || bi > 0xBF) {
+            res.bytes = 1;
+            return res;
+        }
+        if (i == 1) {
+            if (b0 == 0xE0 && bi < 0xA0) { res.bytes = 1; return res; }
+            if (b0 == 0xED && bi > 0x9F) { res.bytes = 1; return res; }
+            if (b0 == 0xF0 && bi < 0x90) { res.bytes = 1; return res; }
+            if (b0 == 0xF4 && bi > 0x8F) { res.bytes = 1; return res; }
+        }
+        cp = (cp << 6) | (uint32)(bi & 0x3F);
+        i += 1;
+    }
+
+    res.value = (rune)cp;
+    res.bytes = need + 1;
+    res.valid = true;
+    return res;
+}
+
+func utf8_is_scalar(const r: rune) -> bool {
+    var cp: uint32 = (uint32)r;
+    if (cp > 0x10FFFF) { return false; }
+    if (cp >= 0xD800 && cp <= 0xDFFF) { return false; }
+    return true;
+}
+
+/* Encode one rune. Returns bytes written, or 0 for an invalid scalar or a
+ * buffer that is too small. No partial writes are made. */
+func utf8_encode(const r: rune, const out: ref char, const cap: long) -> int {
+    if (!utf8_is_scalar(r)) { return 0; }
+    var cp: uint32 = (uint32)r;
+    var n: int = 4;
+    if (cp < 0x80) { n = 1; }
+    else if (cp < 0x800) { n = 2; }
+    else if (cp < 0x10000) { n = 3; }
+    if (cap < (long)n) { return 0; }
+
+    if (n == 1) {
+        out[0] = (char)(byte)cp;
+    } else if (n == 2) {
+        out[0] = (char)(byte)(0xC0 | (cp >> 6));
+        out[1] = (char)(byte)(0x80 | (cp & 0x3F));
+    } else if (n == 3) {
+        out[0] = (char)(byte)(0xE0 | (cp >> 12));
+        out[1] = (char)(byte)(0x80 | ((cp >> 6) & 0x3F));
+        out[2] = (char)(byte)(0x80 | (cp & 0x3F));
+    } else {
+        out[0] = (char)(byte)(0xF0 | (cp >> 18));
+        out[1] = (char)(byte)(0x80 | ((cp >> 12) & 0x3F));
+        out[2] = (char)(byte)(0x80 | ((cp >> 6) & 0x3F));
+        out[3] = (char)(byte)(0x80 | (cp & 0x3F));
+    }
+    return n;
+}
+
+func utf8_count(const s: ref const char, const len: long) -> long {
+    var pos: long = 0;
+    var count: long = 0;
+    while (pos < len) {
+        var st: Utf8Step = utf8_next(s, len, pos);
+        if (st.bytes <= 0) { break; }
+        pos += (long)st.bytes;
+        count += 1;
+    }
+    return count;
+}
+
+func utf8_validate(const s: ref const char, const len: long) -> bool {
+    var pos: long = 0;
+    while (pos < len) {
+        var st: Utf8Step = utf8_next(s, len, pos);
+        if (!st.valid) { return false; }
+        pos += (long)st.bytes;
+    }
+    return true;
+}

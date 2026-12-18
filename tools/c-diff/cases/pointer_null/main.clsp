@@ -1,0 +1,9 @@
+package c_diff_pointer_null;
+#include "std/libc.clsp"
+func main() -> int {
+    var p: ref int = null;
+    var x: int = 5;
+    var q: ref int = &x;
+    printf("%d %d %d\n", p == null, q != null, deref(q));
+    return 0;
+}

@@ -1,0 +1,6 @@
+package bad_rune_int_assign;
+
+func main() -> int {
+    var r: rune = 65;
+    return 0;
+}

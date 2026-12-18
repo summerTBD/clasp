@@ -1,0 +1,18 @@
+package c_diff_int_promotions;
+
+#include "std/libc.clsp"
+
+func main() -> int {
+    var neg: int = -1;
+    var zero: uint32 = 0;
+    var one: uint32 = 1;
+    var two: uint32 = 2;
+    var uc: byte = (byte)255;
+    var us: uint16 = (uint16)65535;
+    printf("%d %u %u %u %d %d\n",
+        neg < (int)zero, (uint32)neg, one - two, two - one,
+        (int)(uc + 1), (int)(us + 1));
+    printf("%d %u %u\n",
+        neg < zero, neg < one, (uint32)neg);
+    return 0;
+}

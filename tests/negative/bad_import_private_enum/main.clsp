@@ -1,0 +1,7 @@
+package bad_import_private_enum;
+
+import lib;
+
+func main() -> int {
+    return lib::Color.RED;
+}

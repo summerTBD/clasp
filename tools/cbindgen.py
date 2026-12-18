@@ -9,7 +9,8 @@
 我们只负责把它翻译成 clasp 的写法。
 
 映射:
-    struct/enum/typedef           -> struct / enum / alias
+    struct/union/enum/typedef     -> struct / union / enum / alias
+    packed / #pragma pack / align -> @[packed] / @[pack(N)] / @[align(N)]
     extern 函数原型               -> extern "C" { name(...) -> ret; }
     T *                           -> ref T
     T[4](字段)                    -> T[4]
@@ -64,6 +65,7 @@ RESERVED = {
     "this", "class", "struct", "enum", "interface", "impl", "alias",
     "package", "namespace", "extern", "constexpr", "static", "public",
     "private", "func", "fn", "ref", "deref", "move", "declare", "const", "var",
+    "union", "volatile", "atomic",
 }
 
 
@@ -153,9 +155,27 @@ def ctype(node):
     return ty.get("desugaredQualType") or ty.get("qualType") or ""
 
 
+def parse_layouts(text):
+    """Map record name -> (sizeof, alignof) from clang's record layout dump."""
+    out = {}
+    cur = None
+    for line in text.splitlines():
+        m = re.match(r"^\s*0\s*\|\s*(struct|union)\s+([A-Za-z_]\w*)\s*$", line)
+        if m:
+            cur = m.group(2)
+            continue
+        if cur:
+            m = re.search(r"\[sizeof=(\d+), align=(\d+)", line)
+            if m:
+                out[cur] = (int(m.group(1)), int(m.group(2)))
+                cur = None
+    return out
+
+
 # ---------------------------------------------------------------- 解析 AST
 
-def build(ast, srcname):
+def build(ast, srcname, layouts=None):
+    layouts = layouts or {}
     structs, enums, aliases, funcs = [], [], [], []
     pending_struct = None
     pending_enum = None
@@ -169,10 +189,16 @@ def build(ast, srcname):
 
         if kind == "RecordDecl":
             if name and d.get("completeDefinition"):
+                # A plain `struct S { ... };` has no typedef to trigger the
+                # pending flush below. Flush it when the next record starts.
+                if pending_struct is not None:
+                    pn = pending_struct.get("name")
+                    if pn:
+                        structs.append((pn, pending_struct))
                 pending_struct = d
             elif name and not d.get("completeDefinition"):
                 # 前向声明(opaque):只出空壳,好让 ref 能用
-                structs.append((name, []))
+                structs.append((name, d))
             continue
 
         if kind == "EnumDecl":
@@ -269,15 +295,42 @@ def build(ast, srcname):
             if ct is None:
                 continue
             fields.append((fname, ct))
-        return (name, fields)
+        # clang's JSON omits attribute arguments for pragma pack / aligned,
+        # but keeps the attribute nodes. The real alignment comes from
+        # -fdump-record-layouts; PackedAttr is exact by itself.
+        packed = False
+        max_field_align = False
+        aligned = False
+        for c in node.get("inner", []):
+            k = c.get("kind")
+            if k == "PackedAttr": packed = True
+            elif k == "MaxFieldAlignmentAttr": max_field_align = True
+            elif k == "AlignedAttr": aligned = True
+        attrs = []
+        lay = layouts.get(name)
+        if packed:
+            attrs.append("packed")
+        elif max_field_align and lay:
+            launch = lay[1]
+            if launch > 0 and (launch & (launch - 1)) == 0:
+                attrs.append("pack(%d)" % launch)
+        if aligned and lay:
+            launch = lay[1]
+            if launch > 1 and launch <= 16 and (launch & (launch - 1)) == 0:
+                attrs.append("align(%d)" % launch)
+        kind = "union" if node.get("tagUsed") == "union" else "struct"
+        return (name, kind, attrs, fields)
+
+    if pending_struct is not None:
+        pn = pending_struct.get("name")
+        if pn:
+            structs.append((pn, pending_struct))
+        pending_struct = None
 
     out_structs = []
     for item in structs:
         name, node = item
-        if isinstance(node, list):
-            out_structs.append((name, node))
-        else:
-            out_structs.append(emit_struct(name, node))
+        out_structs.append(emit_struct(name, node))
 
     return out_structs, enums, aliases, funcs
 
@@ -288,11 +341,12 @@ def render(structs, enums, aliases, funcs, header):
     L.append("/* 由 tools/cbindgen.py 从 %s 生成,别手改。 */" % header)
     L.append("")
 
-    for name, fields in structs:
+    for name, kind, attrs, fields in structs:
+        attr_text = ("@[" + ", ".join(attrs) + "] ") if attrs else ""
         if not fields:
-            L.append("struct %s { };" % name)
+            L.append("%s%s %s { };" % (attr_text, kind, name))
         else:
-            L.append("struct %s {" % name)
+            L.append("%s%s %s {" % (attr_text, kind, name))
             for fn, ft in fields:
                 L.append("    %s: %s;" % (fn, ft))
             L.append("};")
@@ -350,12 +404,20 @@ def main():
             return 2
         ast = json.loads(p.stdout)
 
-    structs, enums, aliases, funcs = build(ast, a.header)
+    include_args = []
+    for d in a.include:
+        include_args += ["-I", d]
+    layout_cmd = [a.clang, "-x", "c", "-fsyntax-only",
+                  "-Xclang", "-fdump-record-layouts-complete"] + include_args + [a.header]
+    lp = subprocess.run(layout_cmd, capture_output=True, text=True,
+                        encoding="utf-8", errors="replace")
+    layouts = parse_layouts(lp.stdout + "\n" + lp.stderr) if lp.returncode == 0 else {}
+    structs, enums, aliases, funcs = build(ast, a.header, layouts)
     text = render(structs, enums, aliases, funcs, os.path.basename(a.header))
     with open(a.out, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
 
-    sys.stderr.write("cbindgen: %d structs, %d enums, %d aliases, %d functions -> %s\n"
+    sys.stderr.write("cbindgen: %d records, %d enums, %d aliases, %d functions -> %s\n"
                      % (len(structs), len(enums), len(aliases), len(funcs), a.out))
     if unknown:
         sys.stderr.write("cbindgen: unmapped types: %s\n" % ", ".join(sorted(unknown)))

@@ -1,0 +1,9 @@
+package c_diff_double_to_float;
+#include "std/libc.clsp"
+func main() -> int {
+    var d: double = 1.0 / 3.0;
+    var f: float = (float)d;
+    var back: double = (double)f;
+    printf("%.6f %d\n", back, back == d);
+    return 0;
+}

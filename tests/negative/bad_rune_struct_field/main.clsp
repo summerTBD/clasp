@@ -1,0 +1,3 @@
+package bad_rune_struct_field;
+
+struct S { r: rune; };

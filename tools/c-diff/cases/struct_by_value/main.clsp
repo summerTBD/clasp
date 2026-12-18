@@ -1,0 +1,16 @@
+package c_diff_struct_by_value;
+#include "std/libc.clsp"
+struct Pair { x: int; y: int; }
+func addp(const a: Pair, const b: Pair) -> Pair {
+    var r: Pair;
+    r.x = a.x + b.x;
+    r.y = a.y + b.y;
+    return r;
+}
+func main() -> int {
+    var a: Pair = {.x = 2, .y = 3};
+    var b: Pair = {.x = 4, .y = 5};
+    var r: Pair = addp(a, b);
+    printf("%d %d\n", r.x, r.y);
+    return 0;
+}

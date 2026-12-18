@@ -1,0 +1,8 @@
+package bad_volatile_drop;
+
+func main() -> int {
+    var v: volatile int = 1;
+    var p: ref volatile int = ref(v);
+    var q: ref int = p;
+    return *q;
+}

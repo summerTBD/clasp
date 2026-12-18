@@ -4,11 +4,8 @@
 #   expect.txt      one or more substrings that must appear in the diagnostic
 #   expect.line     optional: the 1-based source line the first error must point at
 #
-# The checks are run through both compilers by default, so a backend cannot
-# silently lose a diagnostic or change its wording.
+# The checks are run through the unified clasp compiler.
 param(
-    [ValidateSet('all', 'text', 'api')]
-    [string]$Backend = 'all',
     [string]$Only = ''
 )
 
@@ -23,26 +20,16 @@ function Collapse([string]$s) {
 }
 
 $compilers = @()
-if ($Backend -in @('all', 'text')) {
-    $text = Join-Path $root 'clasp.exe'
-    if (-not (Test-Path $text)) {
-        Write-Host "build clasp.exe first (make)" -ForegroundColor Red
-        exit 2
-    }
-    $compilers += [pscustomobject]@{ Name = 'text'; Exe = $text }
+$clasp = Join-Path $root 'clasp.exe'
+if (-not (Test-Path $clasp)) {
+    Write-Host "build clasp.exe first (make)" -ForegroundColor Red
+    exit 2
 }
-if ($Backend -in @('all', 'api')) {
-    $api = Join-Path $root 'work\api-build\build-clang\clasp_api.exe'
-    if (-not (Test-Path $api)) {
-        Write-Host "build the API backend first: cmake --build work\api-build\build-clang" -ForegroundColor Red
-        exit 2
-    }
-    if (-not $env:CLASP_CLANG) {
-        $c = 'E:\Dev_Evens\_LLVM\clang+llvm-23.1.7-x86_64-pc-windows-msvc\bin\clang.exe'
-        if (Test-Path $c) { $env:CLASP_CLANG = $c }
-    }
-    $compilers += [pscustomobject]@{ Name = 'api'; Exe = $api }
+if (-not $env:CLASP_CLANG) {
+    $c = 'E:\Dev_Evens\_LLVM\clang+llvm-23.1.7-x86_64-pc-windows-msvc\bin\clang.exe'
+    if (Test-Path $c) { $env:CLASP_CLANG = $c }
 }
+$compilers += [pscustomobject]@{ Name = 'clasp'; Exe = $clasp }
 
 $cases = Get-ChildItem (Join-Path $PSScriptRoot 'negative') -Directory | Sort-Object Name
 if ($Only) {

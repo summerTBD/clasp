@@ -30,6 +30,10 @@ constexpr H: int = 5;
     return a + 1;
 }
 
+@[always_inline] func always_inc(const a: int) -> int {
+    return a + 1;
+}
+
 @[inline]
 @[pure]
 func dec(const a: int) -> int {
@@ -137,5 +141,6 @@ func main() -> int {
     var xs: int[3];
     xs[0] = 1; xs[1] = 2; xs[2] = 3;
     printf("%d\n", ref_sum(xs, 3));
+    printf("always_inline %d\n", always_inc(41));
     return 0;
 }

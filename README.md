@@ -7,41 +7,84 @@
 .clsp → 词法/语法/类型 → AST → CIR → LLVM IR → clang → exe
 ```
 
-- 编译器约 **6.5k 行 C++20**，单个翻译单元；没有运行时库；
-- **74 个正向测试 + 21 个负向诊断测试**，两个后端都跑（正向编译运行比输出，负向断言编译失败和诊断文案）；
+- 编译器约 **10.2k 行 C++20**（含实验性 MLIR POC 和 `clasp make`；不含归档的旧文本后端），单个翻译单元；没有运行时库；
+- **80 个正向测试 + 45 个负向诊断测试**，走唯一的 CIR + LLVM API 后端（正向编译运行比输出，负向断言编译失败和诊断文案）；
 - 标准库就是 C 标准库：一行 `extern "C"` 声明就能用，或者用 `tools/cbindgen.py` 从头文件生成；
   `std/` 里另有 `Vec`、`String`、`Option`、`Result`、`EditBuf`、`TUI` 等可选的小工具。
 - C ABI 类型与固定语义类型分开：C 头文件用 `c_int`、`c_long`、`c_size_t`、`c_bool` 等
   目标相关别名；clasp 自己的 `int`、`long`、`bool` 保持固定语义。
+- `rune` 是独立的 4 字节 Unicode scalar 类型（不是 `uint32` 别名）；`std/utf8.clsp`
+  提供 UTF-8 解码、编码、计数和校验。`char` 仍是 1 字节 C/ASCII 字符，`byte` 是原始字节。
+- `std/unicode_width.clsp` 用 Unicode 数据表计算显示宽度；TUI 和 Easedit 已不再用
+  UTF-8 字节数猜测宽度（组合字符宽度 0 并贴到前一个 cell）。
+- `std/grapheme.clsp` 提供 UAX #29 grapheme cluster 分割（含 emoji ZWJ、国旗、keycap、
+  Hangul jamo）；TUI 按 cluster 写入 cell，Easedit 的光标、删除和渲染按 cluster 工作。
+- `volatile` 类型限定符（`volatile int` / `ref volatile int`）生成真实的
+  volatile load/store；布局和 C ABI 不变。`pure`/`readonly` 函数不能访问 volatile。
+- 显式原子操作 `atomic_load/store/fetch_add/exchange/compare_exchange` 发射 LLVM
+  atomic 指令；操作普通整数内存，不是 C `_Atomic` 存储类型，C ABI 不变。
+- C `union` 已支持（字段 offset 0、大小/对齐、嵌套在 struct/class、按值 C ABI）；
+  `@[packed]` / `@[pack(N)]` / `@[align(N)]` 控制记录的打包与对齐（仅顶层 struct/union）。
+- `tools/cbindgen.py` 识别具名 union 以及 packed/`#pragma pack`/aligned 记录并生成上述
+  声明；`std/raylib_gen.clsp` 已用新生成器重生成（c_* 类型）。
 - 每个函数参数都必须显式写 `const`/`var`（方法接收者 `this` 也一样）；
 - 两档纯度检查：`readonly`（A：只读 const 指针，LLVM `memory(read)`）与 `pure`（B：无指针值纯，LLVM `memory(none)`）；另有 `inline` 提示。
 
 语法参考：[SYNTAX.md](SYNTAX.md) · 设计理由：[PHILOSOPHY.md](PHILOSOPHY.md) ·
-踩过的坑：[DESIGN-LESSONS.md](DESIGN-LESSONS.md) · 当前状态：[HANDOFF.md](HANDOFF.md)
+踩过的坑：[DESIGN-LESSONS.md](DESIGN-LESSONS.md) · 当前状态：[HANDOFF.md](HANDOFF.md) ·
+零成本抽象候选：[ZERO-COST-IDEAS.md](ZERO-COST-IDEAS.md) ·
+相关项目标注：[PROJECTS.md](PROJECTS.md)
 
 ## 构建
 
 ```powershell
-# 文本后端：g++，不依赖 LLVM（生产路径）
 cd D:\_project\clasp
-make
-
-# CIR + LLVM API 后端：clang++ + LLVM 23（实验，追平中）
-cmake -S work/api-build -B work/api-build/build-clang -G Ninja `
-  -DCMAKE_CXX_COMPILER=E:/Dev_Evens/_LLVM/clang+llvm-23.1.7-x86_64-pc-windows-msvc/bin/clang++.exe `
-  -DLLVM_DIR=E:/Dev_Evens/_LLVM/clang+llvm-23.1.7-x86_64-pc-windows-msvc/lib/cmake/llvm
-cmake --build work/api-build/build-clang
+make                  # 构建唯一的 CIR + LLVM C++ API 后端为 clasp.exe
 ```
 
 `clang` 必须在 PATH 上：它负责预处理（`#include`/`#define`）和把 `.ll` 编成 exe。
-API 后端链接的是 LLVM 23，所以汇编 `.ll` 的 clang 也得是 23（`$env:CLASP_CLANG`）。
+编译器链接 LLVM 23，所以汇编 `.ll` 的 clang 也得是 23（`$env:CLASP_CLANG`）。
+`make` 调用 `tools/build.ps1`（CMake/Ninja + vcpkg LLVM/MLIR）。
+文本 `.ll` 仍然会生成，但由同一个 LLVM Module 打印，不再有独立的文本 AST codegen。
+
+## `clasp make`
+
+普通 clasp 项目不再需要 Makefile/CMake，使用项目根目录的 `Claspfile`：
+
+```toml
+[project]
+name = "app"
+entry = "."
+output = "bin/app.exe"
+link = ["work/helper.obj", "lib/foo.lib"]
+prebuild = ["prepare"]
+
+[task prepare]
+run = pwsh -NoProfile -File tools/prepare.ps1
+```
+
+```powershell
+clasp make            # 运行 prebuild -> 编译 -> postbuild
+clasp make test       # 构建后运行 [task test]
+clasp make run        # 构建后运行输出（或 [task run]）
+clasp make clean      # [task clean]；否则删除 output/package.ll
+clasp make <task>     # 直接运行任务
+```
+
+编译器自身的 `Claspfile` 只有 `test` / `check` / `demo` 任务；编译器本身仍通过
+`make` 或 `tools/build.ps1` 做 C++/LLVM bootstrap（运行中的 `clasp.exe` 不能覆盖自己）。
+Easedit 已迁移为第一个完整的 `Claspfile` 项目。
 
 ## 测试
 
 ```powershell
-pwsh tests\run.ps1                 # 文本后端
-pwsh tools\cir-status.ps1 -Run     # API 后端(编译+运行+比输出)
-pwsh tests\run-negative.ps1        # 负向测试:两个后端都跑，断言失败信息和行号
+pwsh tests\run.ps1                 # 统一后端：编译+运行+比输出
+pwsh tools\cir-status.ps1 -Run     # CIR/API 状态检查(编译+运行+比输出)
+pwsh tools\mlir-poc\run.ps1         # CIR → MLIR Location POC
+pwsh tools\mlir-all-tests.ps1      # 全量 80 个测试的 MLIR 端到端回归
+pwsh tools\c-diff\run.ps1          # C99 差分测试（clang oracle vs clasp）
+pwsh tests\run-negative.ps1        # 负向诊断测试，断言失败信息和行号
+pwsh tools\check-all.ps1           # 一键构建 + 上述全部回归
 pwsh demo.ps1                      # 编译并跑一遍 examples/
 ```
 
@@ -109,13 +152,14 @@ python tools\cbindgen.py D:\...\raylib.h -o std\raylib_gen.clsp
 ```
 src/            编译器(单翻译单元,按 00…08 顺序 #include)
   04_parse.cpp    词法之后:语法 + 类型检查 + 语义
-  05_gen.cpp      文本后端:AST → LLVM IR 文本
+  03_semantics.cpp 共享的整数/浮点比较语义表
+  04_io.cpp       源码读取、包/import 合并、clang 预处理
   07_api.cpp      CIR 后端:AST → CIR → LLVM C++ API
   08_cir.cpp      CIR 定义 + 打印
 std/            用 clasp 写的标准库 + raylib 绑定(cbindgen 生成) + miniaudio 绑定
 third_party/    第三方 C 库源码(miniaudio 0.11.26)
-tests/          每个目录一个包 + expect.txt,两个后端都跑
+tests/          每个目录一个包 + expect.txt，统一后端运行
 tools/          cir-status.ps1(状态) / cbindgen.py(头文件→声明) / clasp-fmt.ps1
 examples/       可运行的小例子(player 是 miniaudio 音乐播放器 / 真实 C ABI 用例)
-work/api-build/ API 后端的 CMake 工程
+work/api-build-mlir/ CIR+LLVM API 的 CMake 工程
 ```

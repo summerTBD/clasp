@@ -1,0 +1,5 @@
+package bad_volatile_readonly;
+
+@[readonly] func f(const p: ref volatile int) -> int {
+    return *p;
+}

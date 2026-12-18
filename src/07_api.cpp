@@ -15,6 +15,8 @@
 #include <string>
 #include <vector>
 
+static bool mlir_poc_emit(const char *path);
+
 /* ========================================================================
  * 第一段:AST -> CIR
  * ===================================================================== */
@@ -141,7 +143,7 @@ static CirVal cir_cast_to(CirCtx &c, CirVal v, Type *to)
     bool vp = v.ty->kind == TY_PTR, tp = to->kind == TY_PTR;
 
     if (vp || tp) {
-        if (vp && tp) return v;                  /* 指针互转:IR 不需要指令 */
+        if (vp && tp) return CirVal{v.id, to};   /* 指针互转:IR 不需要指令,但保留新视图类型 */
         if (vp) {                                /* ptr -> int */
             CirVal a = cir_cast1(c, v, &ty_i64, CV_PTRTOINT);
             if (to->size < 8) return cir_cast1(c, a, to, CV_TRUNC);
@@ -168,6 +170,7 @@ static CirVal cir_cast_to(CirCtx &c, CirVal v, Type *to)
     if (v.ty->size > to->size) return cir_cast1(c, v, to, CV_TRUNC);
     if (v.ty->size < to->size)
         return cir_cast1(c, v, to, type_is_unsigned(v.ty) ? CV_ZEXT : CV_SEXT);
+    if (v.ty->size == to->size) return CirVal{v.id, to};
     return v;
 }
 
@@ -206,6 +209,7 @@ static void cir_memset0(CirCtx &c, CirVal addr, int size)
 /* 地址(-- &x / a[i] / p.x / deref(p)) */
 static CirVal cir_addr(CirCtx &c, Node *n)
 {
+    CirLocGuard loc_guard(n);
     switch (n->kind) {
     case ND_VAR: {
         CirSlot s = cir_var_slot(c, n);
@@ -255,6 +259,7 @@ static CirVal cir_addr(CirCtx &c, Node *n)
 
 static CirVal cir_expr(CirCtx &c, Node *n)
 {
+    CirLocGuard loc_guard(n);
     switch (n->kind) {
     /* 块表达式 value { ... }:语句执行完,result 槽里的值就是它的值 */
     case ND_BLOCKEXPR: {
@@ -324,6 +329,54 @@ static CirVal cir_expr(CirCtx &c, Node *n)
         return cir_loadptr(c, addr, n->ty);
     }
 
+    case ND_ATOMIC_LOAD: {
+        CirVal p = cir_expr(c, n->lhs);
+        CirVal d = cir_newval(*c.f, n->ty);
+        CirInstr &in = cir_emit(*c.b, CI_ATOMIC_LOAD);
+        in.dst = d;
+        in.a = p;
+        in.imm = n->ival;
+        return d;
+    }
+    case ND_ATOMIC_STORE: {
+        CirVal p = cir_expr(c, n->lhs);
+        Type *t = n->lhs->ty->base;
+        CirVal v = cir_cast_to(c, cir_expr(c, n->rhs), t);
+        CirInstr &in = cir_emit(*c.b, CI_ATOMIC_STORE);
+        in.a = p;
+        in.b = v;
+        in.imm = n->ival;
+        return CirVal{0, &ty_void};
+    }
+    case ND_ATOMIC_FETCH_ADD:
+    case ND_ATOMIC_EXCHANGE: {
+        CirVal p = cir_expr(c, n->lhs);
+        Type *t = n->lhs->ty->base;
+        CirVal v = cir_cast_to(c, cir_expr(c, n->rhs), t);
+        CirVal d = cir_newval(*c.f, n->ty);
+        CirInstr &in = cir_emit(*c.b, CI_ATOMIC_RMW);
+        in.dst = d;
+        in.a = p;
+        in.b = v;
+        in.bop = n->kind == ND_ATOMIC_FETCH_ADD ? 0 : 1;
+        in.imm = n->ival;
+        return d;
+    }
+    case ND_ATOMIC_CAS: {
+        CirVal p = cir_expr(c, n->lhs);
+        Type *t = n->lhs->ty->base;
+        CirVal exp = cir_cast_to(c, cir_expr(c, n->rhs), t);
+        CirVal des = cir_cast_to(c, cir_expr(c, n->cond), t);
+        CirVal d = cir_newval(*c.f, n->ty);
+        CirInstr &in = cir_emit(*c.b, CI_ATOMIC_CAS);
+        in.dst = d;
+        in.a = p;
+        in.b = exp;
+        in.args.push_back(des);
+        in.imm = n->ival;
+        return d;
+    }
+
     case ND_ASSIGN: {
         Type *lt = n->lhs->ty;
         if (lt->kind == TY_STRUCT) {          /* 聚合体:按字节拷贝,不 load */
@@ -384,10 +437,12 @@ static CirVal cir_expr(CirCtx &c, Node *n)
         return cir_cast_to(c, cir_expr(c, n->lhs), n->ty);
 
     case ND_NEG: {
-        CirVal z = cir_fp(n->ty) ? cir_fnum(c, 0.0, n->ty) : cir_num(c, 0, n->ty);
+        Type *nt = n->ty;
+        nt = type_promote_int(nt);
+        CirVal z = cir_fp(nt) ? cir_fnum(c, 0.0, nt) : cir_num(c, 0, nt);
         CirVal a = cir_expr(c, n->lhs);
-        a = cir_cast_to(c, a, n->ty);
-        CirVal d = cir_newval(*c.f, n->ty);
+        a = cir_cast_to(c, a, nt);
+        CirVal d = cir_newval(*c.f, nt);
         CirInstr &in = cir_emit(*c.b, CI_BINOP);
         in.dst = d; in.a = z; in.b = a; in.bop = ND_SUB;
         return d;
@@ -395,7 +450,10 @@ static CirVal cir_expr(CirCtx &c, Node *n)
 
     case ND_BNOT: {
         CirVal a = cir_expr(c, n->lhs);
-        CirVal d = cir_newval(*c.f, n->ty ? n->ty : a.ty);
+        Type *bt = n->ty ? n->ty : a.ty;
+        bt = type_promote_int(bt);
+        a = cir_cast_to(c, a, bt);
+        CirVal d = cir_newval(*c.f, bt);
         CirInstr &in = cir_emit(*c.b, CI_NOT);
         in.dst = d;
         in.a   = a;
@@ -709,6 +767,10 @@ static CirVal cir_expr(CirCtx &c, Node *n)
                     if (a.ty->kind == TY_PTR) b = cir_cast_to(c, b, a.ty);
                     else                      a = cir_cast_to(c, a, b.ty);
                 }
+            } else if (is_int(a.ty) && is_int(b.ty)) {
+                Type *ct = type_usual_arith_int(a.ty, b.ty);
+                a = cir_cast_to(c, a, ct);
+                b = cir_cast_to(c, b, ct);
             } else if (a.ty->size != b.ty->size) {
                 Type *ct = a.ty->size > b.ty->size ? a.ty : b.ty;
                 a = cir_cast_to(c, a, ct);
@@ -723,8 +785,11 @@ static CirVal cir_expr(CirCtx &c, Node *n)
         /* 整数运算:两边提升到同一个宽度 */
         Type *ct = lt;
         if (k == ND_SHL || k == ND_SHR) {
-            ct = a.ty;
+            ct = type_promote_int(a.ty);
+            a  = cir_cast_to(c, a, ct);
             b  = cir_cast_to(c, b, ct);
+        } else if (is_int(a.ty) && is_int(b.ty)) {
+            ct = type_usual_arith_int(a.ty, b.ty);
         } else if (a.ty->size != b.ty->size) {
             ct = a.ty->size > b.ty->size ? a.ty : b.ty;
         }
@@ -768,6 +833,7 @@ static void cir_dead(CirCtx &c)
 static void cir_stmt(CirCtx &c, Node *n)
 {
     if (!n) return;
+    CirLocGuard loc_guard(n);
     switch (n->kind) {
     case ND_BLOCK: {
         c.dscopes.push_back(std::vector<Node *>());
@@ -1014,6 +1080,11 @@ static CirFunc *cir_build(Func *f)
     cf.ir_name = f->ir_name;
     cf.ret     = f->ret;
     cf.is_c_abi = f->is_c_abi;
+    cf.file = f->file;
+    cf.line = f->line;
+    g_cir_emit_func = &cf;
+    g_cir_cur_file = f->file ? f->file : "?";
+    g_cir_cur_line = f->line;
 
     CirBlock entry;
     entry.label = "entry";
@@ -1087,6 +1158,7 @@ static CirFunc *cir_build(Func *f)
             c.b->retv = z;
         }
     }
+    g_cir_emit_func = nullptr;
     return &g_cir.funcs.back();
 }
 
@@ -1098,6 +1170,37 @@ static std::unique_ptr<llvm::LLVMContext> g_ctx;
 static std::unique_ptr<llvm::Module>      g_mod;
 static llvm::IRBuilder<>                 *g_b;
 static std::map<const Type *, llvm::Type *> g_tymap;
+static llvm::MDNode *g_llvm_cur_anchor = nullptr;
+
+/* CIR 指令锚点挂到生成的 LLVM 指令上。!clasp.cir 的字段是
+ * [ "clasp.cir", id, file, line ]，LLVM IR 文本里可以直接看到。 */
+static llvm::MDNode *cir_llvm_anchor(const CirInstr &in)
+{
+    if (in.id == 0) return nullptr;
+    llvm::SmallVector<llvm::Metadata *, 4> ops;
+    ops.push_back(llvm::MDString::get(*g_ctx, "clasp.cir"));
+    ops.push_back(llvm::ConstantAsMetadata::get(
+        llvm::ConstantInt::get(llvm::Type::getInt32Ty(*g_ctx), (uint64_t)in.id)));
+    ops.push_back(llvm::MDString::get(*g_ctx, in.loc_file ? in.loc_file : "?"));
+    ops.push_back(llvm::ConstantAsMetadata::get(
+        llvm::ConstantInt::get(llvm::Type::getInt32Ty(*g_ctx), (uint64_t)in.loc_line)));
+    return llvm::MDNode::get(*g_ctx, ops);
+}
+
+static void llvm_tag_new_instructions(llvm::BasicBlock *bb,
+                                      llvm::Instruction *before,
+                                      llvm::MDNode *anchor)
+{
+    if (!bb || !anchor) return;
+    bool started = (before == nullptr);
+    for (llvm::Instruction &inst : *bb) {
+        if (!started) {
+            if (&inst == before) started = true;
+            continue;
+        }
+        inst.setMetadata("clasp.cir", anchor);
+    }
+}
 
 static llvm::Type *api_type(Type *t)
 {
@@ -1114,13 +1217,33 @@ static llvm::Type *api_type(Type *t)
     case TY_I64:  r = llvm::Type::getInt64Ty(*g_ctx); break;
     case TY_F32:  r = llvm::Type::getFloatTy(*g_ctx);  break;
     case TY_F64:  r = llvm::Type::getDoubleTy(*g_ctx); break;
+    case TY_RUNE: r = llvm::Type::getInt32Ty(*g_ctx); break;
     case TY_PTR:
     case TY_FUNC: r = llvm::PointerType::get(*g_ctx, 0); break;
     case TY_ARRAY: r = llvm::ArrayType::get(api_type(t->base), (uint64_t)t->alen); break;
     case TY_STRUCT: {
         std::vector<llvm::Type *> fs;
-        for (size_t i = 0; i < t->fields.size(); i++) fs.push_back(api_type(t->fields[i].ty));
-        if (fs.empty()) fs.push_back(llvm::Type::getInt8Ty(*g_ctx));
+        if (type_is_raw_aggregate(t)) {
+            if (t->size <= 0) {
+                fs.push_back(llvm::Type::getInt8Ty(*g_ctx));
+            } else {
+                llvm::Type *carrier = nullptr;
+                if (t->align == 1) carrier = llvm::Type::getInt8Ty(*g_ctx);
+                else if (t->align == 2) carrier = llvm::Type::getInt16Ty(*g_ctx);
+                else if (t->align == 4) carrier = llvm::Type::getInt32Ty(*g_ctx);
+                else if (t->align == 8) carrier = llvm::Type::getInt64Ty(*g_ctx);
+                else if (t->align == 16) carrier = llvm::Type::getInt128Ty(*g_ctx);
+                else die("unsupported aggregate alignment %d for %s", t->align,
+                         t->name ? t->name : "?");
+                fs.push_back(carrier);
+                if (t->size > t->align)
+                    fs.push_back(llvm::ArrayType::get(llvm::Type::getInt8Ty(*g_ctx),
+                                                      (uint64_t)(t->size - t->align)));
+            }
+        } else {
+            for (size_t i = 0; i < t->fields.size(); i++) fs.push_back(api_type(t->fields[i].ty));
+            if (fs.empty()) fs.push_back(llvm::Type::getInt8Ty(*g_ctx));
+        }
         {
             const char *nm = t->sym ? t->sym : (t->name ? t->name : "anon");
             /* const 参数是 Type 的浅拷贝;同样的结构体必须复用同一个 LLVM 类型。 */
@@ -1221,6 +1344,19 @@ static llvm::GlobalVariable *api_global(const char *name, Type *ty)
     return gv;
 }
 
+static llvm::AtomicOrdering api_atomic_order(long long o)
+{
+    switch (o) {
+    case 0: return llvm::AtomicOrdering::Monotonic;
+    case 2: return llvm::AtomicOrdering::Acquire;
+    case 3: return llvm::AtomicOrdering::Release;
+    case 4: return llvm::AtomicOrdering::AcquireRelease;
+    case 5: return llvm::AtomicOrdering::SequentiallyConsistent;
+    default: die("internal error: invalid atomic memory order %lld", o);
+    }
+    return llvm::AtomicOrdering::SequentiallyConsistent;
+}
+
 static void cir_lower(CirFunc &f, Func *src)
 {
     /* C struct 在所有函数里都按 C ABI 发;class/interface 仍用 LLVM 聚合值 */
@@ -1262,6 +1398,7 @@ static void cir_lower(CirFunc &f, Func *src)
         llvm::BasicBlock *save = g_b->GetInsertBlock();
         g_b->SetInsertPoint(entryBB, entryBB->begin());
         auto *a = g_b->CreateAlloca(t, nullptr, name ? name : "");
+        if (g_llvm_cur_anchor) a->setMetadata("clasp.cir", g_llvm_cur_anchor);
         g_b->SetInsertPoint(save);
         return a;
     };
@@ -1329,9 +1466,13 @@ static void cir_lower(CirFunc &f, Func *src)
         if (b.dead) continue;
         llvm::BasicBlock *bb = bbs[b.label];
         g_b->SetInsertPoint(bb);
+        llvm::MDNode *last_term_anchor = nullptr;
 
         for (size_t ii = 0; ii < b.instrs.size(); ii++) {
             CirInstr &in = b.instrs[ii];
+            llvm::MDNode *anchor = cir_llvm_anchor(in);
+            g_llvm_cur_anchor = anchor;
+            llvm::Instruction *before = bb->empty() ? nullptr : &bb->back();
             switch (in.op) {
             case CI_CONST: {
                 llvm::Type *t = api_type(in.dst.ty);
@@ -1348,18 +1489,67 @@ static void cir_lower(CirFunc &f, Func *src)
             case CI_LOAD:
                 vals[in.dst.id] = g_b->CreateLoad(api_type(in.dst.ty),
                                                   slot_ptr(in.slot),
+                                                  in.dst.ty && in.dst.ty->is_volatile,
                                                   in.slot.name ? in.slot.name : "");
                 break;
             case CI_STORE:
-                g_b->CreateStore(getval(in.a), slot_ptr(in.slot));
+                g_b->CreateStore(getval(in.a), slot_ptr(in.slot),
+                                 in.slot.ty && in.slot.ty->is_volatile);
                 break;
 
             case CI_LOADP:
-                vals[in.dst.id] = g_b->CreateLoad(api_type(in.dst.ty), getval(in.a));
+                vals[in.dst.id] = g_b->CreateLoad(api_type(in.dst.ty), getval(in.a),
+                                                  in.dst.ty && in.dst.ty->is_volatile);
                 break;
             case CI_STOREP:
-                g_b->CreateStore(getval(in.a), getval(in.b));
+                g_b->CreateStore(getval(in.a), getval(in.b),
+                                 in.b.ty && in.b.ty->kind == TY_PTR && in.b.ty->base &&
+                                 in.b.ty->base->is_volatile);
                 break;
+            case CI_ATOMIC_LOAD: {
+                Type *t = in.dst.ty;
+                llvm::LoadInst *ld = g_b->CreateAlignedLoad(
+                    api_type(t), getval(in.a), llvm::MaybeAlign(t->align));
+                ld->setAtomic(api_atomic_order(in.imm));
+                vals[in.dst.id] = ld;
+                break;
+            }
+            case CI_ATOMIC_STORE: {
+                Type *t = in.b.ty;
+                llvm::StoreInst *st = g_b->CreateAlignedStore(
+                    getval(in.b), getval(in.a), llvm::MaybeAlign(t->align));
+                st->setAtomic(api_atomic_order(in.imm));
+                break;
+            }
+            case CI_ATOMIC_RMW: {
+                Type *t = in.dst.ty;
+                llvm::AtomicRMWInst::BinOp op = (in.bop == 0)
+                    ? llvm::AtomicRMWInst::Add : llvm::AtomicRMWInst::Xchg;
+                llvm::AtomicRMWInst *rmw = g_b->CreateAtomicRMW(
+                    op, getval(in.a), getval(in.b), llvm::MaybeAlign(t->align),
+                    api_atomic_order(in.imm));
+                vals[in.dst.id] = rmw;
+                break;
+            }
+            case CI_ATOMIC_CAS: {
+                Type *t = in.b.ty;
+                llvm::AtomicOrdering so = api_atomic_order(in.imm);
+                llvm::AtomicOrdering fo = llvm::AtomicOrdering::Monotonic;
+                if (so == llvm::AtomicOrdering::SequentiallyConsistent) {
+                    fo = llvm::AtomicOrdering::SequentiallyConsistent;
+                } else if (so == llvm::AtomicOrdering::Acquire ||
+                           so == llvm::AtomicOrdering::AcquireRelease) {
+                    fo = llvm::AtomicOrdering::Acquire;
+                }
+                llvm::AtomicCmpXchgInst *cx = g_b->CreateAtomicCmpXchg(
+                    getval(in.a), getval(in.b), getval(in.args[0]),
+                    llvm::MaybeAlign(t->align), so, fo);
+                llvm::Value *old = g_b->CreateExtractValue(cx, {0u});
+                llvm::Value *ok = g_b->CreateExtractValue(cx, {1u});
+                llvm::Value *z = g_b->CreateZExt(ok, llvm::Type::getInt32Ty(*g_ctx));
+                vals[in.dst.id] = z;
+                break;
+            }
 
             /* 字符串常量:变成一个全局常量,用它的指针 */
             case CI_STR: {
@@ -1537,7 +1727,17 @@ static void cir_lower(CirFunc &f, Func *src)
                 llvm::Value *base = getval(in.a);
                 llvm::Value *r = nullptr;
                 if (in.index >= 0) {
-                    r = g_b->CreateStructGEP(api_type(in.gep_ty), base, (unsigned)in.index, "member");
+                    if (type_is_raw_aggregate(in.gep_ty)) {
+                        int off = in.gep_ty->fields[(size_t)in.index].offset;
+                        if (off == 0) {
+                            r = base;
+                        } else {
+                            r = g_b->CreateGEP(llvm::Type::getInt8Ty(*g_ctx), base,
+                                llvm::ConstantInt::get(g_b->getInt64Ty(), (uint64_t)off), "member");
+                        }
+                    } else {
+                        r = g_b->CreateStructGEP(api_type(in.gep_ty), base, (unsigned)in.index, "member");
+                    }
                 } else {
                     llvm::Value *idx = getval(in.b);
                     if (!idx->getType()->isIntegerTy(64))
@@ -1576,26 +1776,11 @@ static void cir_lower(CirFunc &f, Func *src)
                 bool isfp = cir_fp(in.a.ty);
                 bool un = isfp ? false : (in.a.ty && in.a.ty->kind == TY_PTR
                                               ? true : type_is_unsigned(in.a.ty));
-                llvm::Value *c = nullptr;
-                if (isfp) {
-                    switch (in.bop) {
-                    case ND_EQ: c = g_b->CreateFCmpOEQ(x, y); break;
-                    case ND_NE: c = g_b->CreateFCmpONE(x, y); break;
-                    case ND_LT: c = g_b->CreateFCmpOLT(x, y); break;
-                    case ND_LE: c = g_b->CreateFCmpOLE(x, y); break;
-                    case ND_GT: c = g_b->CreateFCmpOGT(x, y); break;
-                    default:    c = g_b->CreateFCmpOGE(x, y); break;
-                    }
-                } else {
-                    switch (in.bop) {
-                    case ND_EQ: c = g_b->CreateICmpEQ(x, y); break;
-                    case ND_NE: c = g_b->CreateICmpNE(x, y); break;
-                    case ND_LT: c = un ? g_b->CreateICmpULT(x, y) : g_b->CreateICmpSLT(x, y); break;
-                    case ND_LE: c = un ? g_b->CreateICmpULE(x, y) : g_b->CreateICmpSLE(x, y); break;
-                    case ND_GT: c = un ? g_b->CreateICmpUGT(x, y) : g_b->CreateICmpSGT(x, y); break;
-                    default:    c = un ? g_b->CreateICmpUGE(x, y) : g_b->CreateICmpSGE(x, y); break;
-                    }
-                }
+                ClaspCmpPred cp = isfp ? clasp_float_pred(in.bop)
+                                       : clasp_int_pred(in.bop, un);
+                auto pred = clasp_cmp_pred_llvm(cp);
+                llvm::Value *c = isfp ? g_b->CreateFCmp(pred, x, y)
+                                      : g_b->CreateICmp(pred, x, y);
                 vals[in.dst.id] = g_b->CreateZExt(c, api_type(in.dst.ty), "bool");
                 break;
             }
@@ -1607,23 +1792,42 @@ static void cir_lower(CirFunc &f, Func *src)
             case CI_MEMCPY: {
                 llvm::Value *d = getval(in.a);
                 llvm::Value *s = getval(in.b);
+                bool vol = false;
+                if (in.a.ty && in.a.ty->kind == TY_PTR && in.a.ty->base && in.a.ty->base->is_volatile)
+                    vol = true;
+                if (in.b.ty && in.b.ty->is_volatile) vol = true;
+                if (in.b.ty && in.b.ty->kind == TY_PTR && in.b.ty->base && in.b.ty->base->is_volatile)
+                    vol = true;
                 g_b->CreateMemCpy(d, llvm::MaybeAlign(1), s, llvm::MaybeAlign(1),
-                                  llvm::ConstantInt::get(g_b->getInt64Ty(), (uint64_t)in.imm));
+                                  llvm::ConstantInt::get(g_b->getInt64Ty(), (uint64_t)in.imm), vol);
                 break;
             }
             case CI_MEMSET0: {
                 llvm::Value *d = getval(in.a);
+                bool vol = false;
+                if (in.a.ty) {
+                    if (in.a.ty->is_volatile) vol = true;
+                    if (in.a.ty->kind == TY_PTR && in.a.ty->base && in.a.ty->base->is_volatile)
+                        vol = true;
+                }
                 g_b->CreateMemSet(d, llvm::ConstantInt::get(g_b->getInt8Ty(), 0),
                                   llvm::ConstantInt::get(g_b->getInt64Ty(), (uint64_t)in.imm),
-                                  llvm::MaybeAlign(1));
+                                  llvm::MaybeAlign(1), vol);
                 break;
             }
 
             default:
                 die("cir: instruction %d not lowered yet", (int)in.op);
             }
+            if (anchor) {
+                llvm_tag_new_instructions(bb, before, anchor);
+                last_term_anchor = anchor;
+            }
+            g_llvm_cur_anchor = nullptr;
         }
 
+        llvm::Instruction *term_before = bb->empty() ? nullptr : &bb->back();
+        g_llvm_cur_anchor = last_term_anchor;
         switch (b.term) {
         case CirBlock::T_RET: {
             llvm::Value *v = getval(b.retv);
@@ -1659,6 +1863,8 @@ static void cir_lower(CirFunc &f, Func *src)
         default:
             break;
         }
+        llvm_tag_new_instructions(bb, term_before, last_term_anchor);
+        g_llvm_cur_anchor = nullptr;
     }
 }
 
@@ -1707,6 +1913,51 @@ static void emit_impls_api(void)
     }
 }
 
+/* 调试/反向定位：把带 !clasp.cir 的 LLVM 指令与没带锚点的指令一起列出。 */
+static void dump_llvm_anchors(void)
+{
+    const char *path = getenv("CLASP_DUMP_LLVM_ANCHORS");
+    if (!path || !*path) return;
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    long tagged = 0;
+    long untagged = 0;
+    for (llvm::Function &fn : *g_mod) {
+        if (fn.isDeclaration()) continue;
+        for (llvm::BasicBlock &bb : fn) {
+            for (llvm::Instruction &inst : bb) {
+                llvm::MDNode *md = inst.getMetadata("clasp.cir");
+                if (md && md->getNumOperands() >= 4) {
+                    auto *idmd = llvm::dyn_cast<llvm::ConstantAsMetadata>(md->getOperand(1));
+                    auto *filemd = llvm::dyn_cast<llvm::MDString>(md->getOperand(2));
+                    auto *linemd = llvm::dyn_cast<llvm::ConstantAsMetadata>(md->getOperand(3));
+                    if (idmd && filemd && linemd) {
+                        auto *idc = llvm::dyn_cast<llvm::ConstantInt>(idmd->getValue());
+                        auto *linec = llvm::dyn_cast<llvm::ConstantInt>(linemd->getValue());
+                        if (idc && linec) {
+                            fprintf(f, "cir#%llu\t%s:%llu\t%s\t%s\t%s\n",
+                                    (unsigned long long)idc->getZExtValue(),
+                                    filemd->getString().str().c_str(),
+                                    (unsigned long long)linec->getZExtValue(),
+                                    fn.getName().str().c_str(),
+                                    bb.getName().str().c_str(),
+                                    inst.getOpcodeName());
+                            tagged++;
+                            continue;
+                        }
+                    }
+                }
+                fprintf(f, "-\t-\t%s\t%s\t%s\n",
+                        fn.getName().str().c_str(), bb.getName().str().c_str(),
+                        inst.getOpcodeName());
+                untagged++;
+            }
+        }
+    }
+    fprintf(f, "# tagged=%ld untagged=%ld\n", tagged, untagged);
+    fclose(f);
+}
+
 /* ========================================================================
  * 驱动:建 CIR -> 打印 -> 降级到 LLVM -> 验证 -> 写文件
  * ===================================================================== */
@@ -1722,6 +1973,7 @@ static void emit_program_api(void)
         CirFunc *cf = cir_build(f);
         if (cf) order.push_back({g_cir.funcs.size() - 1, f});
     }
+    cir_verify_program(g_cir);
 
     /* 2) 打印 CIR(给人看,失败也不影响) */
     {
@@ -1731,11 +1983,18 @@ static void emit_program_api(void)
             if (cir) { cir_print_into(cir, g_cir); fclose(cir); }
         }
     }
+    const char *mlir_path = getenv("CLASP_EMIT_MLIR");
+    if (mlir_path && *mlir_path) {
+        if (!mlir_poc_emit(mlir_path)) {
+            fprintf(stderr, "clasp: mlir-poc emission failed\n");
+            exit(3);
+        }
+    }
 
     /* 3) CIR -> LLVM */
     g_ctx = std::make_unique<llvm::LLVMContext>();
     g_mod = std::make_unique<llvm::Module>("clasp", *g_ctx);
-    g_mod->setTargetTriple(llvm::Triple("x86_64-pc-windows-msvc"));
+    g_mod->setTargetTriple(llvm::Triple(g_target_abi.triple));
     g_b = new llvm::IRBuilder<>(*g_ctx);
     for (size_t i = 0; i < order.size(); i++) cir_lower(g_cir.funcs[order[i].first], order[i].second);
     /* 和文本后端保持一致:非 public、非 extern "C"、非方法、非 main 的函数是内部链接。
@@ -1761,6 +2020,23 @@ static void emit_program_api(void)
         fprintf(stderr, "clasp: generated IR is invalid:\n%s\n", os.str().c_str());
         exit(2);
     }
+    /* 语言目前不支持动态 alloca。LLVM verifyModule 允许循环里的 alloca，
+     * 但这样的静态临时槽会每轮移动栈指针；我们的 CIR 降级统一走
+     * alloc_at_entry，这里把它变成可自动检查的不变量。 */
+    for (llvm::Function &fn : *g_mod) {
+        if (fn.isDeclaration()) continue;
+        for (llvm::BasicBlock &bb : fn) {
+            if (&bb == &fn.getEntryBlock()) continue;
+            for (llvm::Instruction &inst : bb) {
+                if (llvm::isa<llvm::AllocaInst>(inst)) {
+                    fprintf(stderr, "clasp: generated IR has static alloca outside entry in %s\n",
+                            fn.getName().str().c_str());
+                    exit(2);
+                }
+            }
+        }
+    }
+    dump_llvm_anchors();
 
     /* 5) 写文件 */
     std::string text;

@@ -1,0 +1,14 @@
+package c_diff_narrow_casts;
+
+#include "std/libc.clsp"
+
+func main() -> int {
+    var uc: c_uchar = (c_uchar)300;
+    var us: uint16 = (uint16)-1;
+    var u: uint32 = (uint32)-1;
+    var a: int = (int)uc;
+    var b: int = (int)us;
+    var c: int = (int)(uint16)u;
+    printf("%u %u %d %d %u %d\n", (uint32)uc, (uint32)us, a, b, u, c);
+    return 0;
+}

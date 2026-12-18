@@ -3,7 +3,8 @@ enum {
     ND_NEG, ND_EQ, ND_NE, ND_LT, ND_LE, ND_GT, ND_GE, ND_ASSIGN,
     ND_CALL, ND_MEMBER, ND_DEREF, ND_ADDR, ND_IFACE_CALL, ND_LAND, ND_LOR, ND_BREAK, ND_CONTINUE, ND_INDEX, ND_FOR, ND_AND, ND_OR, ND_XOR, ND_SHL, ND_SHR, ND_BNOT, ND_POSTINC, ND_POSTDEC, ND_COND, ND_CAST, ND_FPTR, ND_ICALL,
     ND_BLOCK, ND_IF, ND_WHILE, ND_RETURN, ND_EXPR, ND_DECL, ND_DOWHILE, ND_DEFER,
-    ND_BLOCKEXPR
+    ND_BLOCKEXPR, ND_ATOMIC_LOAD, ND_ATOMIC_STORE, ND_ATOMIC_FETCH_ADD,
+    ND_ATOMIC_EXCHANGE, ND_ATOMIC_CAS
 };
 
 typedef struct Node     Node;
@@ -14,6 +15,7 @@ typedef struct Func     Func;
 struct Node {
     int       kind;
     int       line;
+    const char *file;   /* 源文件位置锚点(行号已有;列号后续再加) */
     Type     *ty;
     Node     *lhs, *rhs, *cond, *then, *els;
     Node     *init, *step;   /* ND_FOR:初始化 和 步进 */
@@ -87,6 +89,8 @@ static std::vector<std::string> g_ns_stack; /* namespace 前缀栈 */
 static Type *g_cur_class; /* 正在解析方法体时,裸字段名解析成 this->field */
 static Func *g_pfn; /* 当前正在解析的函数,用于 return 检查 */
 static std::vector<bool> g_ns_import; /* 与 g_ns_stack 对齐:import 自动包出的 namespace */
+static const char *current_package_name(void);
+static bool same_package(const char *pkg);
 
 struct ImportBinding {
     std::string file;
@@ -168,13 +172,22 @@ static Type *find_class(const char *name)
             if (p[0] == ':' && p[1] == ':') { e += '$'; p++; }
             else e += *p;
         }
-        return find_class_exact(e.c_str());
+        Type *t = find_class_exact(e.c_str());
+        if (t && t->pkg && !t->is_public && !same_package(t->pkg))
+            die("type '%s' is private to package '%s'; mark it @[public] to import it",
+                t->name, t->pkg);
+        return t;
     }
     for (int n = (int)g_ns_stack.size(); n >= 0; n--) {
         std::string s;
         for (int i = 0; i < n; i++) { s += g_ns_stack[i]; s += '$'; }
         s += name;
-        if (Type *t = find_class_exact(s.c_str())) return t;
+        if (Type *t = find_class_exact(s.c_str())) {
+            if (t->pkg && !t->is_public && !same_package(t->pkg))
+                die("type '%s' is private to package '%s'; mark it @[public] to import it",
+                    t->name, t->pkg);
+            return t;
+        }
         if (ns_import_boundary(n)) break;
     }
     return NULL;
@@ -185,7 +198,6 @@ static Type *new_class(const char *name)
     Type *t = xmalloc(sizeof(Type));
     
     g_classes.push_back(t);
-    memset(t, 0, sizeof *t);
     t->kind  = TY_STRUCT;
     t->name  = (char *)name;
     t->sym   = t->name;
@@ -196,19 +208,24 @@ static Type *new_class(const char *name)
 typedef struct {
     char *name;
     Type *ty;
+    const char *pkg;
+    bool is_public;
 } Alias;
 
 static std::vector<Alias> g_aliases;
 
 
-static Type *find_alias_exact(const char *name)
+static const char *current_package_name(void);
+static bool same_package(const char *pkg);
+
+static Alias *find_alias_entry_exact(const char *name)
 {
     for (size_t i = g_aliases.size(); i-- > 0;)
-        if (strcmp(g_aliases[i].name, name) == 0) return g_aliases[i].ty;
+        if (strcmp(g_aliases[i].name, name) == 0) return &g_aliases[i];
     return NULL;
 }
 
-static Type *find_alias(const char *name)
+static Alias *find_alias_entry(const char *name)
 {
     if (strchr(name, '$') || strchr(name, ':')) {
         std::string e;
@@ -216,26 +233,38 @@ static Type *find_alias(const char *name)
             if (p[0] == ':' && p[1] == ':') { e += '$'; p++; }
             else e += *p;
         }
-        return find_alias_exact(e.c_str());
+        return find_alias_entry_exact(e.c_str());
     }
     for (int n = (int)g_ns_stack.size(); n >= 0; n--) {
         std::string s;
         for (int i = 0; i < n; i++) { s += g_ns_stack[i]; s += '$'; }
         s += name;
-        if (Type *t = find_alias_exact(s.c_str())) return t;
+        if (Alias *a = find_alias_entry_exact(s.c_str())) return a;
         if (ns_import_boundary(n)) break;
     }
     /* built-in aliases (int32, uint8, ...) live at root and remain visible
      * everywhere; package-local aliases already won above. */
-    return find_alias_exact(name);
+    return find_alias_entry_exact(name);
+}
+
+static Type *find_alias(const char *name)
+{
+    Alias *a = find_alias_entry(name);
+    if (!a) return NULL;
+    if (a->pkg && !a->is_public && !same_package(a->pkg))
+        die("type '%s' is private to package '%s'; mark it @[public] to import it",
+            a->name, a->pkg);
+    return a->ty;
 }
 
 static void add_alias(char *name, Type *ty)
 {
-    g_aliases.push_back(Alias{name, ty});
-    
-    
-    
+    g_aliases.push_back(Alias{name, ty, NULL, true});
+}
+
+static void add_alias_owned(char *name, Type *ty, const char *pkg, bool is_public)
+{
+    g_aliases.push_back(Alias{name, ty, pkg, is_public});
 }
 
 static Func *find_func(const char *name)
@@ -290,8 +319,10 @@ static const char *resolve_enum_owner(const char *n)
             else e += *p;
         }
         for (size_t i = 0; i < g_enums.size(); i++)
-            if (g_enums[i].owner && strcmp(g_enums[i].owner, e.c_str()) == 0)
+            if (g_enums[i].owner && strcmp(g_enums[i].owner, e.c_str()) == 0) {
+                (void)find_alias(g_enums[i].owner);
                 return g_enums[i].owner;
+            }
         return NULL;
     }
     for (int k = (int)g_ns_stack.size(); k >= 0; k--) {
@@ -299,8 +330,10 @@ static const char *resolve_enum_owner(const char *n)
         for (int i = 0; i < k; i++) { s += g_ns_stack[i]; s += '$'; }
         s += n;
         for (size_t i = 0; i < g_enums.size(); i++)
-            if (g_enums[i].owner && strcmp(g_enums[i].owner, s.c_str()) == 0)
+            if (g_enums[i].owner && strcmp(g_enums[i].owner, s.c_str()) == 0) {
+                (void)find_alias(g_enums[i].owner);
                 return g_enums[i].owner;
+            }
         if (ns_import_boundary(k)) break;
     }
     return NULL;
@@ -317,14 +350,6 @@ static EnumConst *find_enum_member(const char *owner, const char *n)
             return &g_enums[i];
     }
     return NULL;
-}
-
-/* 这个名字是不是某个枚举的成员(用于解析 Dir.UP) */
-static bool is_enum_member(const char *n)
-{
-    for (size_t i = 0; i < g_enums.size(); i++)
-        if (strcmp(g_enums[i].name, n) == 0) return true;
-    return false;
 }
 
 static bool is_enum_type_name(const char *n)
@@ -348,6 +373,42 @@ static Type *uver(Type *t)
     return c;
 }
 
+/* All target-dependent C ABI facts live in this table. The frontend's C ABI
+ * lowering is still implemented only for the MS x64 target; extra rows can be
+ * added once their lowering is implemented. */
+struct TargetAbi {
+    const char *name;
+    const char *triple;
+    int short_size;
+    int int_size;
+    int long_size;
+    int longlong_size;
+    int ptr_size;
+    int float_size;
+    int double_size;
+    int bool_size;
+    bool char_signed;
+    bool ms_x64_abi;
+};
+static const TargetAbi g_target_table[] = {
+    {"x86_64-pc-windows-msvc", "x86_64-pc-windows-msvc", 2, 4, 4, 8, 8, 4, 8, 1, true, true},
+    {"windows-x64",            "x86_64-pc-windows-msvc", 2, 4, 4, 8, 8, 4, 8, 1, true, true},
+};
+static TargetAbi g_target_abi = {"x86_64-pc-windows-msvc", "x86_64-pc-windows-msvc",
+                                 2, 4, 4, 8, 8, 4, 8, 1, true, true};
+
+static void select_target(const char *name)
+{
+    if (!name || !*name) return;
+    for (size_t i = 0; i < sizeof(g_target_table) / sizeof(g_target_table[0]); i++)
+        if (strcmp(name, g_target_table[i].name) == 0 ||
+            strcmp(name, g_target_table[i].triple) == 0) {
+            g_target_abi = g_target_table[i];
+            return;
+        }
+    die("unsupported target '%s' (only x86_64-pc-windows-msvc is currently implemented)", name);
+}
+
 static void register_builtin_types(void)
 {
     add_alias((char *)"int8",   &ty_i8);
@@ -366,23 +427,29 @@ static void register_builtin_types(void)
     Type *cchar = xmalloc(sizeof(Type));
     *cchar = ty_i8;
     cchar->is_char = true;
-    if ((char)-1 > 0) cchar->is_unsigned = true;
+    if (!g_target_abi.char_signed) cchar->is_unsigned = true;
     add_alias((char *)"c_char",  cchar);
     add_alias((char *)"c_schar", &ty_i8);
     add_alias((char *)"c_uchar", uver(&ty_i8));
+    if (g_target_abi.short_size != 2 || g_target_abi.int_size != 4 ||
+        (g_target_abi.long_size != 4 && g_target_abi.long_size != 8) ||
+        g_target_abi.longlong_size != 8 ||
+        g_target_abi.ptr_size != 8 || g_target_abi.float_size != 4 ||
+        g_target_abi.double_size != 8 || g_target_abi.bool_size != 1)
+        die("target ABI table contains an unsupported scalar width");
     add_alias((char *)"c_short", &ty_i16);
     add_alias((char *)"c_ushort", uver(&ty_i16));
     add_alias((char *)"c_int",   &ty_i32);
     add_alias((char *)"c_uint",  uver(&ty_i32));
-    add_alias((char *)"c_long",  sizeof(long) == 8 ? &ty_i64 : &ty_i32);
-    add_alias((char *)"c_ulong", sizeof(long) == 8 ? uver(&ty_i64) : uver(&ty_i32));
+    add_alias((char *)"c_long",  g_target_abi.long_size == 8 ? &ty_i64 : &ty_i32);
+    add_alias((char *)"c_ulong", g_target_abi.long_size == 8 ? uver(&ty_i64) : uver(&ty_i32));
     add_alias((char *)"c_longlong", &ty_i64);
     add_alias((char *)"c_ulonglong", uver(&ty_i64));
     add_alias((char *)"c_float", &ty_f32);
     add_alias((char *)"c_double", &ty_f64);
-    add_alias((char *)"c_size_t", sizeof(void *) == 8 ? uver(&ty_i64) : uver(&ty_i32));
-    add_alias((char *)"c_ssize_t", sizeof(void *) == 8 ? &ty_i64 : &ty_i32);
-    add_alias((char *)"c_ptrdiff_t", sizeof(void *) == 8 ? &ty_i64 : &ty_i32);
+    add_alias((char *)"c_size_t", g_target_abi.ptr_size == 8 ? uver(&ty_i64) : uver(&ty_i32));
+    add_alias((char *)"c_ssize_t", g_target_abi.ptr_size == 8 ? &ty_i64 : &ty_i32);
+    add_alias((char *)"c_ptrdiff_t", g_target_abi.ptr_size == 8 ? &ty_i64 : &ty_i32);
 
     Type *cbool = xmalloc(sizeof(Type));
     *cbool = ty_i8;
@@ -390,6 +457,7 @@ static void register_builtin_types(void)
     cbool->is_unsigned = true;
     cbool->name = (char *)"c_bool";
     add_alias((char *)"c_bool", cbool);
+    add_alias((char *)"rune", &ty_rune);
 }
 
 /* 所有"编译器拼出来的符号名"都从这里出。

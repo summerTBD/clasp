@@ -1,0 +1,8 @@
+package c_diff_double_arith;
+#include "std/libc.clsp"
+func main() -> int {
+    var a: double = 1.5;
+    var b: double = 2.25;
+    printf("%.4f %.4f %.4f %d\n", a + b, a * b, b / a, a < b);
+    return 0;
+}

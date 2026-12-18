@@ -1,0 +1,5 @@
+package bad_generic_definition_undefined;
+
+func broken<T>(const x: T) -> int {
+    return no_such(x);
+}

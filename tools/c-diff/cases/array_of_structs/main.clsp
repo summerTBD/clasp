@@ -1,0 +1,17 @@
+package c_diff_array_of_structs;
+
+#include "std/libc.clsp"
+
+struct P { x: int; y: int; }
+
+func main() -> int {
+    var a: P[3];
+    for (var i: int = 0; i < 3; i += 1) {
+        a[i].x = i + 1;
+        a[i].y = (i + 1) * 10;
+    }
+    var s: int = 0;
+    for (var i: int = 0; i < 3; i += 1) s += a[i].x + a[i].y;
+    printf("%d %d %d %d %d\n", a[0].x, a[1].y, a[2].x, a[2].y, s);
+    return 0;
+}

@@ -1,0 +1,11 @@
+package mlir_mem;
+
+struct Pair { a: int; b: int; }
+
+func main() -> int {
+    var p: Pair;
+    p.a = 4;
+    p.b = 6;
+    var q: Pair = p;
+    return q.a * 10 + q.b;
+}

@@ -1,0 +1,5 @@
+package bad_pack_on_function;
+
+@[packed] func f() -> int {
+    return 0;
+}

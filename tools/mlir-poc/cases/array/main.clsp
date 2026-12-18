@@ -1,0 +1,11 @@
+package mlir_array;
+
+func main() -> int {
+    var a: int[4];
+    a[0] = 5; a[1] = 7; a[2] = 9; a[3] = 11;
+    var s: int = 0;
+    for (var i: int = 0; i < 4; i = i + 1) {
+        s = s + a[i];
+    }
+    return s;
+}

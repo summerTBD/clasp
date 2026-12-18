@@ -1,0 +1,5 @@
+rune=20320 same=1 size=4 scalar=0
+bytes=8 count=3 valid=1
+65 20320 128512
+enc=4 bytes=240 159 152 128
+bad=0 step=0 1

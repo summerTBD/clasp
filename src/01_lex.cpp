@@ -7,6 +7,8 @@ typedef struct {
     char       *str;
     int         slen;
     int         line;
+    bool        is_rune;
+    bool        bad_char;
 } Token;
 
 static std::vector<Token> toks;
@@ -106,23 +108,70 @@ static void lex(const char *p, const char *fname)
             const char *s0 = p;
             p++;
             int c = 0;
+            bool is_rune = false;
+            bool bad_char = false;
+            if (p[0] == '\\' && p[1] == 'u' && p[2] == '{') {
+                is_rune = true;
+                p += 3;
+                long long cp = 0;
+                int digits = 0;
+                bool ok = true;
+                while (*p && *p != '}' && isxdigit((unsigned char)*p)) {
+                    int d = (*p >= '0' && *p <= '9') ? (*p - '0')
+                          : (*p >= 'a' && *p <= 'f') ? (*p - 'a' + 10)
+                          : (*p - 'A' + 10);
+                    cp = cp * 16 + d;
+                    if (cp > 0x10FFFF) ok = false;
+                    digits++;
+                    p++;
+                }
+                if (*p == '}') p++; else ok = false;
+                if (digits == 0 || cp > 0x10FFFF ||
+                    (cp >= 0xD800 && cp <= 0xDFFF)) ok = false;
+                if (*p == '\'') p++;
+                Token t = {TK_NUM, xstrndup(s0, (size_t)(p - s0)), ok ? cp : -1,
+                           NULL, 0, line};
+                t.is_rune = true;
+                add_tok(t);
+                continue;
+            }
             if (*p == '\\') {
                 p++;
-                switch (*p) {
-                case 'n': c = '\n'; break;
-                case 't': c = '\t'; break;
-                case 'r': c = '\r'; break;
-                case '0': c = 0; break;
-                case '\\': c = '\\'; break;
-                case '\'': c = '\''; break;
-                default: c = *p; break;
+                if (*p >= '0' && *p <= '7') {
+                    c = 0;
+                    int digits = 0;
+                    while (digits < 3 && *p >= '0' && *p <= '7') {
+                        c = c * 8 + (*p - '0');
+                        p++;
+                        digits++;
+                    }
+                } else {
+                    switch (*p) {
+                    case 'n': c = '\n'; break;
+                    case 't': c = '\t'; break;
+                    case 'r': c = '\r'; break;
+                    case 'a': c = '\a'; break;
+                    case 'b': c = '\b'; break;
+                    case 'f': c = '\f'; break;
+                    case 'v': c = '\v'; break;
+                    case '\\': c = '\\'; break;
+                    case '\'': c = '\''; break;
+                    default: c = *p; break;
+                    }
+                    p++;
                 }
-                p++;
             } else {
                 c = (unsigned char)*p++;
+                if ((unsigned char)c >= 0x80) {
+                    bad_char = true;
+                    int extra = ((unsigned char)c >= 0xF0) ? 3
+                              : ((unsigned char)c >= 0xE0) ? 2 : 1;
+                    while (extra > 0 && *p && *p != '\'') { p++; extra--; }
+                }
             }
             if (*p == '\'') p++;
             Token t = {TK_NUM, xstrndup(s0, (size_t)(p - s0)), c, NULL, 0, line};
+            t.bad_char = bad_char;
             add_tok(t);
             continue;
         }
@@ -133,16 +182,30 @@ static void lex(const char *p, const char *fname)
             while (*p && *p != '"') {
                 if (*p == '\\') {
                     p++;
-                    switch (*p) {
-                    case 'n': buf[n++] = '\n'; break;
-                    case 't': buf[n++] = '\t'; break;
-                    case 'r': buf[n++] = '\r'; break;
-                    case '0': buf[n++] = 0; break;
-                    case '\\': buf[n++] = '\\'; break;
-                    case '"': buf[n++] = '"'; break;
-                    default: buf[n++] = *p; break;
+                    if (*p >= '0' && *p <= '7') {
+                        int v = 0;
+                        int digits = 0;
+                        while (digits < 3 && *p >= '0' && *p <= '7') {
+                            v = v * 8 + (*p - '0');
+                            p++;
+                            digits++;
+                        }
+                        buf[n++] = (char)v;
+                    } else {
+                        switch (*p) {
+                        case 'n': buf[n++] = '\n'; break;
+                        case 't': buf[n++] = '\t'; break;
+                        case 'r': buf[n++] = '\r'; break;
+                        case 'a': buf[n++] = '\a'; break;
+                        case 'b': buf[n++] = '\b'; break;
+                        case 'f': buf[n++] = '\f'; break;
+                        case 'v': buf[n++] = '\v'; break;
+                        case '\\': buf[n++] = '\\'; break;
+                        case '"': buf[n++] = '"'; break;
+                        default: buf[n++] = *p; break;
+                        }
+                        p++;
                     }
-                    p++;
                 } else {
                     if (*p == '\n') line++;
                     buf[n++] = *p++;

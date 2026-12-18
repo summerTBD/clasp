@@ -1,0 +1,13 @@
+package c_diff_pointer_diff;
+
+#include "std/libc.clsp"
+
+func main() -> int {
+    var a: int[8];
+    for (var i: int = 0; i < 8; i += 1) a[i] = i * 3;
+    var p: ref int = &a[1];
+    var q: ref int = &a[6];
+    printf("%d %d %d %d %d\n",
+        (int)(q - p), (int)(p - q), p < q, p == q, q[-1]);
+    return 0;
+}

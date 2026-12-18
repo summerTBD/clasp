@@ -1,0 +1,156 @@
+#pragma once
+/* std/grapheme.clsp — UAX #29 grapheme cluster iteration (Unicode 15.0).
+ *
+ * This layer sits above rune/UTF-8. Position values are byte offsets; a
+ * caller should pass positions that are cluster boundaries. The functions
+ * never split a valid cluster. Invalid UTF-8 is treated as a one-byte
+ * pseudo-cluster so callers can always make progress.
+ *
+ * GB11 (Extended_Pictographic Extend* ZWJ × Extended_Pictographic) and
+ * GB12/GB13 (regional-indicator pairs) are implemented. GB9c Indic conjunct
+ * breaks were not part of Unicode 15.0 and are therefore not present here.
+ */
+
+#include "utf8.clsp"
+#include "unicode_width.clsp"
+#include "unicode_grapheme_data.clsp"
+
+func grapheme_next(const s: ref const char, const len: long, const pos: long) -> long {
+    if (pos >= len) { return len; }
+    var start: long = pos;
+    if (start < 0) { start = 0; }
+    var first: Utf8Step = utf8_next(s, len, start);
+    if (first.bytes <= 0) { return len; }
+    if (!first.valid) { return start + 1; }
+
+    var i: long = start + (long)first.bytes;
+    var prev: int = grapheme_break_class(first.value);
+    var ri_count: int = 0;
+    if (prev == GB_RI) { ri_count = 1; }
+    var emoji_state: int = 0;
+    if (is_extended_pictographic(first.value)) { emoji_state = 1; }
+
+    while (i < len) {
+        var cur: Utf8Step = utf8_next(s, len, i);
+        if (cur.bytes <= 0) { break; }
+        if (!cur.valid) { break; }
+        var cls: int = grapheme_break_class(cur.value);
+        var cur_ep: bool = is_extended_pictographic(cur.value);
+        var join: bool = false;
+
+        /* Rules are tested in UAX #29 order: GB3..GB9b, GB11, GB12/13. */
+        if (prev == GB_CR && cls == GB_LF) {
+            join = true;
+        } else if (prev == GB_CONTROL || prev == GB_CR || prev == GB_LF) {
+            join = false;
+        } else if (cls == GB_CONTROL || cls == GB_CR || cls == GB_LF) {
+            join = false;
+        } else if (prev == GB_L && (cls == GB_L || cls == GB_V || cls == GB_LV || cls == GB_LVT)) {
+            join = true;
+        } else if ((prev == GB_LV || prev == GB_V) && (cls == GB_V || cls == GB_T)) {
+            join = true;
+        } else if ((prev == GB_LVT || prev == GB_T) && cls == GB_T) {
+            join = true;
+        } else if (cls == GB_EXTEND || cls == GB_ZWJ) {
+            join = true;
+        } else if (cls == GB_SPACINGMARK) {
+            join = true;
+        } else if (prev == GB_PREPEND) {
+            join = true;
+        } else if (emoji_state == 2 && cur_ep) {
+            /* GB11: EP Extend* ZWJ × EP */
+            join = true;
+        } else if (prev == GB_RI && cls == GB_RI && (ri_count % 2) == 1) {
+            /* GB12/GB13: pair regional indicators from the left. */
+            join = true;
+        }
+
+        if (!join) { break; }
+
+        if (cls == GB_RI) {
+            if (prev == GB_RI) { ri_count += 1; }
+            else { ri_count = 1; }
+        } else {
+            ri_count = 0;
+        }
+        if (cur_ep) {
+            emoji_state = 1;
+        } else if (cls == GB_EXTEND) {
+            if (emoji_state == 2) { emoji_state = 0; }
+        } else if (cls == GB_ZWJ) {
+            if (emoji_state == 1) { emoji_state = 2; }
+            else { emoji_state = 0; }
+        } else {
+            emoji_state = 0;
+        }
+        prev = cls;
+        i += (long)cur.bytes;
+    }
+    return i;
+}
+
+func grapheme_prev(const s: ref const char, const len: long, const pos: long) -> long {
+    if (pos <= 0) { return 0; }
+    var limit: long = pos;
+    if (limit > len) { limit = len; }
+    var p: long = 0;
+    var last: long = 0;
+    while (p < limit) {
+        var n: long = grapheme_next(s, len, p);
+        if (n <= p) { n = p + 1; }
+        if (n > limit) { break; }
+        last = p;
+        p = n;
+    }
+    return last;
+}
+
+func grapheme_count(const s: ref const char, const len: long) -> long {
+    var p: long = 0;
+    var n: long = 0;
+    while (p < len) {
+        var q: long = grapheme_next(s, len, p);
+        if (q <= p) { q = p + 1; }
+        p = q;
+        n += 1;
+    }
+    return n;
+}
+
+func grapheme_width(const s: ref const char, const len: long, const pos: long) -> int {
+    if (pos < 0 || pos >= len) { return 0; }
+    var first: Utf8Step = utf8_next(s, len, pos);
+    if (first.bytes <= 0) { return 0; }
+    if (!first.valid) { return 1; }
+    var end: long = grapheme_next(s, len, pos);
+    var first_cls: int = grapheme_break_class(first.value);
+    var w: int = unicode_width(first.value);
+    var first_ep: bool = is_extended_pictographic(first.value);
+    var has_vs16: bool = false;
+    var has_keycap: bool = false;
+    var has_zwj: bool = false;
+    var ri_count: int = 0;
+    var i: long = pos;
+    while (i < end) {
+        var cur: Utf8Step = utf8_next(s, len, i);
+        if (cur.bytes <= 0) { break; }
+        if (cur.valid) {
+            var cp: uint32 = (uint32)cur.value;
+            if (cp == 0xFE0F) { has_vs16 = true; }
+            if (cp == 0x20E3) { has_keycap = true; }
+            if (cp == 0x200D) { has_zwj = true; }
+            if (grapheme_break_class(cur.value) == GB_RI) { ri_count += 1; }
+        }
+        i += (long)cur.bytes;
+    }
+    if (has_vs16 || has_keycap) {
+        if (w < 2) { w = 2; }
+    }
+    if (has_zwj && first_ep) {
+        if (w < 2) { w = 2; }
+    }
+    if (first_cls == GB_RI && ri_count >= 2) {
+        if (w < 2) { w = 2; }
+    }
+    return w;
+}

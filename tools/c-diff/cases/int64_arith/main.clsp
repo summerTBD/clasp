@@ -1,0 +1,10 @@
+package c_diff_int64_arith;
+#include "std/libc.clsp"
+func main() -> int {
+    var a: int64 = 9000000000000;
+    var b: int64 = 7;
+    var million: int64 = 1000000;
+    printf("%lld %lld %lld %lld %lld\n", a / b, a % b, -a / b, -a % b,
+        million * million);
+    return 0;
+}

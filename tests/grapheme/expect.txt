@@ -1,0 +1,10 @@
+ascii: len=3 count=3 width0=1
+combining: len=3 count=1 width0=1
+cjk: len=3 count=1 width0=2
+family: len=25 count=1 width0=2
+flag: len=8 count=1 width0=2
+keycap: len=7 count=1 width0=2
+heart: len=6 count=1 width0=2
+hangul: len=9 count=1 width0=2
+crlf: len=2 count=1 width0=1
+prev_e_acute=0

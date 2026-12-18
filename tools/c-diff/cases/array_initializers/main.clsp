@@ -1,0 +1,10 @@
+package c_diff_array_initializers;
+#include "std/libc.clsp"
+func main() -> int {
+    var a: int[5] = {1, 2, 3};
+    var s: char[8] = {'a', 'b', 'c', 0};
+    printf("%d %d %d %d %d %s %d\n",
+        a[0], a[2], a[3], a[4], (int)sizeof(a), s, (int)s[3]);
+    return 0;
+}
+

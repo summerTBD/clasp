@@ -1,0 +1,6 @@
+package bad_char_non_ascii;
+
+func main() -> int {
+    var c: char = '你';
+    return 0;
+}

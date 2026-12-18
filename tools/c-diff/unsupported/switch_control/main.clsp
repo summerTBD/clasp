@@ -1,0 +1,21 @@
+package c_diff_switch_control;
+
+#include "std/libc.clsp"
+
+func classify(const x: int) -> int {
+    switch (x) {
+    case 0: return 10;
+    case 1:
+    case 2: return 20;
+    default: return 30;
+    }
+}
+
+func main() -> int {
+    var i: int = 0;
+    while (i < 4) {
+        printf("%d:%d\n", i, classify(i));
+        i = i + 1;
+    }
+    return 0;
+}
