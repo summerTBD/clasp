@@ -118,16 +118,21 @@ static char **pkg_members(const char *dir, int *out_n)
     }
     if (n == 0) die("package %s contains no .clsp files", dir);
     std::sort(names, names + n, [](const char *a, const char *b) { return strcmp(a, b) < 0; });
-    /* main.clsp 优先:它的 package 就是整个包的包名,其它文件必须一致 */
-    for (int i = 1; i < n; i++) {
+    /* main.clsp 是固定入口:它的 package 就是整个包的包名,其它文件必须一致 */
+    bool has_main = false;
+    for (int i = 0; i < n; i++) {
         const char *b = strrchr(names[i], '/');
         b = b ? b + 1 : names[i];
-        if (strncmp(b, "main.clsp", 9) == 0) {
+        if (strcmp(b, "main.clsp") == 0) {
             char *tmp = names[0];
             names[0] = names[i];
             names[i] = tmp;
+            has_main = true;
             break;
         }
+    }
+    if (!has_main) {
+        die("package %s must have main.clsp as its fixed entry file", dir);
     }
     *out_n = n;
     return names;

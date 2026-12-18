@@ -7,7 +7,7 @@
 .clsp → 词法/语法/类型 → AST → CIR → LLVM IR → clang → exe
 ```
 
-- 编译器约 **10.2k 行 C++20**（含实验性 MLIR POC 和 `clasp make`；不含归档的旧文本后端），单个翻译单元；没有运行时库；
+- 编译器约 **9.9k 行 C++20**（含实验性 MLIR POC 和 `clasp make` 转发 shim；不含独立 claspmake 和归档的旧文本后端），单个翻译单元；没有运行时库；
 - **80 个正向测试 + 45 个负向诊断测试**，走唯一的 CIR + LLVM API 后端（正向编译运行比输出，负向断言编译失败和诊断文案）；
 - 标准库就是 C 标准库：一行 `extern "C"` 声明就能用，或者用 `tools/cbindgen.py` 从头文件生成；
   `std/` 里另有 `Vec`、`String`、`Option`、`Result`、`EditBuf`、`TUI` 等可选的小工具。
@@ -49,26 +49,37 @@ make                  # 构建唯一的 CIR + LLVM C++ API 后端为 clasp.exe
 
 ## `clasp make`
 
-普通 clasp 项目不再需要 Makefile/CMake，使用项目根目录的 `Claspfile`：
+普通 clasp 项目不再需要 Makefile/CMake。独立的 `D:\_project\claspmake`
+（类似 Rust 的 cargo）负责读取项目根目录固定文件 `Claspfile` 并调用 `clasp`；
+clasp 本身只保留一个 `clasp make` 转发 shim。有 `[package]` 时入口固定为项目
+根目录的 `main.clsp`，编译器也会强制检查这个约定。
 
 ```toml
-[project]
+[package]
 name = "app"
-entry = "."
 output = "bin/app.exe"
 link = ["work/helper.obj", "lib/foo.lib"]
 prebuild = ["prepare"]
 
-[task prepare]
+[task.prepare]
 run = pwsh -NoProfile -File tools/prepare.ps1
 ```
 
 ```powershell
 clasp make            # 运行 prebuild -> 编译 -> postbuild
-clasp make test       # 构建后运行 [task test]
-clasp make run        # 构建后运行输出（或 [task run]）
-clasp make clean      # [task clean]；否则删除 output/package.ll
+clasp make test       # 构建后运行 [task.test]
+clasp make run        # 构建后运行输出（或 [task.run]）
+clasp make clean      # [task.clean]；否则删除 output/package.ll
 clasp make <task>     # 直接运行任务
+```
+
+`claspmake` 先构建（含 prebuild/postbuild hooks），不需要编译器内置任何构建器。
+`clasp make` 会依次在项目目录、clasp.exe 旁边、`../claspmake`、PATH 中寻找
+`claspmake.exe`。构建 claspmake 自身：
+
+```powershell
+cd D:\_project\claspmake
+pwsh .\build.ps1
 ```
 
 编译器自身的 `Claspfile` 只有 `test` / `check` / `demo` 任务；编译器本身仍通过

@@ -1,11 +1,11 @@
 # Bootstrap/task manifest for the clasp compiler itself.
 # Compiler bootstrap is C++/LLVM; after clasp.exe exists, use `clasp make <task>`.
 
-[task check]
+[task.check]
 run = pwsh -NoProfile -File tools/check-all.ps1 -NoBuild
 
-[task test]
+[task.test]
 run = pwsh -NoProfile -File tools/check-all.ps1 -NoBuild
 
-[task demo]
+[task.demo]
 run = pwsh -NoProfile -File demo.ps1

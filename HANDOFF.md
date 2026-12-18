@@ -1061,3 +1061,13 @@ Easedit 已迁移到 `Claspfile` + `tools/prepare.ps1`，`clasp make test` 35/35
 任务（编译器自身仍用 C++/LLVM bootstrap，运行中的 clasp.exe 不能覆盖自己）；
 Makefile 改成 bootstrap 入口，`make test` 走 check-all。`clasp make test`
 已跑通完整 check-all；编译器源码约 10.2k 行。
+
+**claspmake 独立化 + 固定入口（2026-12-19）**：`10_make.cpp` 只保留
+`clasp make` 转发 shim（`_spawnv` 到 claspmake，查找项目目录、clasp 旁边、
+`../claspmake`、PATH）；完整构建逻辑移到独立项目
+`D:\_project\claspmake\claspmake.cpp`（自举构建 `build.ps1`）。
+清单固定 `Claspfile`，语法使用 `[package]` / `[task.NAME]`，`[package]` 的
+入口固定 `main.clsp`（不再接受 `entry`）；编译器 `pkg_members` 也强制包根目录
+必须有 `main.clsp`。Easedit 已迁移到新语法，`clasp make test` 和
+`claspmake test` 均 35/35；`clasp make test` 跑通完整 check-all。README、
+Easedit README 同步。
