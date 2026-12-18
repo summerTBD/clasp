@@ -12,7 +12,7 @@
 
 自写前端编译器，经 CIR + LLVM C++ API 构造 Module，打印 **LLVM IR 文本**，由 clang 汇编链接。**不产生 .c 文件**。
 
-- 工作目录：`D:\_project\clasp`
+- 工作目录：`D:\_project\ClaspLanguage\clasp`
 - 语言：C++20，单翻译单元（`src/claspc.cpp` 依次 `#include` 各片段）
 - 已定语法见下方「语言速查」
 - 设计理念：`PHILOSOPHY.md`；判据：`DESIGN-LESSONS.md`
@@ -30,7 +30,7 @@
 ### 构建
 
 ```powershell
-cd D:\_project\clasp; make
+cd D:\_project\ClaspLanguage\clasp; make
 # 等价于 pwsh tools\build.ps1：CMake/Ninja + vcpkg LLVM/MLIR，产物 clasp.exe
 ```
 
@@ -654,7 +654,7 @@ alloca 全部在 `entry:`。
 其他示例（counter/iface/shapes/editor/tui 等）只使用 class 或没有循环内的大 struct；
 `clasp_abi_check` 的 S12/S16/S24 调用在顶层只执行一次。Easedit 已重编并同步 vendor。
 
-**ABI 验证项目**：`D:\_project\clasp_abi_check`（`run.ps1`）把 clasp 程序 + C 桩编在一起，
+**ABI 验证项目**：`D:\_project\ClaspLanguage\clasp_abi_check`（`run.ps1`）把 clasp 程序 + C 桩编在一起，
 跑两个后端，既比对 C ABI 行为（8 种结构体大小、sret、反向调用、回调），也检查生成的 `.ll`
 符号名。它发现并已修复一处：API 后端之前把所有函数都建成 ExternalLinkage，非 public 的
 `helper` 被导出；现在 `emit_program_api` 在 lowering 后按文本后端同一规则改成 InternalLinkage。
@@ -665,7 +665,7 @@ stb_vorbis；`std/miniaudio.clsp` 通过 `examples/player` 播放文件，并把
 （`-Backend api` 可切 API 后端）。miniaudio 自己解码 WAV / FLAC / MP3 / Ogg Vorbis，
 不需要 FFmpeg。两个后端都已实测：播放 0.25 秒 WAV、音量 0，正常返回。
 
-**泛型 + C ABI 的回归项目**：`D:\_project\clasp_generic_check`（`run.ps1`）。它把泛型 `id<T>` /
+**泛型 + C ABI 的回归项目**：`D:\_project\ClaspLanguage\clasp_generic_check`（`run.ps1`）。它把泛型 `id<T>` /
 `Box<T>` / `Duo<A,B>` / namespace 里的泛型类与函数、约束、回调/函数指针、反向调用和
 1/2/3/4/8/12/16/24 字节的 struct 编在一起，既比对运行结果，也检查 IR 里的实例签名：
 C struct 实例走 C ABI（整数/sret），class 实例保持 LLVM 聚合 ABI。
@@ -828,7 +828,7 @@ clang 误报。）默认 API 80/80、文本 80/80。原项目重编译/回归：
 `07_api.cpp` 的 LLVM API 后端，尚未切换为主路径。
 
 **BongoCat GUI 第一片（2026-12-18）**：
-`D:\_project\BongoCat\clasp_port\ui_paint_border\` 移植了
+`D:\_project\ClaspLanguage\BongoCat\ui_paint_border\` 移植了
 `src/ui/ui_paint_border.c` 和 `tests/test_nuklear.c` 的 `dashed_border_test`
 （圆角虚线边框光栅化）。text/API 两个后端都通过，运行输出 `PASS (2 lines)`；
 没有搬完整 Nuklear/SDL 应用，Nuklear smoke 暂未移植。移植过程中修复文本后端
@@ -895,13 +895,13 @@ VT 字节流而非 Win32 键记录的问题。full text/API 80/80；Easedit text
 构建及 28/28 回归均通过。
 
 **libtermkey 0.22 解析核心基线（2026-12-18）**：源码下载到
-`D:\_project\libtermkey\libtermkey-0.22`。Windows 上跳过 terminfo driver，
+`D:\_project\ClaspLanguage\third_party\libtermkey\libtermkey-0.22`。Windows 上跳过 terminfo driver，
 只用 `termkey.c + driver-csi.c` 编译；`win32_core` 下运行上游 t/ 测试，
 **15 项通过**；05read 是 POSIX read/poll 类测试（Windows 不适用），
 40ti-override 需要 terminfo driver。已确认核心 CSI/UTF-8/鼠标/键名/字符串解析
 可在 Windows 独立运行，下一步可作为 clasp 的输入解析库/绑定压力测试。
 
-**libtermkey clasp 绑定库（2026-12-18）**：`D:\_project\libtermkey\clasp_port\`
+**libtermkey clasp 绑定库（2026-12-18）**：`D:\_project\ClaspLanguage\third_party\libtermkey\clasp_port\`
 下新增 `lib/termkey/main.clsp`（TermKeyKey Windows x64 size=20、opaque
 TermKey `ref void`、解析/鼠标/字符串 API 包装）和 `tests/getkey` 消费者。
 对 `win32_core/termkey.obj + driver-csi.obj` 链接，text/API 两个后端均 PASS；
@@ -909,7 +909,7 @@ TermKey `ref void`、解析/鼠标/字符串 API 包装）和 `tests/getkey` 消
 X10 mouse press 和 strfkey 格式化断言。
 
 **libvterm 0.3.3 clasp 绑定（2026-12-18）**：源码在
-`D:\_project\libvterm\libvterm-0.3.3`；Windows 跳过 termios `bin/` 工具，在
+`D:\_project\ClaspLanguage\third_party\libvterm\libvterm-0.3.3`；Windows 跳过 termios `bin/` 工具，在
 `win32_core` 编译纯 C99 核心（vterm/encoding/keyboard/mouse/parser/pen/screen/
 state/unicode）和上游 `harness.exe`。clasp 库
 `clasp_port/lib/vterm/main.clsp` 提供换行/UTF-8/尺寸/屏幕/光标 C ABI 包装；
@@ -1065,9 +1065,18 @@ Makefile 改成 bootstrap 入口，`make test` 走 check-all。`clasp make test`
 **claspmake 独立化 + 固定入口（2026-12-19）**：`10_make.cpp` 只保留
 `clasp make` 转发 shim（`_spawnv` 到 claspmake，查找项目目录、clasp 旁边、
 `../claspmake`、PATH）；完整构建逻辑移到独立项目
-`D:\_project\claspmake\claspmake.cpp`（自举构建 `build.ps1`）。
+`D:\_project\ClaspLanguage\claspmake\claspmake.cpp`（自举构建 `build.ps1`）。
 清单固定 `Claspfile`，语法使用 `[package]` / `[task.NAME]`，`[package]` 的
 入口固定 `main.clsp`（不再接受 `entry`）；编译器 `pkg_members` 也强制包根目录
 必须有 `main.clsp`。Easedit 已迁移到新语法，`clasp make test` 和
 `claspmake test` 均 35/35；`clasp make test` 跑通完整 check-all。README、
 Easedit README 同步。
+
+**统一到 ClaspLanguage（2026-12-19）**：工作区改为
+`D:\_project\ClaspLanguage`：`clasp/`、`claspmake/`、`Easedit/`、
+`third_party/libtermkey`、`third_party/libvterm`。所有脚本/文档里的旧绝对路径
+已批量更新；`clasp make`/`claspmake` 的相对发现逻辑（`../claspmake`、
+`../clasp`）保持不变。迁移后重建：CMake 旧缓存删除并重新配置；clasp
+`clasp make test` 通过完整 check-all，Easedit `clasp make test` 35/35，
+libtermkey/libvterm 绑定 PASS，BongoCat 切片、jsonq/linediff/wordfreq、
+ABI/generic、snake 均通过。核心子项目保留各自 `.git`，父目录是统一工作区。

@@ -1,7 +1,7 @@
 /*
  * 10_make.cpp —— `clasp make` 的最小转发器。
  *
- * 构建器的真正实现在独立项目 `D:\_project\claspmake`。
+ * 构建器的真正实现在独立项目 `D:\_project\ClaspLanguage\claspmake`。
  * clasp 只负责在项目目录、clasp.exe 旁边、../claspmake 和 PATH 中寻找它。
  */
 

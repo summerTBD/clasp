@@ -4,7 +4,7 @@
 滚轮、双击和拖动。默认用文本后端编译。
 
 ```powershell
-cd D:\_project\clasp\examples\input_probe
+cd D:\_project\ClaspLanguage\clasp\examples\input_probe
 pwsh .\run.ps1
 ```
 

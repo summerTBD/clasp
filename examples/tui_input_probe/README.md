@@ -4,7 +4,7 @@
 std/tui 目前缺少的鼠标/窗口/焦点事件路径。
 
 ```powershell
-cd D:\_project\clasp\examples\tui_input_probe
+cd D:\_project\ClaspLanguage\clasp\examples\tui_input_probe
 pwsh .\run.ps1
 ```
 

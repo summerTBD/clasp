@@ -38,7 +38,7 @@
 ## 构建
 
 ```powershell
-cd D:\_project\clasp
+cd D:\_project\ClaspLanguage\clasp
 make                  # 构建唯一的 CIR + LLVM C++ API 后端为 clasp.exe
 ```
 
@@ -49,7 +49,7 @@ make                  # 构建唯一的 CIR + LLVM C++ API 后端为 clasp.exe
 
 ## `clasp make`
 
-普通 clasp 项目不再需要 Makefile/CMake。独立的 `D:\_project\claspmake`
+普通 clasp 项目不再需要 Makefile/CMake。独立的 `D:\_project\ClaspLanguage\claspmake`
 （类似 Rust 的 cargo）负责读取项目根目录固定文件 `Claspfile` 并调用 `clasp`；
 clasp 本身只保留一个 `clasp make` 转发 shim。有 `[package]` 时入口固定为项目
 根目录的 `main.clsp`，编译器也会强制检查这个约定。
@@ -78,7 +78,7 @@ clasp make <task>     # 直接运行任务
 `claspmake.exe`。构建 claspmake 自身：
 
 ```powershell
-cd D:\_project\claspmake
+cd D:\_project\ClaspLanguage\claspmake
 pwsh .\build.ps1
 ```
 

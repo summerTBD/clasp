@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$root = 'D:\_project\clasp'
+$root = 'D:\_project\ClaspLanguage\clasp'
 $compiler = Join-Path $root 'work\api-build-mlir\build\clasp_api.exe'
 $mlirTools = 'E:\Dev_Evens\_vcpkg\installed\x64-windows-release\tools\llvm'
 $mlirOpt = Join-Path $mlirTools 'mlir-opt.exe'

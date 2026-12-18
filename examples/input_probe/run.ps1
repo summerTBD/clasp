@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-$claspRoot = 'D:\_project\clasp'
+$claspRoot = 'D:\_project\ClaspLanguage\clasp'
 $compiler = Join-Path $claspRoot 'clasp.exe'
 $clang23 = 'E:\Dev_Evens\_LLVM\clang+llvm-23.1.7-x86_64-pc-windows-msvc\bin\clang.exe'
 if (Test-Path $clang23) { $env:CLASP_CLANG = $clang23 }

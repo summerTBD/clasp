@@ -8,7 +8,7 @@
 运行：
 
 ```powershell
-cd D:\_project\clasp\tools\c-diff
+cd D:\_project\ClaspLanguage\clasp\tools\c-diff
 pwsh .\run.ps1
 ```
 
