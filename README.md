@@ -67,6 +67,8 @@ run = pwsh -NoProfile -File tools/prepare.ps1
 
 也可以定义 `[vars]`，在路径字段中用 `${name}` / `${env:NAME:-default}`
 展开；`[task.*].run` 保持原样不展开，避免和 shell 的 `$` 变量冲突。
+临时覆盖用显式的 `--var NAME=VALUE`（例如 `claspmake run --var P=_1`），
+不提供 Make 式的裸 `P=_1` 赋值。
 
 ```powershell
 clasp make            # 运行 prebuild -> 编译 -> postbuild
