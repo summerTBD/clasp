@@ -19,7 +19,13 @@ jobs:
           curl.exe -L --retry 3 --fail -o $archive $url
           $dest = Join-Path $env:RUNNER_TEMP 'llvm23'
           New-Item -ItemType Directory -Force -Path $dest | Out-Null
-          tar.exe -xf $archive -C $dest
+          $seven = 'C:\Program Files\7-Zip\7z.exe'
+          & $seven x $archive "-o$dest" -y | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw '7z failed to decompress xz' }
+          $tar = Get-ChildItem $dest -Filter '*.tar' | Select-Object -First 1
+          & $seven x $tar.FullName "-o$dest" -y | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw '7z failed to extract tar' }
+          Remove-Item -LiteralPath $tar.FullName -Force
           $root = Get-ChildItem $dest -Directory | Select-Object -First 1
           "LLVM_ROOT=$($root.FullName)" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
           "CLASP_CLANG=$($root.FullName)\bin\clang.exe" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
