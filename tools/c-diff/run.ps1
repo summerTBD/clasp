@@ -8,6 +8,11 @@ $clang = 'E:\Dev_Evens\_LLVM\clang+llvm-23.1.7-x86_64-pc-windows-msvc\bin\clang.
 if (-not (Test-Path $clang)) { $clang = 'clang' }
 if ($env:CLASP_CLANG -and (Test-Path $env:CLASP_CLANG)) { $clang = $env:CLASP_CLANG }
 $claspExe = Join-Path $repo 'clasp.exe'
+if (-not (Test-Path $claspExe)) { $claspExe = Join-Path $repo 'clasp' }
+$hostIsWindows = [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform(
+    [System.Runtime.InteropServices.OSPlatform]::Windows)
+$oracleTarget = @()
+if ($hostIsWindows) { $oracleTarget = @('--target=x86_64-pc-windows-msvc') }
 $failed = @()
 $total = 0
 foreach ($caseDir in Get-ChildItem $cases -Directory | Sort-Object Name) {
@@ -18,7 +23,7 @@ foreach ($caseDir in Get-ChildItem $cases -Directory | Sort-Object Name) {
     $total++
     $cExe = Join-Path $out "${name}_c.exe"
     $claspOut = Join-Path $out "${name}_clasp.exe"
-    & $clang --target=x86_64-pc-windows-msvc -std=c99 -O0 $cSrc -o $cExe 2>&1 | Out-Null
+    & $clang @oracleTarget -std=c99 -O0 $cSrc -o $cExe 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) { $failed += "${name}: C reference compile failed"; continue }
     $env:CLASP_CLANG = $clang
     Push-Location $repo
