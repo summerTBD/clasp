@@ -1221,3 +1221,15 @@ INTEGER 按实际使用字节数转成 iN（如 i24/i64），SSE 转成 float/do
 `sysv_load_abi_value/sysv_store_abi_value` 按八字节偏移转换；packed/非对齐聚合仍走
 byval/sret。`abi2`、`cabi`、`packalign` 在 Linux CI 全部通过；`tests/run.ps1` 在 Linux 可跑。
 `tools/c-diff/run.ps1` 现在自动探测 `clasp.exe`/`clasp` 并按宿主选择 oracle target 与 `-lm`。
+
+**claspmake 用 clasp 自举完成（M4，2026-12-19）**：clasp 实现位于
+`D:\_project\ClaspLanguage\claspmake_clsp`（独立 git 仓库，公开远端
+`https://github.com/summerTBD/clasp-claspmake`）。M3 已对齐 C++ 参考实现：
+`[rule.PATTERN]` 模式规则/链式实例化、自动变量 `$@ $< $^ $* $| $$`、include 递归合并、
+`--var`/`-n`/`-B`/`-s`/`-k`/`--list`/`--version`、package 增量构建/postbuild/clean。
+Windows 用 clasp 版二进制直接跑 C++ 版的 53 项黑盒测试 **53/53**；Ubuntu 24.04 CI
+（`.github/workflows/linux.yml`，checkout summerTBD/clasp 并构建）跑自有测试 **44/44**
+（4 项依赖本地 Easedit/`_1` 跳过）与兼容测试 **53/53**。Windows 实机用 clasp 版
+构建 Easedit（43/43）和 `_1`（输出 16）。已把 clasp 版二进制安装为
+`clasp/claspmake.exe`，`clasp make` 默认使用它；C++ 版 `claspmake/claspmake.exe`
+保留回退。claspmake_clsp 通过 `clasp make test` 自构建自测 **48/48**。
