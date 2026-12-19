@@ -1335,3 +1335,8 @@ class File 的 `read_line` 调用一次后打印并退出；管道输入实测�
 `tests/map_grow`（5000 键 rehash/覆盖/删除/free）、`tests/vec_ds`（reserve/try_push）。
 正向 87/87；Quill 用临时二进制 70/70（安装中的 quill.exe 被正在运行的编辑器锁住，
 关闭后 clasp make 可更新）；claspmake_clsp 48/48、兼容 53/53。
+
+**String 字段改名（2026-12-20）**：`String` 的 `n` 字段改成 `length`（`data/length/cap`），
+`truncate` 参数改 `new_len`；仍在 `std/string.clsp` 内保持显式长度语义。正向 87/87；
+`_1` 同步使用 `line.length`。`_1` 同时修复：`isspace` 取反、to_int 死循环/不乘 10/无符号处理、
+忽略 EOF 的 while(true)、输出无换行；实测输入 12/48/49 输出 b < a / b < a / b == a。

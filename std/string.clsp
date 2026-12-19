@@ -2,8 +2,8 @@
 /* std/string.clsp —— growable NUL-terminated byte string.
  *
  * Design follows klib's kstring / Redis sds rather than wrapping Vec<char>:
- * an explicit byte length (n) and capacity (cap) own the buffer; a trailing
- * NUL is always maintained so cstr() can be handed to C APIs.  n is the source
+ * an explicit byte length (length) and capacity (cap) own the buffer; a trailing
+ * NUL is always maintained so cstr() can be handed to C APIs.  length is the source
  * of truth for length, so embedded NUL bytes are allowed and append/truncate
  * do not have to pop a terminator before pushing data.
  *
@@ -14,14 +14,14 @@
 
 class String {
     data: ref char;
-    n: long;          /* bytes excluding trailing NUL */
+    length: long;     /* bytes excluding trailing NUL */
     cap: long;        /* allocated bytes including trailing NUL */
 
     func init(const this: ref String, var cap0: long) -> void {
         if (cap0 < 1) { cap0 = 1; }
         this.data = (ref char)malloc(cap0);
         if (this.data == null) { exit(1); }
-        this.n = 0;
+        this.length = 0;
         this.cap = cap0;
         this.data[0] = 0;
     }
@@ -29,12 +29,12 @@ class String {
     func free(const this: ref String) -> void {
         if (this.data != null) { free(this.data); }
         this.data = null;
-        this.n = 0;
+        this.length = 0;
         this.cap = 0;
     }
 
     func len(const this: ref String) -> long {
-        return this.n;
+        return this.length;
     }
 
     func capacity(const this: ref String) -> long {
@@ -42,7 +42,7 @@ class String {
     }
 
     func is_empty(const this: ref String) -> bool {
-        return this.n == 0;
+        return this.length == 0;
     }
 
     func cstr(const this: ref String) -> ref char {
@@ -50,14 +50,14 @@ class String {
     }
 
     func clear(const this: ref String) -> void {
-        this.n = 0;
+        this.length = 0;
         if (this.data != null) { this.data[0] = 0; }
     }
 
-    /* Ensure room for n + extra + 1 bytes (the +1 is the trailing NUL). */
+    /* Ensure room for length + extra + 1 bytes (the +1 is the trailing NUL). */
     func reserve(const this: ref String, var extra: long) -> void {
         if (extra < 0) { extra = 0; }
-        this.grow(this.n + extra + 1);
+        this.grow(this.length + extra + 1);
     }
 
     /* Internal: ensure total capacity (bytes including NUL) is at least need. */
@@ -73,19 +73,19 @@ class String {
     }
 
     func append_char(const this: ref String, const c: char) -> void {
-        this.grow(this.n + 2);
-        this.data[this.n] = c;
-        this.n += 1;
-        this.data[this.n] = 0;
+        this.grow(this.length + 2);
+        this.data[this.length] = c;
+        this.length += 1;
+        this.data[this.length] = 0;
     }
 
-    /* Append n bytes; embedded NUL is preserved in the explicit length. */
+    /* Append count bytes; embedded NUL is preserved in the explicit length. */
     func append_bytes(const this: ref String, const data: ref char, const count: long) -> void {
         if (count <= 0) { return; }
-        this.grow(this.n + count + 1);
-        memcpy((ref void)(this.data + this.n), (ref void)data, count);
-        this.n += count;
-        this.data[this.n] = 0;
+        this.grow(this.length + count + 1);
+        memcpy((ref void)(this.data + this.length), (ref void)data, count);
+        this.length += count;
+        this.data[this.length] = 0;
     }
 
     func append_cstr(const this: ref String, const s: ref char) -> void {
@@ -93,17 +93,17 @@ class String {
     }
 
     func append_string(const this: ref String, const other: ref String) -> void {
-        if (other.data == null || other.n <= 0) { return; }
+        if (other.data == null || other.length <= 0) { return; }
         if (other.data == this.data) {
             /* Self-append (or append via a shallow alias of this String). */
-            var oldn: long = this.n;
-            this.grow(this.n + oldn + 1);
-            memcpy((ref void)(this.data + oldn), (ref void)this.data, oldn);
-            this.n = oldn + oldn;
-            this.data[this.n] = 0;
+            var old_len: long = this.length;
+            this.grow(this.length + old_len + 1);
+            memcpy((ref void)(this.data + old_len), (ref void)this.data, old_len);
+            this.length = old_len + old_len;
+            this.data[this.length] = 0;
             return;
         }
-        this.append_bytes(other.data, other.n);
+        this.append_bytes(other.data, other.length);
     }
 
     func append_int(const this: ref String, var v: int) -> void {
@@ -134,20 +134,20 @@ class String {
         var count: long = strlen(s);
         this.grow(count + 1);
         memmove((ref void)this.data, (ref void)s, count);
-        this.n = count;
-        this.data[this.n] = 0;
+        this.length = count;
+        this.data[this.length] = 0;
     }
 
-    func truncate(const this: ref String, var n: long) -> void {
-        if (n < 0) { n = 0; }
-        if (n > this.n) { n = this.n; }
-        this.n = n;
-        this.data[n] = 0;
+    func truncate(const this: ref String, var new_len: long) -> void {
+        if (new_len < 0) { new_len = 0; }
+        if (new_len > this.length) { new_len = this.length; }
+        this.length = new_len;
+        this.data[this.length] = 0;
     }
 
     /* Deep copy into dst; dst must already be init and must not be this. */
     func clone_into(const this: ref String, const dst: ref String) -> void {
         dst.clear();
-        dst.append_bytes(this.data, this.n);
+        dst.append_bytes(this.data, this.length);
     }
 };
