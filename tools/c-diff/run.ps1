@@ -15,6 +15,8 @@ $oracleTarget = @()
 if ($hostIsWindows) { $oracleTarget = @('--target=x86_64-pc-windows-msvc') }
 $oracleLibs = @()
 if (-not $hostIsWindows) { $oracleLibs = @('-lm') }
+$claspLink = @()
+if (-not $hostIsWindows) { $claspLink = @('--link', '-lm') }
 $failed = @()
 $total = 0
 foreach ($caseDir in Get-ChildItem $cases -Directory | Sort-Object Name) {
@@ -30,7 +32,7 @@ foreach ($caseDir in Get-ChildItem $cases -Directory | Sort-Object Name) {
     $env:CLASP_CLANG = $clang
     Push-Location $repo
     try {
-        & $claspExe $caseDir.FullName -o $claspOut 2>&1 | Out-Null
+        & $claspExe $caseDir.FullName -o $claspOut @claspLink 2>&1 | Out-Null
         $claspRc = $LASTEXITCODE
     } finally { Pop-Location }
     if ($claspRc -ne 0) {
