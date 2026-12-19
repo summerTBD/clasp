@@ -1,0 +1,7 @@
+a=42 b=3.5 c=x d=1 fa=1.25
+u=4000000000 l=1234567890123 sizeof=16
+a2=99 b2=2.75
+as_int=99 make=7 id=11
+field=5
+refany=77 arr=4 2.5
+vec=11 2.5 x 1 len=4

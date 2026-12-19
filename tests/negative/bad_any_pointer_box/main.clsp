@@ -1,0 +1,7 @@
+package bad_any_pointer_box;
+func main() -> int {
+    var x: int = 1;
+    var p: ref int = ref(x);
+    var a: any = p;
+    return 0;
+}

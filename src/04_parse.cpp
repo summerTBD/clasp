@@ -189,6 +189,10 @@ static NodeList *push(NodeList *l, Node *n)
 static bool is_type_start(Token *t)
 {
     if (t->kind != TK_IDENT) return false;
+    /* `any` is contextual: an existing local variable named any shadows it
+     * (std/tui_core.clsp uses `var any: bool`), while type positions still
+     * accept it through declspec below. */
+    if (strcmp(t->text, "any") == 0) return find_local(t->text) == NULL;
 static const char *kw[] = {"void", "char", "short", "int", "long", "unsigned", "signed", "typeof", "ref", "fn", "double", "float", "bool", "volatile", "union", NULL};
     for (int i = 0; kw[i]; i++)
         if (strcmp(t->text, kw[i]) == 0) return true;
@@ -574,6 +578,7 @@ static Func *find_clasp_func(const char *name)
 /* 内建类型名 -> Type*(给 impl 用) */
 static Type *find_builtin_type(const char *n)
 {
+    if (strcmp(n, "any") == 0) return any_type();
     if (strcmp(n, "int") == 0) return &ty_i32;
     if (strcmp(n, "long") == 0) return &ty_i64;
     if (strcmp(n, "short") == 0) return &ty_i16;
@@ -891,7 +896,8 @@ static Type *declspec(void)
         if (is_ident(peek(), "signed")) { next(); continue; }
         break;
     }
-    if (accept("void")) ty = &ty_void;
+    if (accept("any")) ty = any_type();
+    else if (accept("void")) ty = &ty_void;
     else if (accept("double")) ty = &ty_f64;
     else if (accept("float")) ty = &ty_f32;
     else if (accept("bool")) {
@@ -1529,12 +1535,29 @@ static Node *coerce_to_iface(Type *want, Node *e, int line)
     return call;
 }
 
+/* Basic scalar -> any: implicit boxing. The reverse conversion is only
+ * accepted in an explicit cast and is handled in unary(). */
+static Node *coerce_to_any(Type *want, Node *e, int line)
+{
+    if (!want || !want->is_any || !e || !e->ty) return e;
+    if (e->ty->is_any) return e;
+    if (!is_any_boxable(e->ty)) return e;
+    Node *n = new_node(ND_CAST, want);
+    n->lhs  = e;
+    n->line = line;
+    return n;
+}
+
 /* 按被调函数的形参表,把每个实参做一次接口转换 */
 static void coerce_call_args(Node *call, Type **params, int nparams)
 {
     int i = 0;
-    for (NodeList *l = call->args; l; l = l->next, i++)
-        if (i < nparams) l->node = coerce_to_iface(params[i], l->node, l->node->line);
+    for (NodeList *l = call->args; l; l = l->next, i++) {
+        if (i < nparams) {
+            l->node = coerce_to_iface(params[i], l->node, l->node->line);
+            l->node = coerce_to_any(params[i], l->node, l->node->line);
+        }
+    }
 }
 
 /* Explicit atomic intrinsics. These operate on ordinary integer memory, not
@@ -2165,6 +2188,15 @@ static Node *unary(void)
         Type *ty = declspec();
         expect(")");
         Node *e = unary();
+        if (ty->is_any) {
+            if (!e->ty->is_any && !is_any_boxable(e->ty))
+                type_err(e->line, "cannot cast %s to any: only basic scalar types can be boxed",
+                         type_name(e->ty));
+        } else if (e->ty->is_any) {
+            if (!is_any_boxable(ty))
+                type_err(e->line, "cannot cast any to %s: only basic scalar types can be unboxed",
+                         type_name(ty));
+        }
         Node *n = new_node(ND_CAST, ty);
         n->lhs = e;
         return n;
@@ -2448,6 +2480,7 @@ static Node *assign(void)
         require_mutable(n);
         Node *r = assign();
         r = coerce_to_iface(n->ty, r, n->line);
+        r = coerce_to_any(n->ty, r, n->line);
         if (is_char_mismatch(n->ty, r->ty, r))
             type_err(n->line, "cannot implicitly convert '%s' to '%s'; write a cast like (%s)expr",
                      type_name(r->ty), type_name(n->ty), type_name(n->ty));
@@ -2639,6 +2672,7 @@ static Node *stmt(void)
         Node *n = new_node(ND_RETURN, NULL);
         if (!is_punct(peek(), ";")) n->lhs = expr();
         if (g_pfn && n->lhs) n->lhs = coerce_to_iface(g_pfn->ret, n->lhs, n->line);
+        if (g_pfn && n->lhs) n->lhs = coerce_to_any(g_pfn->ret, n->lhs, n->line);
         expect(";");
         if (g_pfn) {
             Type *ret = g_pfn->ret;
@@ -2869,6 +2903,7 @@ static Node *decl_core(void)
                         seen++;
                         expect("=");
                         Node *val = assign();
+                        val = coerce_to_any(fty, val, peek()->line);
                         Node *vn = new_node(ND_VAR, ty);
                         vn->local = l;
                         vn->name  = nm;
@@ -2915,6 +2950,7 @@ static Node *decl_core(void)
             }
             n->rhs  = assign();
             n->rhs  = coerce_to_iface(ty, n->rhs, n->line);
+            n->rhs  = coerce_to_any(ty, n->rhs, n->line);
             Type *rt = n->rhs->ty;
             if (ty->kind == TY_ARRAY)
                 type_err(n->line, "array initialiser must use { ... }");

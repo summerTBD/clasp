@@ -611,6 +611,36 @@ C 的 `FILE` 是不透明类型，不在 clasp 里重定义其布局；`std/libc
 `__acrt_iob_func(0/1/2)` 宏，POSIX 则是真实数据符号，因此两端用户代码都可以直接写
 `fgets(s, n, stdin)` / `fprintf(stdout, ...)`。
 
+### `any`：内建的基本类型装箱值
+
+`any` 是一个按值保存的 16 字节聚合（内部布局 `{ i32 tag; i64 payload; }`，对齐 8），
+不是接口也不是 C 的 `void*`。第一版只支持**基本标量类型**：
+`bool`、`char`/`byte`/`unsigned char`、`short`/`unsigned short`、
+`int`/`unsigned int`、`long`/`unsigned long`、`float`、`double`、`rune`。
+指针、数组、`struct`、`class` 和 `void` 都不能装箱（第一版有意限制）。
+
+```clasp
+var a: any = 42;           // 隐式装箱 int
+var b: any = 3.5;          // 隐式装箱 double
+var n: int = (int)a;       // 必须显式拆箱
+var d: double = (double)b;
+```
+
+- `T -> any` 在变量初始化、赋值、函数参数、返回值、struct 字段初始化处**隐式**进行；
+- `any -> T` 只能写显式 cast `(T)expr`，且 `T` 只能是上述基本类型；
+- 运行时检查 tag：把装 `double` 的 `any` cast 成 `(int)` 会触发 trap（`abort`），
+  不会把 payload 当另一种类型解释；需要数值转换时先拆箱再做普通 cast：
+  `(int)(double)a`。拆箱必须匹配装箱时的同一基本类型（`any` 装 `int` 时不能直接 `(long)a`）；
+- `any` 隐式转回基本类型、`any` 转指针/struct/class/数组、把非基本类型装箱，都是编译错误；
+- `any` 是上下文类型名：局部变量仍然可以叫 `any`（例如 `var any: bool`），
+  有同名局部变量时表达式里的 `any` 指的是变量；类型位置 `x: any` 仍表示内建类型；
+- `sizeof(any) == 16`；`Vec<any>` 等按字节复制/搬运的泛型容器可以使用；
+- **不要**把 `any` 直接传给 C 变参函数或 `extern "C"` 签名；需要先显式拆箱成基本类型。
+
+注意 clasp 的字符/布尔字面量（`'x'`、`true`）按整数类型处理，所以
+`var a: any = 'x'` 装进去的是 `int`；想装成 `char` 应写 `var c: char = 'x'; var a: any = c;`。
+`any` 目前没有内建的 tag 查询/打印；内部字段名不作为稳定 API。
+
 **C struct 在所有函数里都按 C ABI 传参/返回**（不只 `extern "C"` 边界；大小 1/2/4/8 走整数，
 其它走指针 / sret）。class/interface 按值仍是 LLVM 聚合值，且不能跨 C 边界按值传递。
 

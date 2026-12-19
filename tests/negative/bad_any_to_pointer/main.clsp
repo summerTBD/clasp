@@ -1,0 +1,6 @@
+package bad_any_to_pointer;
+func main() -> int {
+    var a: any = 1;
+    var p: ref int = (ref int)a;
+    return 0;
+}

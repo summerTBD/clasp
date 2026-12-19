@@ -69,6 +69,8 @@ enum CirOp {
     CI_STOREP,     /* *b = a                         */
     CI_GEP,        /* t = gep base, <field|index>    */
     CI_CAST,       /* t = <trunc|zext|sext|…> a      */
+    CI_ANY_PACK,   /* t = pack scalar a into any    */
+    CI_ANY_UNPACK, /* t = unbox any a into scalar   */
     CI_BINOP,      /* t = <op> a, b                  */
     CI_CMP,        /* t = <op> a, b                  */
     CI_CALL,       /* t = call $f(a, b, ...)         */
@@ -355,6 +357,16 @@ static void cir_print_into(FILE *o, const CirProgram &p)
                 case CI_CAST:
                     fprintf(o, "    %%t%d =%s %s ", in.dst.id, cir_ty(in.dst.ty),
                             cir_cast_name(in.cast));
+                    cir_operand(o, consts, in.a);
+                    fprintf(o, "\n");
+                    break;
+                case CI_ANY_PACK:
+                    fprintf(o, "    %%t%d =any pack ", in.dst.id);
+                    cir_operand(o, consts, in.a);
+                    fprintf(o, "\n");
+                    break;
+                case CI_ANY_UNPACK:
+                    fprintf(o, "    %%t%d =%s any_unpack ", in.dst.id, cir_ty(in.dst.ty));
                     cir_operand(o, consts, in.a);
                     fprintf(o, "\n");
                     break;

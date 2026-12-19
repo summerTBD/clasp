@@ -1340,3 +1340,16 @@ class File 的 `read_line` 调用一次后打印并退出；管道输入实测�
 `truncate` 参数改 `new_len`；仍在 `std/string.clsp` 内保持显式长度语义。正向 87/87；
 `_1` 同步使用 `line.length`。`_1` 同时修复：`isspace` 取反、to_int 死循环/不乘 10/无符号处理、
 忽略 EOF 的 while(true)、输出无换行；实测输入 12/48/49 输出 b < a / b < a / b == a。
+
+**内建 any（2026-12-20）**：`TY_STRUCT` 形式的 16 字节内建装箱类型 `{i32 tag; i64 payload;}`
+（Type.is_any；02_type.cpp `any_type()`；type_name/type_brief 显示 `any`，sym `$any`）。
+`is_any_boxable()` 限定基本标量（bool/i8..i64/unsigned/float/double/rune）；parser 在变量
+初始化、赋值、函数参数（coerce_call_args）、return、struct 字段初始化处隐式插入 scalar->any
+转换（coerce_to_any），cast 处校验 any 只可显式拆到基本类型、非基本不可装箱。CIR 新增
+CI_ANY_PACK/CI_ANY_UNPACK（cir_cast_to 特判），LLVM API lowering 直接打包 tag/payload；
+unpack 经 lazy 生成的 `__clasp_any_check` 校验 tag，不匹配 abort；integer sign/zero extend、
+f32/f64 bitcast、bool/rune/unsigned tag 均支持。`any` 是上下文类型名：is_type_start 见
+同名局部变量时按变量处理（保住 tui_core 的 `var any: bool`）。限制：仅基本标量、无 RTTI/
+tag 查询、不用于 extern "C"/C varargs。测试：`tests/any`（int/double/char/bool/float/uint/
+long、函数参数返回、struct 字段、Vec<any>）；negative 新增 bad_any_unbox_implicit /
+bad_any_to_struct / bad_any_pointer_box / bad_any_to_pointer。正向 88/88、negative 49/49；Quill 70/70、claspmake_clsp 48/48 + 兼容 53/53。

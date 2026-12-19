@@ -44,6 +44,40 @@ static bool cir_fp(Type *t)
     return t && (t->kind == TY_F32 || t->kind == TY_F64);
 }
 
+/* Runtime tags stored in the first word of `any`. Keep these stable/unique for
+ * every scalar type accepted by is_any_boxable(). */
+enum {
+    ANY_TAG_NONE = 0,
+    ANY_TAG_I8   = 1,
+    ANY_TAG_U8   = 2,
+    ANY_TAG_I16  = 3,
+    ANY_TAG_U16  = 4,
+    ANY_TAG_I32  = 5,
+    ANY_TAG_U32  = 6,
+    ANY_TAG_I64  = 7,
+    ANY_TAG_U64  = 8,
+    ANY_TAG_F32  = 9,
+    ANY_TAG_F64  = 10,
+    ANY_TAG_BOOL = 11,
+    ANY_TAG_RUNE = 12
+};
+
+static int api_any_tag(Type *t)
+{
+    if (!t) return ANY_TAG_NONE;
+    if (t->is_bool) return ANY_TAG_BOOL;
+    switch (t->kind) {
+    case TY_I8:  return t->is_unsigned ? ANY_TAG_U8  : ANY_TAG_I8;
+    case TY_I16: return t->is_unsigned ? ANY_TAG_U16 : ANY_TAG_I16;
+    case TY_I32: return t->is_unsigned ? ANY_TAG_U32 : ANY_TAG_I32;
+    case TY_I64: return t->is_unsigned ? ANY_TAG_U64 : ANY_TAG_I64;
+    case TY_F32: return ANY_TAG_F32;
+    case TY_F64: return ANY_TAG_F64;
+    case TY_RUNE: return ANY_TAG_RUNE;
+    default: return ANY_TAG_NONE;
+    }
+}
+
 /* 自动生成的基本块名:必须唯一(用块个数当后缀会和嵌套表达式撞车) */
 static std::string cir_label(CirCtx &c, const char *prefix)
 {
@@ -115,10 +149,44 @@ static CirVal cir_cast1(CirCtx &c, CirVal v, Type *to, int kind)
     return d;
 }
 
+/* Scalar -> any: emit a stack temp of the any aggregate and return its address
+ * as the aggregate value (the same convention as struct variables/calls). */
+static CirVal cir_any_pack(CirCtx &c, CirVal v, Type *to)
+{
+    CirVal d = cir_newval(*c.f, to);
+    CirInstr &in = cir_emit(*c.b, CI_ANY_PACK);
+    in.dst = d;
+    in.a   = v;
+    return d;
+}
+
+/* any -> scalar: narrow CIR op; the LLVM lowering checks the tag and traps on
+ * a mismatch before extracting the payload. */
+static CirVal cir_any_unpack(CirCtx &c, CirVal v, Type *to)
+{
+    CirVal d = cir_newval(*c.f, to);
+    CirInstr &in = cir_emit(*c.b, CI_ANY_UNPACK);
+    in.dst = d;
+    in.a   = v;
+    return d;
+}
+
 static CirVal cir_cast_to(CirCtx &c, CirVal v, Type *to)
 {
     if (!to || !v.ty) return v;
     if (to->kind == TY_VOID) return v;
+    /* Built-in any boxing/unboxing. Check before the aggregate early returns:
+     * any is represented as a TY_STRUCT aggregate. */
+    if (to->is_any) {
+        if (v.ty->is_any) return v;
+        if (is_any_boxable(v.ty)) return cir_any_pack(c, v, to);
+        return v;
+    }
+    if (v.ty->is_any) {
+        if (to->is_any) return v;
+        if (is_any_boxable(to)) return cir_any_unpack(c, v, to);
+        return v;
+    }
     if (to->kind == TY_STRUCT || to->kind == TY_ARRAY) return v;
     if (v.ty->kind == TY_STRUCT || v.ty->kind == TY_ARRAY) return v;
     if (v.ty->kind == TY_FUNC || to->kind == TY_FUNC) return v;
@@ -1278,6 +1346,31 @@ static llvm::Type *api_type(Type *t)
     return r;
 }
 
+/* Tag check helper for explicit any -> scalar casts. Generated lazily only
+ * when an operation needs it; traps on a mismatched runtime tag. */
+static llvm::FunctionCallee api_any_check_fn()
+{
+    llvm::Function *fn = g_mod->getFunction("__clasp_any_check");
+    if (fn) return fn;
+    auto *i32 = llvm::Type::getInt32Ty(*g_ctx);
+    auto *ft = llvm::FunctionType::get(llvm::Type::getVoidTy(*g_ctx), {i32, i32}, false);
+    fn = llvm::Function::Create(ft, llvm::Function::InternalLinkage,
+                                "__clasp_any_check", g_mod.get());
+    auto *entry = llvm::BasicBlock::Create(*g_ctx, "entry", fn);
+    auto *ok    = llvm::BasicBlock::Create(*g_ctx, "ok", fn);
+    auto *bad   = llvm::BasicBlock::Create(*g_ctx, "bad", fn);
+    llvm::IRBuilder<> b(entry);
+    b.CreateCondBr(b.CreateICmpEQ(fn->getArg(0), fn->getArg(1)), ok, bad);
+    b.SetInsertPoint(bad);
+    auto abortFn = g_mod->getOrInsertFunction(
+        "abort", llvm::FunctionType::get(llvm::Type::getVoidTy(*g_ctx), false));
+    b.CreateCall(abortFn);
+    b.CreateUnreachable();
+    b.SetInsertPoint(ok);
+    b.CreateRetVoid();
+    return fn;
+}
+
 /* ---- System V x86-64 aggregate classification ---------------------------
  * Only the scalar classes used by clasp exist: INTEGER and SSE (float/double).
  * Each <=16-byte struct is split into one or two eightbytes. In LLVM IR we
@@ -2048,6 +2141,64 @@ static void cir_lower(CirFunc &f, Func *src)
                 case CV_INTTOPTR: r = g_b->CreateIntToPtr(x, to); break;
                 case CV_FPTRUNC:  r = g_b->CreateFPTrunc(x, to); break;
                 default:          r = g_b->CreateFPExt(x, to); break;
+                }
+                vals[in.dst.id] = r;
+                break;
+            }
+
+            case CI_ANY_PACK: {
+                /* dst is the any aggregate; a is the scalar to box. */
+                llvm::Value *x = getval(in.a);
+                Type *st = in.a.ty;
+                llvm::Value *bits = nullptr;
+                if (st->kind == TY_F64) {
+                    bits = g_b->CreateBitCast(x, g_b->getInt64Ty());
+                } else if (st->kind == TY_F32) {
+                    llvm::Value *lo = g_b->CreateBitCast(x, g_b->getInt32Ty());
+                    bits = g_b->CreateZExt(lo, g_b->getInt64Ty());
+                } else if (st->size == 8) {
+                    bits = x;
+                } else if (st->is_unsigned || st->is_bool || st->kind == TY_RUNE) {
+                    bits = g_b->CreateZExt(x, g_b->getInt64Ty());
+                } else {
+                    bits = g_b->CreateSExt(x, g_b->getInt64Ty());
+                }
+                llvm::Type *at = api_type(in.dst.ty);
+                llvm::Value *tmp = alloc_at_entry(at, "any");
+                llvm::Value *agg = llvm::UndefValue::get(at);
+                agg = g_b->CreateInsertValue(agg,
+                    llvm::ConstantInt::get(g_b->getInt32Ty(), (uint64_t)api_any_tag(st)),
+                    {0u});
+                agg = g_b->CreateInsertValue(agg, bits, {1u});
+                g_b->CreateStore(agg, tmp);
+                vals[in.dst.id] = tmp;
+                break;
+            }
+
+            case CI_ANY_UNPACK: {
+                /* a is a pointer to the any aggregate; dst is the requested
+                 * scalar type. Check the tag, then extract payload bits. */
+                llvm::Value *p = getval(in.a);
+                llvm::Type *at = api_type(in.a.ty);
+                Type *dt = in.dst.ty;
+                int tag = api_any_tag(dt);
+                llvm::Value *tagp = g_b->CreateStructGEP(at, p, 0u, "any.tag");
+                llvm::Value *got  = g_b->CreateLoad(g_b->getInt32Ty(), tagp);
+                llvm::FunctionCallee chk = api_any_check_fn();
+                g_b->CreateCall(chk, {got, llvm::ConstantInt::get(g_b->getInt32Ty(), (uint64_t)tag)});
+                llvm::Value *payp = g_b->CreateStructGEP(at, p, 1u, "any.payload");
+                llvm::Value *bits = g_b->CreateLoad(g_b->getInt64Ty(), payp);
+                llvm::Value *r = nullptr;
+                if (dt->kind == TY_F64) {
+                    r = g_b->CreateBitCast(bits, g_b->getDoubleTy());
+                } else if (dt->kind == TY_F32) {
+                    llvm::Value *lo = g_b->CreateTrunc(bits, g_b->getInt32Ty());
+                    r = g_b->CreateBitCast(lo, g_b->getFloatTy());
+                } else {
+                    llvm::Type *to = api_type(dt);
+                    if (to->isIntegerTy(64)) r = bits;
+                    else if (to->isIntegerTy()) r = g_b->CreateTrunc(bits, to);
+                    else die("any: unsupported unbox target %s", type_name(dt));
                 }
                 vals[in.dst.id] = r;
                 break;

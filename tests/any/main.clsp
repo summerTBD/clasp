@@ -1,0 +1,56 @@
+package any_test;
+
+#include "std/libc.clsp"
+#include "std/vec.clsp"
+
+struct Box { value: any; };
+
+func as_int(const x: any) -> int { return (int)x; }
+func make_int(const v: int) -> any { return v; }
+func identity(const x: any) -> any { return x; }
+func set_any(const p: ref any) -> void { deref(p) = 77; }
+
+func main() -> int {
+    var a: any = 42;
+    var b: any = 3.5;
+    var ch: char = 'x';
+    var c: any = ch;
+    var flag: bool = true;
+    var d: any = flag;
+    var f: float = 1.25f;
+    var fa: any = f;
+    var u: unsigned int = 4000000000;
+    var ua: any = u;
+    var l: long = 1234567890123;
+    var la: any = l;
+
+    printf("a=%d b=%g c=%c d=%d fa=%g\n",
+           (int)a, (double)b, (char)c, (int)(bool)d, (double)(float)fa);
+    printf("u=%u l=%lld sizeof=%d\n", (unsigned int)ua, (long)la, (int)sizeof(any));
+
+    a = 99;
+    b = 2.75;
+    printf("a2=%d b2=%g\n", (int)a, (double)b);
+    printf("as_int=%d make=%d id=%d\n", as_int(a), (int)make_int(7), (int)identity(11));
+
+    var box: Box = { .value = 5 };
+    printf("field=%d\n", (int)box.value);
+
+    var out: any = 0;
+    set_any(ref(out));
+    var arr: any[2];
+    arr[0] = 4;
+    arr[1] = 2.5;
+    printf("refany=%d arr=%d %g\n", (int)out, (int)arr[0], (double)arr[1]);
+
+    var v: Vec<any>;
+    v.init(4);
+    v.push(11);
+    v.push(2.5);
+    v.push(ch);
+    v.push(flag);
+    printf("vec=%d %g %c %d len=%ld\n",
+           (int)v.get(0), (double)v.get(1), (char)v.get(2), (int)(bool)v.get(3), v.len());
+    v.free_vec();
+    return 0;
+}

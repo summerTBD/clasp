@@ -86,6 +86,7 @@ struct Type {
     bool   is_volatile; /* volatile-qualified lvalue: accesses are observable */
     bool   is_char;   /* char 是独立类型:不能和整数隐式互转 */
     bool   is_bool;   /* bool(i32) 或 c_bool(i8);赋值时归一化成 0/1 */
+    bool   is_any;    /* 内建装箱类型 any: { i32 tag; i64 payload; } */
     bool   is_iface;  /* interface:{ void *self; const Vtbl *vt; } */
     bool   is_tparam; /* 泛型函数签名模式里的占位类型 T */
     bool   is_self;   /* 接口签名里的 Self 占位类型(复制后仍保留) */
@@ -125,6 +126,26 @@ static Type ty_f64  = {.kind = TY_F64, .size = 8, .align = 8, .name = (char *)"d
 static Type ty_f32  = {.kind = TY_F32, .size = 4, .align = 4, .name = (char *)"float"};
 static Type ty_rune = {.kind = TY_RUNE, .size = 4, .align = 4, .name = (char *)"rune", .is_unsigned = true};
 static Type ty_bool = {.kind = TY_I32, .size = 4, .align = 4, .name = (char *)"bool", .is_bool = true};
+
+/* Built-in any: a plain 16-byte aggregate { i32 tag; i64 payload; }.
+ * Keeping it as a TY_STRUCT lets the existing aggregate copy/call/ABI paths
+ * carry it; parser/coercion and the two CIR ANY ops enforce its semantics. */
+static Type *any_type()
+{
+    static Type *t = NULL;
+    if (!t) {
+        t = xmalloc(sizeof(Type));
+        t->kind  = TY_STRUCT;
+        t->size  = 16;
+        t->align = 8;
+        t->name  = (char *)"any";
+        t->sym   = (char *)"$any";
+        t->is_any = true;
+        t->fields.push_back(Field{(char *)"tag", &ty_i32, 0});
+        t->fields.push_back(Field{(char *)"payload", &ty_i64, 8});
+    }
+    return t;
+}
 
 static Type *ptr_to(Type *base)
 {
@@ -184,6 +205,16 @@ static const char *ir_type(Type *t)
 static bool is_int(Type *t)
 {
     return t->kind == TY_I8 || t->kind == TY_I16 || t->kind == TY_I32 || t->kind == TY_I64;
+}
+
+/* Basic scalar types that may be boxed into `any`. Pointers, arrays, structs
+ * and classes are deliberately excluded in this first version. */
+static bool is_any_boxable(Type *t)
+{
+    if (!t) return false;
+    return t->kind == TY_I8 || t->kind == TY_I16 || t->kind == TY_I32 ||
+           t->kind == TY_I64 || t->kind == TY_F32 || t->kind == TY_F64 ||
+           t->kind == TY_RUNE;
 }
 
 static bool type_is_unsigned(Type *t)
@@ -263,6 +294,7 @@ static const char *pretty_path(const char *s)
 static const char *type_brief(Type *t)
 {
     if (!t) return "<none>";
+    if (t->is_any) return "any";
     if (t->kind == TY_STRUCT) {
         if (t->gbase) {
             std::string s = pretty_path(t->gbase);
@@ -284,6 +316,7 @@ static const char *type_name(Type *t)
     if (!t) return "<none>";
     const char *c = t->is_const ? "const " : "";
     const char *v = t->is_volatile ? "volatile " : "";
+    if (t->is_any) return fmt("%s%sany", c, v);
     if (t->is_bool) return fmt("%s%s%s", c, v, t->size == 1 ? "c_bool" : "bool");
     switch (t->kind) {
     case TY_VOID: return fmt("%s%svoid", c, v);
