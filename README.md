@@ -1,6 +1,7 @@
 # clasp
 
 [![linux](https://github.com/summerTBD/clasp/actions/workflows/linux.yml/badge.svg)](https://github.com/summerTBD/clasp/actions/workflows/linux.yml)
+[![windows](https://github.com/summerTBD/clasp/actions/workflows/windows.yml/badge.svg)](https://github.com/summerTBD/clasp/actions/workflows/windows.yml)
 
 **一个不隐藏任何东西的 C** —— C 的 ABI 和内存模型，加上类、接口、包。
 前端自己写，后端是 LLVM IR（**不生成 C**）。

@@ -1233,3 +1233,11 @@ Windows 用 clasp 版二进制直接跑 C++ 版的 53 项黑盒测试 **53/53**�
 构建 Easedit（43/43）和 `_1`（输出 16）。已把 clasp 版二进制安装为
 `clasp/claspmake.exe`，`clasp make` 默认使用它；C++ 版 `claspmake/claspmake.exe`
 保留回退。claspmake_clsp 通过 `clasp make test` 自构建自测 **48/48**。
+
+**CI 补全（2026-12-19）**：`clasp` 仓库的 Linux workflow 已加入 `tests/run-negative.ps1`
+（45/45），并新增 `windows.yml`（GitHub windows-2022，下载官方 LLVM 23.1.7 Windows 包、
+用 7-Zip 解压、Ninja + clang++ 构建，跑正向 81 项 + 负向 45 项 + c-diff 92 项）；
+`clasp-claspmake` 也补了 `windows.yml`。两个仓库最新提交的 Linux + Windows CI 均绿。
+Windows CI 构建注意：不能用 MSVC cl（源码用了 `(Type){...}` compound literal），
+用 LLVM 包里的 clang++；LLVM 官方包 CMake 需要提前提供 `ZLIB::ZLIB`（已在根
+`CMakeLists.txt` 无条件补上）。
