@@ -1,0 +1,4 @@
+package c_diff_ctest_00002;
+func main() -> int {
+    return 3 - 3;
+}

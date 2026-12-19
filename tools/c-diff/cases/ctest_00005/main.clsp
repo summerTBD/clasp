@@ -1,0 +1,14 @@
+package c_diff_ctest_00005;
+func main() -> int {
+    var x: int;
+    var p: ref int;
+    var pp: ref ref int;
+    x = 0;
+    p = ref(x);
+    pp = ref(p);
+    if (deref(p) != 0) { return 1; }
+    if (deref(deref(pp)) != 0) { return 1; }
+    else { deref(deref(pp)) = 1; }
+    if (x != 0) { return 0; }
+    else { return 1; }
+}

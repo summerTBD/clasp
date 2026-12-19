@@ -1,0 +1,6 @@
+package c_diff_ctest_00003;
+func main() -> int {
+    var x: int;
+    x = 4;
+    return x - 4;
+}

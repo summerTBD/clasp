@@ -1,0 +1,9 @@
+package c_diff_ctest_00009;
+func main() -> int {
+    var x: int;
+    x = 1;
+    x = x * 10;
+    x = x / 2;
+    x = x % 3;
+    return x - 2;
+}

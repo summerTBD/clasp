@@ -1,0 +1,7 @@
+package c_diff_ctest_00008;
+func main() -> int {
+    var x: int;
+    x = 50;
+    do { x = x - 1; } while (x != 0);
+    return x;
+}

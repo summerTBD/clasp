@@ -1,0 +1,9 @@
+package c_diff_ctest_00004;
+func main() -> int {
+    var x: int;
+    var p: ref int;
+    x = 4;
+    p = ref(x);
+    *p = 0;
+    return *p;
+}

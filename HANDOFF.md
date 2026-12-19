@@ -1135,3 +1135,9 @@ snprintf 并记录该平台限制；未修改编译器。
 
 **任务看板：预处理器宏操作（2026-12-19）**：新增 macro_stringize_paste、
 macro_variadic，均 PASS；C-diff 83/83，full check-all PASS；未修改编译器。
+
+**任务看板：测试基础设施（2026-12-19）**：新增 CLAUSES.md（N1256 条款到
+用例分组索引）、external/README.md；移植 c-testsuite single-exec 00001–00009
+为 ctest_00001..ctest_00009，全部 PASS；C-diff 92/92。确认本机无 Csmith，
+且 Csmith 生成 C 源不能直接喂给 clasp，需 C→clasp 翻译层；未伪造运行结果。
+full check-all PASS。

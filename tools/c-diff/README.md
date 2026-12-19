@@ -12,7 +12,7 @@ cd D:\_project\ClaspLanguage\clasp\tools\c-diff
 pwsh .\run.ps1
 ```
 
-比较 stdout 和退出码，当前 **83/83**。
+比较 stdout 和退出码，当前 **92/92**。
 
 ## 约定
 
@@ -121,6 +121,11 @@ pwsh .\run.ps1
 
 规范参考：WG14 N1256（C99:1999 + TC1–TC3 Committee Draft，2007-09-07）。
 该文件是公开的 WG14 草案；ISO 正式版收费。
+
+按条款查用例见 [CLAUSES.md](CLAUSES.md)。外部测试集与 Csmith 可用性说明见
+[external/README.md](external/README.md)：已移植 c-testsuite single-exec 的
+00001–00009 共 9 个基础测试；本机没有 Csmith，且 Csmith 生成 C 源，需 C→clasp
+翻译层后才能自动差分。
 
 ## 分类
 
