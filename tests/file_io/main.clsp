@@ -1,7 +1,6 @@
 package file_io;
 
 #include "std/libc.clsp"
-#include "std/file.clsp"
 
 func main() -> int {
     var fp: ref void = fopen("tests/file_io/in.txt", "r");
