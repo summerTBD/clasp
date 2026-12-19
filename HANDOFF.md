@@ -1312,3 +1312,11 @@ Windows `cm_file_read` 把 `ReadFile` 的 `ERROR_BROKEN_PIPE`/`ERROR_HANDLE_EOF`
 open_stdin/read_line/CRLF/EOF/无错、open_stdout/write_line、open_stderr；正向 84/84。
 `_1` 改用 `File.open_stdin()` 读行，Claspfile 预构建 `std/os.c` 到 `os.obj` 并链接；
 Windows 管道输入实测通过。
+
+**cm_file_read 只做一次 read（2026-12-19）**：之前 `cm_file_read` 为了填满
+`n` 字节而循环 `ReadFile`/`read`；在管道或交互式 stdin 上，第一次 `ReadFile` 只返回
+当前可用的那一行，循环会继续等剩余 8191 字节，直到 EOF/Ctrl+C，导致 `File.read_line`
+看起来“把全部行一次读进来且不实时输出”。现在 Windows 单次 `ReadFile`、POSIX 单次
+`read`（仅 EINTR 重试），返回当前可用字节（0=EOF/-1=错误）；缓冲层需要更多时再调用。
+`ERROR_BROKEN_PIPE`/`ERROR_HANDLE_EOF` 仍按 0（EOF）处理。`_1` 恢复单行 `fgets` 等价行为：
+class File 的 `read_line` 调用一次后打印并退出；管道输入实测正常。正向 84/84。

@@ -424,37 +424,32 @@ long long cm_file_read(void *h, void *buf, long long n)
     if (!h || !buf || n < 0) return -1;
     if (n == 0) return 0;
     char *p = (char *)buf;
-    long long total = 0;
 #ifdef _WIN32
-    while (total < n) {
-        long long left = n - total;
-        DWORD want = (DWORD)(left > 0x40000000LL ? 0x40000000LL : left);
-        DWORD got = 0;
-        if (!ReadFile((HANDLE)h, p + total, want, &got, NULL)) {
-            DWORD err = GetLastError();
-            /* Anonymous pipes report a closed writer as ERROR_BROKEN_PIPE
-             * instead of returning success with 0 bytes (file EOF does that). */
-            if (err == ERROR_BROKEN_PIPE || err == ERROR_HANDLE_EOF) break;
-            return total > 0 ? total : -1;
-        }
-        if (got == 0) break;
-        total += (long long)got;
+    /* One ReadFile = whatever is available now.  Do not loop until the
+     * buffer is full: on a pipe or console that would wait for EOF (Ctrl+Z /
+     * Ctrl+C) and make read_line unable to return the first line immediately.
+     * A regular file returns up to n bytes; a pipe returns the bytes currently
+     * written.  The buffer layer calls us again when it needs more. */
+    DWORD want = (DWORD)(n > 0x40000000LL ? 0x40000000LL : n);
+    DWORD got = 0;
+    if (!ReadFile((HANDLE)h, p, want, &got, NULL)) {
+        DWORD err = GetLastError();
+        /* Anonymous pipes report a closed writer as ERROR_BROKEN_PIPE
+         * instead of returning success with 0 bytes (file EOF does that). */
+        if (err == ERROR_BROKEN_PIPE || err == ERROR_HANDLE_EOF) return 0;
+        return -1;
     }
+    return (long long)got;
 #else
     int fd = cm_file_raw_fd(h);
-    while (total < n) {
-        long long left = n - total;
-        size_t want = left > 0x40000000LL ? 0x40000000u : (size_t)left;
-        ssize_t got = read(fd, p + total, want);
-        if (got < 0) {
-            if (errno == EINTR) continue;
-            return total > 0 ? total : -1;
-        }
-        if (got == 0) break;
-        total += (long long)got;
-    }
+    /* One read(): return what is available (line-buffered pipe/terminal can
+     * give less than requested); do not block waiting to fill the buffer. */
+    size_t want = n > 0x40000000LL ? 0x40000000u : (size_t)n;
+    ssize_t got;
+    do { got = read(fd, p, want); } while (got < 0 && errno == EINTR);
+    if (got < 0) return -1;
+    return (long long)got;
 #endif
-    return total;
 }
 
 long long cm_file_write(void *h, const void *buf, long long n)
