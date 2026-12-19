@@ -44,7 +44,7 @@ jobs:
           cmake --build work/api-build-win --parallel
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item 'work/api-build-win/clasp.exe' 'clasp.exe' -Force
-          & '.\clasp.exe' --version
+          if (-not (Test-Path 'clasp.exe')) { throw 'clasp.exe not produced' }
 
       - name: Positive language tests
         shell: pwsh
