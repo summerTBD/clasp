@@ -2,10 +2,11 @@
 $ErrorActionPreference = 'Continue'
 $root  = Split-Path -Parent $PSScriptRoot
 $clasp = Join-Path $root 'clasp.exe'
+if (-not (Test-Path $clasp)) { $clasp = Join-Path $root 'clasp' }
 $out   = Join-Path $PSScriptRoot 'out'
 $cases = $PSScriptRoot
 
-if (-not (Test-Path $clasp)) { Write-Host "build clasp.exe first (make)" -ForegroundColor Red; exit 2 }
+if (-not (Test-Path $clasp)) { Write-Host "build clasp first (make or tools/build-linux.sh)" -ForegroundColor Red; exit 2 }
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 
 function Normalize([string]$s) {

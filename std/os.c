@@ -229,22 +229,17 @@ int cm_dir_next(void *handle, char *name, int cap, int *is_dir)
         if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
         snprintf(name, (size_t)cap, "%s", e->d_name);
         int dir = 0;
-#ifdef DT_DIR
-        if (e->d_type == DT_DIR) dir = 1;
-        else if (e->d_type == DT_UNKNOWN) {
+        /* d_type is optional (DT_UNKNOWN/absent on some filesystems), and
+         * DT_DIR may be an enum rather than a macro under strict POSIX.
+         * Always stat the full path so directory flags are portable. */
+        size_t need = strlen(d->path) + strlen(e->d_name) + 2;
+        char *full = (char *)malloc(need);
+        if (full) {
             struct stat st;
-            size_t need = strlen(d->path) + strlen(e->d_name) + 2;
-            char *full = (char *)malloc(need);
-            if (full) {
-                snprintf(full, need, "%s/%s", d->path, e->d_name);
-                if (stat(full, &st) == 0 && S_ISDIR(st.st_mode)) dir = 1;
-                free(full);
-            }
+            snprintf(full, need, "%s/%s", d->path, e->d_name);
+            if (stat(full, &st) == 0 && S_ISDIR(st.st_mode)) dir = 1;
+            free(full);
         }
-#else
-        struct stat st;
-        if (stat(e->d_name, &st) == 0 && S_ISDIR(st.st_mode)) dir = 1;
-#endif
         *is_dir = dir;
         return 1;
     }
