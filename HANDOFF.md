@@ -1301,3 +1301,14 @@ ExternalLinkage 无初始化 GlobalVariable 声明），用于 POSIX 的 `stdin/
 并 `#define stdin/out/err __acrt_iob_func(0/1/2)`；非 Windows 用 `extern "C" var`。
 `tests/stdio_streams` 验证三个流非空及 `fprintf(stdout,...)`，正向 83/83；`_1` 恢复
 `fgets(s, n, stdin)` 在 Windows 实测输入回显通过；Easedit 70/70、claspmake_clsp 48/48。
+
+**File class 标准流（2026-12-19）**：`std/os.c` 加 `cm_file_stdin/stdout/stderr`（Windows
+GetStdHandle(STD_INPUT/OUTPUT/ERROR_HANDLE)；POSIX 返回 fd+1 编码的 0/1/2）。
+`File` 加 `owned` 标志和 `open_standard()`：`open_stdin()`/`open_stdout()`/`open_stderr()`
+使用非拥有句柄，`close()` 只释放读缓冲并清空，不关 fd 0/1/2；路径 `open()` 仍拥有句柄。
+Windows `cm_file_read` 把 `ReadFile` 的 `ERROR_BROKEN_PIPE`/`ERROR_HANDLE_EOF` 当 EOF
+（匿名管道关闭不会返回成功 0 字节）；否则管道输入在结束时 error_flag 被置位。
+`tests/file_std_streams` 用 `stdin.txt` + tests/run.ps1 的 stdin 重定向，验证
+open_stdin/read_line/CRLF/EOF/无错、open_stdout/write_line、open_stderr；正向 84/84。
+`_1` 改用 `File.open_stdin()` 读行，Claspfile 预构建 `std/os.c` 到 `os.obj` 并链接；
+Windows 管道输入实测通过。

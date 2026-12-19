@@ -21,6 +21,11 @@
  *           printf("%s\n", line.cstr());
  *       }
  *   }
+ *
+ * Standard streams (owned by the process, closed only logically):
+ *   var in: File; in.init();
+ *   if (in.open_stdin()) { defer in.close(); ... in.read_line(ref(line)) ... }
+ *   var out: File; out.init(); out.open_stdout(); out.write_line("hello");
  */
 
 #include "libc.clsp"
@@ -46,6 +51,7 @@ class File {
     eof_flag: int;
     error_flag: int;
     mode: int;
+    owned: int;       /* 1 = open() path handle; 0 = standard stream */
 
     func init(const this: ref File) -> void {
         this.handle = null;
@@ -56,6 +62,7 @@ class File {
         this.eof_flag = 0;
         this.error_flag = 0;
         this.mode = -1;
+        this.owned = 0;
     }
 
     func is_open(const this: ref File) -> bool {
@@ -72,8 +79,10 @@ class File {
 
     func close(const this: ref File) -> void {
         if (this.handle != null) {
-            var rc: int = cm_file_close(this.handle);
-            if (rc != 0) { this.error_flag = 1; }
+            if (this.owned != 0) {
+                var rc: int = cm_file_close(this.handle);
+                if (rc != 0) { this.error_flag = 1; }
+            }
             this.handle = null;
         }
         if (this.buf != null) {
@@ -85,6 +94,7 @@ class File {
         this.pos = 0;
         this.eof_flag = 0;
         this.mode = -1;
+        this.owned = 0;
     }
 
     func open(const this: ref File, const path: ref char, const mode: int) -> bool {
@@ -106,11 +116,45 @@ class File {
             return false;
         }
         this.handle = h;
+        this.owned = 1;
         if (mode == FILE_OPEN_READ) {
             this.cap = FILE_BUFFER_SIZE;
             this.buf = (ref char)malloc(this.cap);
             if (this.buf == null) {
                 cm_file_close(h);
+                this.handle = null;
+                this.cap = 0;
+                this.error_flag = 1;
+                this.mode = -1;
+                this.owned = 0;
+                return false;
+            }
+        } else {
+            this.buf = null;
+            this.cap = 0;
+        }
+        return true;
+    }
+
+    /* Attach a standard OS handle without taking ownership. */
+    func open_standard(const this: ref File, const h: ref void, const mode: int) -> bool {
+        if (this.handle != null) { this.close(); }
+        this.error_flag = 0;
+        this.eof_flag = 0;
+        this.len = 0;
+        this.pos = 0;
+        this.mode = mode;
+        this.owned = 0;
+        if (h == null) {
+            this.error_flag = 1;
+            this.mode = -1;
+            return false;
+        }
+        this.handle = h;
+        if (mode == FILE_OPEN_READ) {
+            this.cap = FILE_BUFFER_SIZE;
+            this.buf = (ref char)malloc(this.cap);
+            if (this.buf == null) {
                 this.handle = null;
                 this.cap = 0;
                 this.error_flag = 1;
@@ -122,6 +166,18 @@ class File {
             this.cap = 0;
         }
         return true;
+    }
+
+    func open_stdin(const this: ref File) -> bool {
+        return this.open_standard(cm_file_stdin(), FILE_OPEN_READ);
+    }
+
+    func open_stdout(const this: ref File) -> bool {
+        return this.open_standard(cm_file_stdout(), FILE_OPEN_WRITE);
+    }
+
+    func open_stderr(const this: ref File) -> bool {
+        return this.open_standard(cm_file_stderr(), FILE_OPEN_WRITE);
     }
 
     /* Refill the read buffer. Returns 1 if bytes are available, 0 on EOF/error. */

@@ -1,0 +1,38 @@
+package file_std_streams;
+
+#include "std/libc.clsp"
+#include "std/file.clsp"
+
+func main() -> int {
+    var input: File;
+    input.init();
+    if (input.open_stdin() == false) { printf("stdin_open=0\n"); return 1; }
+    var line: String;
+    line.init(64);
+    while (input.read_line(ref(line))) {
+        printf("in=[%s]\n", line.cstr());
+    }
+    if (input.eof()) { printf("stdin_eof=1\n"); } else { printf("stdin_eof=0\n"); }
+    if (input.had_error()) { printf("stdin_err=1\n"); } else { printf("stdin_err=0\n"); }
+    input.close();
+
+    var out: File;
+    out.init();
+    if (out.open_stdout()) {
+        out.write_line("stdout via File");
+        out.close();
+        printf("stdout_open=1\n");
+    } else {
+        printf("stdout_open=0\n");
+    }
+
+    var err: File;
+    err.init();
+    if (err.open_stderr()) {
+        err.close();
+        printf("stderr_open=1\n");
+    } else {
+        printf("stderr_open=0\n");
+    }
+    return 0;
+}

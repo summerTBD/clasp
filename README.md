@@ -170,6 +170,8 @@ python tools\cbindgen.py D:\...\raylib.h -o std\raylib_gen.clsp
   Windows `HANDLE`，自带读缓冲、`read_line`、`read_all`、`write/write_str/write_line`、
   `seek/tell/size`、EOF/error 状态；`read_file` / `write_file` 是一次性读写便利函数。
   它不包装也不重定义 libc 的 `FILE` 布局，文件路径是字节串（沿用 `std/os` 的 ANSI 路径约定）。
+  标准流用 `f.open_stdin()` / `open_stdout()` / `open_stderr()` 接入，它们是非拥有句柄，
+  `close()` 不会关闭 fd 0/1/2。
 
 ```clasp
 var f: File;

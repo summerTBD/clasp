@@ -431,6 +431,10 @@ long long cm_file_read(void *h, void *buf, long long n)
         DWORD want = (DWORD)(left > 0x40000000LL ? 0x40000000LL : left);
         DWORD got = 0;
         if (!ReadFile((HANDLE)h, p + total, want, &got, NULL)) {
+            DWORD err = GetLastError();
+            /* Anonymous pipes report a closed writer as ERROR_BROKEN_PIPE
+             * instead of returning success with 0 bytes (file EOF does that). */
+            if (err == ERROR_BROKEN_PIPE || err == ERROR_HANDLE_EOF) break;
             return total > 0 ? total : -1;
         }
         if (got == 0) break;
@@ -553,5 +557,38 @@ int cm_file_flush(void *h)
     return FlushFileBuffers((HANDLE)h) ? 0 : -1;
 #else
     return fsync(cm_file_raw_fd(h)) == 0 ? 0 : -1;
+#endif
+}
+
+/* Standard streams as raw OS handles.  Unlike fopen(stdin) these are owned by
+ * the process/runtime: File.open_stdin/out/err mark them non-owned so close()
+ * only releases the user-space read buffer and never closes fd 0/1/2. */
+void *cm_file_stdin(void)
+{
+#ifdef _WIN32
+    HANDLE h = GetStdHandle(STD_INPUT_HANDLE);
+    return (h == NULL || h == INVALID_HANDLE_VALUE) ? NULL : (void *)h;
+#else
+    return (void *)(intptr_t)(0 + 1);
+#endif
+}
+
+void *cm_file_stdout(void)
+{
+#ifdef _WIN32
+    HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
+    return (h == NULL || h == INVALID_HANDLE_VALUE) ? NULL : (void *)h;
+#else
+    return (void *)(intptr_t)(1 + 1);
+#endif
+}
+
+void *cm_file_stderr(void)
+{
+#ifdef _WIN32
+    HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
+    return (h == NULL || h == INVALID_HANDLE_VALUE) ? NULL : (void *)h;
+#else
+    return (void *)(intptr_t)(2 + 1);
 #endif
 }

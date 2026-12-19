@@ -1,0 +1,8 @@
+stdout via File
+in=[alpha]
+in=[beta]
+in=[gamma]
+stdin_eof=1
+stdin_err=0
+stdout_open=1
+stderr_open=1

@@ -61,7 +61,13 @@ Get-ChildItem $cases -Directory | Where-Object { $_.Name -notin @('out', 'inc', 
         Write-Host ("  FAIL {0} (compile)" -f $name) -ForegroundColor Red
         return
     }
-    $actual = Normalize ((& $exe | Out-String))
+    $stdinFile = Join-Path $pkg 'stdin.txt'
+    if (Test-Path -LiteralPath $stdinFile) {
+        $inputText = [IO.File]::ReadAllText($stdinFile)
+        $actual = Normalize ((($inputText | & $exe) | Out-String))
+    } else {
+        $actual = Normalize ((& $exe | Out-String))
+    }
     $expPath = Join-Path $pkg 'expect.txt'
     if (-not (Test-Path $expPath)) {
         $fail++

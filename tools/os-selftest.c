@@ -78,6 +78,8 @@ int main(void)
         ok &= check(cm_file_close(rf) == 0, "file_close_read");
     }
     ok &= check(cm_remove_file(hfile) == 0, "remove handle file");
+    ok &= check(cm_file_stdin() != NULL && cm_file_stdout() != NULL &&
+                cm_file_stderr() != NULL, "std handles");
 
     ok &= check(cm_remove_file(file) == 0, "remove");
     ok &= check(cm_path_exists(file) == 0, "after remove");

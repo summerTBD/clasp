@@ -45,4 +45,7 @@ extern "C" {
     cm_file_tell(const h: ref void) -> long;
     cm_file_size(const h: ref void) -> long;
     cm_file_flush(const h: ref void) -> int;
+    cm_file_stdin() -> ref void;
+    cm_file_stdout() -> ref void;
+    cm_file_stderr() -> ref void;
 }
