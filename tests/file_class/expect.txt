@@ -1,0 +1,19 @@
+write=1
+open=1
+size=18
+line0=[alpha] len=5
+line1=[beta] len=4
+line2=[gamma] len=5
+lines=3
+eof=1
+err=0
+bytes=97,108,112 tell=3
+rest=[ha]
+append=1
+all_len=24
+long=10000
+long_eof_line=0
+long_eof=1
+missing_open=0
+missing_err=1
+cleanup=0,0

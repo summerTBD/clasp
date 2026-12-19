@@ -162,6 +162,26 @@ extern "C" {
 python tools\cbindgen.py D:\...\raylib.h -o std\raylib_gen.clsp
 ```
 
+### 文件 I/O：两条路，各有用途
+
+- **直接 C stdio**（`std/libc.clsp`）：`FILE` 只是 `ref void` 的不透明别名（C 的 `FILE*`），
+  `fopen/fgets/fprintf/fclose` 直接按 C ABI 调用；兼容 C 库、写小工具最省事。
+- **OS 句柄封装**（`std/file.clsp`，需链接 `std/os.c`）：`class File` 直接持有 POSIX fd /
+  Windows `HANDLE`，自带读缓冲、`read_line`、`read_all`、`write/write_str/write_line`、
+  `seek/tell/size`、EOF/error 状态；`read_file` / `write_file` 是一次性读写便利函数。
+  它不包装也不重定义 libc 的 `FILE` 布局，文件路径是字节串（沿用 `std/os` 的 ANSI 路径约定）。
+
+```clasp
+var f: File;
+f.init();
+if (f.open("a.txt", FILE_OPEN_READ)) {
+    defer f.close();
+    var line: String;
+    line.init(128);
+    while (f.read_line(ref(line))) { printf("%s\n", line.cstr()); }
+}
+```
+
 ## 明确不做
 
 闭包（环境 + 逃逸分析）、异常、GC、RTTI、运算符重载、兼容 C 源码、类型代数。

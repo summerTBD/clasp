@@ -34,4 +34,15 @@ extern "C" {
      * exit code; returns -1 on spawn/wait failure. argv is NULL-terminated. */
     cm_system(const command: ref char) -> int;
     cm_spawn(const argv: ref ref char, const exit_code: ref int) -> int;
+
+    /* Raw OS file handles (fd on POSIX, HANDLE on Windows). The high-level
+     * std/file.clsp File class wraps these; C stdio FILE* is not involved. */
+    cm_file_open(const path: ref char, const mode: int) -> ref void;
+    cm_file_read(const h: ref void, const buf: ref void, const n: long) -> long;
+    cm_file_write(const h: ref void, const buf: ref void, const n: long) -> long;
+    cm_file_close(const h: ref void) -> int;
+    cm_file_seek(const h: ref void, const off: long, const whence: int) -> long;
+    cm_file_tell(const h: ref void) -> long;
+    cm_file_size(const h: ref void) -> long;
+    cm_file_flush(const h: ref void) -> int;
 }

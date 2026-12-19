@@ -1,0 +1,87 @@
+package file_class;
+
+#include "std/libc.clsp"
+#include "std/file.clsp"
+
+func main() -> int {
+    var path: ref char = "tests/out/file_class_demo.txt";
+    var content: ref char = "alpha\r\nbeta\ngamma\n";
+    var ok: bool = write_file(path, content);
+    if (ok) { printf("write=1\n"); } else { printf("write=0\n"); }
+
+    var f: File;
+    f.init();
+    if (f.open(path, FILE_OPEN_READ)) { printf("open=1\n"); } else { printf("open=0\n"); }
+    printf("size=%ld\n", f.size());
+
+    var line: String;
+    line.init(128);
+    var n: int = 0;
+    while (f.read_line(ref(line))) {
+        printf("line%d=[%s] len=%ld\n", n, line.cstr(), line.len());
+        n += 1;
+    }
+    printf("lines=%d\n", n);
+    if (f.eof()) { printf("eof=1\n"); } else { printf("eof=0\n"); }
+    if (f.had_error()) { printf("err=1\n"); } else { printf("err=0\n"); }
+
+    f.seek(0, FILE_SEEK_SET);
+    var b0: int = f.read_byte();
+    var b1: int = f.read_byte();
+    var b2: int = f.read_byte();
+    printf("bytes=%d,%d,%d tell=%ld\n", b0, b1, b2, f.tell());
+    f.read_line(ref(line));
+    printf("rest=[%s]\n", line.cstr());
+    f.close();
+
+    var a: File;
+    a.init();
+    if (a.open(path, FILE_OPEN_APPEND)) {
+        if (a.write_line("delta")) { printf("append=1\n"); } else { printf("append=0\n"); }
+        a.flush();
+        a.close();
+    } else {
+        printf("append=0\n");
+    }
+
+    var all: String;
+    all.init(64);
+    if (read_file(path, ref(all))) {
+        printf("all_len=%ld\n", all.len());
+    } else {
+        printf("read_all=0\n");
+    }
+
+    var longpath: ref char = "tests/out/file_class_long.txt";
+    var lf: File;
+    lf.init();
+    if (lf.open(longpath, FILE_OPEN_WRITE)) {
+        var i: int = 0;
+        while (i < 10000) { lf.write("x", 1); i += 1; }
+        lf.write_line("");
+        lf.close();
+    }
+    var lr: File;
+    lr.init();
+    if (lr.open(longpath, FILE_OPEN_READ)) {
+        if (lr.read_line(ref(line))) {
+            printf("long=%ld\n", line.len());
+        }
+        var eof_line: bool = lr.read_line(ref(line));
+        if (eof_line) { printf("long_eof_line=1\n"); } else { printf("long_eof_line=0\n"); }
+        if (lr.eof()) { printf("long_eof=1\n"); } else { printf("long_eof=0\n"); }
+        lr.close();
+    }
+
+    var bad: File;
+    bad.init();
+    if (bad.open("tests/out/file_class_missing.txt", FILE_OPEN_READ)) {
+        printf("missing_open=1\n");
+    } else {
+        printf("missing_open=0\n");
+    }
+    if (bad.had_error()) { printf("missing_err=1\n"); } else { printf("missing_err=0\n"); }
+
+    printf("cleanup=%d,%d\n", cm_remove_file(path), cm_remove_file(longpath));
+    return 0;
+}

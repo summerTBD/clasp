@@ -1,4 +1,303 @@
 #pragma once
-/* std/file.clsp —— 兼容头：文件 I/O 声明已统一到 std/libc.clsp。
- * 新代码只需 #include "std/libc.clsp"；旧代码继续包含本文件也能用。 */
+/* std/file.clsp —— 高层文件 I/O，直接持有 OS 句柄（POSIX fd / Windows HANDLE）。
+ *
+ * 这不是对 C stdio 的 class 包装：C 的 FILE/fopen/fgets 仍在 std/libc.clsp 里，
+ * 按 C ABI 直接调用更舒服时就继续用它们。需要自动缓冲、按行读、EOF/error 状态、
+ * 逻辑 seek/tell 和统一生命周期时，用这里的 File。
+ *
+ * 底层原语在 std/os.c（cm_file_*），不经过 FILE*：
+ *   - POSIX  : open/read/write/lseek/fstat/fsync/close
+ *   - Windows: CreateFileA/ReadFile/WriteFile/SetFilePointerEx/GetFileSizeEx/FlushFileBuffers/CloseHandle
+ * 所以和 libc stdio 的 FILE 布局、CRT 版本完全无关。
+ *
+ * 典型用法：
+ *   var f: File;
+ *   f.init();
+ *   if (f.open("a.txt", FILE_OPEN_READ)) {
+ *       defer f.close();
+ *       var line: String;
+ *       line.init(128);
+ *       while (f.read_line(ref(line))) {
+ *           printf("%s\n", line.cstr());
+ *       }
+ *   }
+ */
+
 #include "libc.clsp"
+#include "os.clsp"
+#include "string.clsp"
+
+constexpr FILE_OPEN_READ   = 0;   /* 打开已存在文件读 */
+constexpr FILE_OPEN_WRITE  = 1;   /* 创建/截断后写 */
+constexpr FILE_OPEN_APPEND = 2;   /* 创建/打开并定位到末尾追加 */
+
+constexpr FILE_SEEK_SET = 0;
+constexpr FILE_SEEK_CUR = 1;
+constexpr FILE_SEEK_END = 2;
+
+constexpr FILE_BUFFER_SIZE = 8192;
+
+class File {
+    handle: ref void;
+    buf: ref char;
+    cap: long;
+    len: long;
+    pos: long;
+    eof_flag: int;
+    error_flag: int;
+    mode: int;
+
+    func init(const this: ref File) -> void {
+        this.handle = null;
+        this.buf = null;
+        this.cap = 0;
+        this.len = 0;
+        this.pos = 0;
+        this.eof_flag = 0;
+        this.error_flag = 0;
+        this.mode = -1;
+    }
+
+    func is_open(const this: ref File) -> bool {
+        return this.handle != null;
+    }
+
+    func eof(const this: ref File) -> bool {
+        return this.eof_flag != 0;
+    }
+
+    func had_error(const this: ref File) -> bool {
+        return this.error_flag != 0;
+    }
+
+    func close(const this: ref File) -> void {
+        if (this.handle != null) {
+            var rc: int = cm_file_close(this.handle);
+            if (rc != 0) { this.error_flag = 1; }
+            this.handle = null;
+        }
+        if (this.buf != null) {
+            free(this.buf);
+            this.buf = null;
+        }
+        this.cap = 0;
+        this.len = 0;
+        this.pos = 0;
+        this.eof_flag = 0;
+        this.mode = -1;
+    }
+
+    func open(const this: ref File, const path: ref char, const mode: int) -> bool {
+        if (this.handle != null) { this.close(); }
+        this.error_flag = 0;
+        this.eof_flag = 0;
+        this.len = 0;
+        this.pos = 0;
+        this.mode = mode;
+        if (mode < FILE_OPEN_READ || mode > FILE_OPEN_APPEND) {
+            this.error_flag = 1;
+            this.mode = -1;
+            return false;
+        }
+        var h: ref void = cm_file_open(path, mode);
+        if (h == null) {
+            this.error_flag = 1;
+            this.mode = -1;
+            return false;
+        }
+        this.handle = h;
+        if (mode == FILE_OPEN_READ) {
+            this.cap = FILE_BUFFER_SIZE;
+            this.buf = (ref char)malloc(this.cap);
+            if (this.buf == null) {
+                cm_file_close(h);
+                this.handle = null;
+                this.cap = 0;
+                this.error_flag = 1;
+                this.mode = -1;
+                return false;
+            }
+        } else {
+            this.buf = null;
+            this.cap = 0;
+        }
+        return true;
+    }
+
+    /* Refill the read buffer. Returns 1 if bytes are available, 0 on EOF/error. */
+    func fill_buf(const this: ref File) -> int {
+        if (this.handle == null || this.buf == null) { return 0; }
+        if (this.error_flag != 0 || this.eof_flag != 0) { return 0; }
+        var n: long = cm_file_read(this.handle, (ref void)this.buf, this.cap);
+        if (n < 0) {
+            this.error_flag = 1;
+            return 0;
+        }
+        if (n == 0) {
+            this.eof_flag = 1;
+            return 0;
+        }
+        this.len = n;
+        this.pos = 0;
+        return 1;
+    }
+
+    /* Next byte 0..255, or -1 at EOF/error. */
+    func read_byte(const this: ref File) -> int {
+        if (this.handle == null) { return -1; }
+        if (this.pos >= this.len) {
+            if (this.fill_buf() == 0) { return -1; }
+        }
+        var b: int = (int)(byte)this.buf[this.pos];
+        this.pos += 1;
+        return b;
+    }
+
+    /* Read to EOF, appending to out (out is cleared first). */
+    func read_all(const this: ref File, var out: ref String) -> bool {
+        out.clear();
+        if (this.handle == null || this.mode != FILE_OPEN_READ || this.buf == null) {
+            this.error_flag = 1;
+            return false;
+        }
+        while (true) {
+            if (this.pos < this.len) {
+                out.append_bytes(this.buf + this.pos, this.len - this.pos);
+                this.pos = this.len;
+            }
+            if (this.fill_buf() == 0) { break; }
+        }
+        return this.error_flag == 0;
+    }
+
+    /* Read one line without the trailing '\n' (and without a preceding '\r').
+     * Returns true for a line (including an empty line); false only at EOF
+     * with no characters or on error. The final line without a newline still
+     * returns true. */
+    func read_line(const this: ref File, var line: ref String) -> bool {
+        line.clear();
+        if (this.handle == null || this.mode != FILE_OPEN_READ || this.buf == null) {
+            this.error_flag = 1;
+            return false;
+        }
+        var got: bool = false;
+        while (true) {
+            var c: int = this.read_byte();
+            if (c < 0) {
+                if (this.error_flag != 0) { return false; }
+                return got;
+            }
+            got = true;
+            if (c == 10) {
+                if (line.len() > 0 && line.cstr()[line.len() - 1] == '\r') {
+                    line.truncate(line.len() - 1);
+                }
+                return true;
+            }
+            line.append_char((char)c);
+        }
+    }
+
+    /* Write n bytes; handles partial OS writes. No user-space write buffer. */
+    func write(const this: ref File, const data: ref char, const n: long) -> bool {
+        if (this.handle == null || this.mode == FILE_OPEN_READ) {
+            this.error_flag = 1;
+            return false;
+        }
+        if (n < 0) {
+            this.error_flag = 1;
+            return false;
+        }
+        var done: long = 0;
+        while (done < n) {
+            var rc: long = cm_file_write(this.handle, (ref void)(data + done), n - done);
+            if (rc <= 0) {
+                this.error_flag = 1;
+                return false;
+            }
+            done += rc;
+        }
+        return true;
+    }
+
+    func write_str(const this: ref File, const s: ref char) -> bool {
+        return this.write(s, strlen(s));
+    }
+
+    func write_line(const this: ref File, const s: ref char) -> bool {
+        if (this.write_str(s) == false) { return false; }
+        return this.write("\n", 1);
+    }
+
+    func flush(const this: ref File) -> bool {
+        if (this.handle == null || this.mode == FILE_OPEN_READ) {
+            this.error_flag = 1;
+            return false;
+        }
+        if (cm_file_flush(this.handle) != 0) {
+            this.error_flag = 1;
+            return false;
+        }
+        return true;
+    }
+
+    func seek(const this: ref File, const off: long, const whence: int) -> bool {
+        if (this.handle == null) {
+            this.error_flag = 1;
+            return false;
+        }
+        var adjusted: long = off;
+        if (whence == FILE_SEEK_CUR) {
+            adjusted = off - (this.len - this.pos);
+        }
+        var rc: long = cm_file_seek(this.handle, adjusted, whence);
+        if (rc < 0) {
+            this.error_flag = 1;
+            return false;
+        }
+        this.len = 0;
+        this.pos = 0;
+        this.eof_flag = 0;
+        return true;
+    }
+
+    func tell(const this: ref File) -> long {
+        if (this.handle == null) { return -1; }
+        var p: long = cm_file_tell(this.handle);
+        if (p < 0) {
+            this.error_flag = 1;
+            return -1;
+        }
+        return p - (this.len - this.pos);
+    }
+
+    func size(const this: ref File) -> long {
+        if (this.handle == null) { return -1; }
+        var s: long = cm_file_size(this.handle);
+        if (s < 0) {
+            this.error_flag = 1;
+            return -1;
+        }
+        return s;
+    }
+}
+
+/* Convenience wrappers; File remains available for streaming/line reads. */
+func read_file(const path: ref char, var out: ref String) -> bool {
+    var f: File;
+    f.init();
+    if (f.open(path, FILE_OPEN_READ) == false) { return false; }
+    var ok: bool = f.read_all(out);
+    f.close();
+    return ok;
+}
+
+func write_file(const path: ref char, const data: ref char) -> bool {
+    var f: File;
+    f.init();
+    if (f.open(path, FILE_OPEN_WRITE) == false) { return false; }
+    var ok: bool = f.write_str(data);
+    if (ok) { ok = f.flush(); }
+    f.close();
+    return ok;
+}

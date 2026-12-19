@@ -1264,3 +1264,18 @@ CRT/libc 私有类型，版本/平台相关）；`std/libc.clsp` 用 `alias FILE
 `FILE*` 是不透明指针，文件 I/O 声明统一使用 `FILE`（ABI 与 `ref void` 相同）。
 `tests/file_io` 只包含 `std/libc.clsp` 也能用 `fgets`；正向 81/81、Easedit 70/70、
 claspmake_clsp 自有 48/48、兼容 53/53。
+
+**高层 File 用 OS 句柄而不是包装 FILE（2026-12-19）**：按需求，`std/libc.clsp` 保留
+C stdio 的 `FILE/fopen/fgets` 直接绑定（不透明 `FILE = ref void`）；新增另一条路
+`std/file.clsp` 的 `class File`，底层直接持有 OS 句柄：`std/os.c` 新增 `cm_file_open`/
+`cm_file_read`/`cm_file_write`/`cm_file_close`/`cm_file_seek`/`cm_file_tell`/
+`cm_file_size`/`cm_file_flush`。Windows 用 `CreateFileA/ReadFile/WriteFile/SetFilePointerEx/
+GetFileSizeEx/FlushFileBuffers/CloseHandle`，POSIX 用 `open/read/write/lseek/fstat/fsync/close`
+（fd 编码为 fd+1 以保留 NULL 为失败值）。`File` 提供读缓冲（8KB）、`read_byte`/`read_line`
+（去 LF/CRLF、长行拼接、EOF 最后无换行行）、`read_all`、`write`/`write_str`/`write_line`、
+`seek`（考虑未消费缓冲的逻辑位置）/`tell`/`size`/`flush`/`close`、EOF/error 状态；
+便利函数 `read_file`/`write_file`。`tests/file_class`（stub.c include `std/os.c`）覆盖
+写/追加/读行/长行/seek/tell/size/缺失文件错误，正向现为 82/82；`tools/os-selftest.c`
+也覆盖纯 C 的 OS 文件句柄读写/seek/EOF。claspmake_clsp 自有 48/48、兼容 53/53。
+EOF/错误语义：`open` 返回 bool，失败置 error_flag；`read_line` 只在 EOF 无字符或错误时
+false；`write` 不设用户态写缓冲，`flush` 调 OS flush。

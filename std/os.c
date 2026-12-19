@@ -23,12 +23,14 @@
 #else
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -355,5 +357,201 @@ int cm_spawn(const char *const *argv, int *exit_code)
     else if (WIFSIGNALED(status)) *exit_code = 128 + WTERMSIG(status);
     else *exit_code = status;
     return 0;
+#endif
+}
+
+/* ---- raw OS file handles (no C stdio FILE involved) ---------------------
+ * The high-level std/file.clsp File class owns one of these opaque handles
+ * and adds buffering, line splitting, EOF/error state and seek bookkeeping.
+ * mode: 0 = read existing, 1 = write (create/truncate), 2 = append (create).
+ * whence: 0 = set, 1 = current, 2 = end. Returns <0 on error. */
+
+void *cm_file_open(const char *path, int mode)
+{
+    if (!path || !*path) { errno = EINVAL; return NULL; }
+#ifdef _WIN32
+    DWORD access;
+    DWORD disposition;
+    if (mode == 0) {
+        access = GENERIC_READ;
+        disposition = OPEN_EXISTING;
+    } else if (mode == 1) {
+        access = GENERIC_WRITE;
+        disposition = CREATE_ALWAYS;
+    } else if (mode == 2) {
+        access = GENERIC_WRITE;
+        disposition = OPEN_ALWAYS;
+    } else {
+        errno = EINVAL;
+        return NULL;
+    }
+    HANDLE h = CreateFileA(path, access,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           NULL, disposition, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE) return NULL;
+    if (mode == 2) {
+        LARGE_INTEGER zero;
+        zero.QuadPart = 0;
+        SetFilePointerEx(h, zero, NULL, FILE_END);
+    }
+    return (void *)h;
+#else
+    int flags;
+    if (mode == 0) flags = O_RDONLY;
+    else if (mode == 1) flags = O_WRONLY | O_CREAT | O_TRUNC;
+    else if (mode == 2) flags = O_WRONLY | O_CREAT | O_APPEND;
+    else { errno = EINVAL; return NULL; }
+    int fd;
+    do { fd = open(path, flags, 0644); } while (fd < 0 && errno == EINTR);
+    if (fd < 0) return NULL;
+    /* fd 0 is a valid descriptor, so encode fd+1 to reserve NULL for errors. */
+    return (void *)(intptr_t)(fd + 1);
+#endif
+}
+
+static int cm_file_raw_fd(const void *h)
+{
+#ifdef _WIN32
+    (void)h;
+    return -1;
+#else
+    return (int)((intptr_t)h) - 1;
+#endif
+}
+
+long long cm_file_read(void *h, void *buf, long long n)
+{
+    if (!h || !buf || n < 0) return -1;
+    if (n == 0) return 0;
+    char *p = (char *)buf;
+    long long total = 0;
+#ifdef _WIN32
+    while (total < n) {
+        long long left = n - total;
+        DWORD want = (DWORD)(left > 0x40000000LL ? 0x40000000LL : left);
+        DWORD got = 0;
+        if (!ReadFile((HANDLE)h, p + total, want, &got, NULL)) {
+            return total > 0 ? total : -1;
+        }
+        if (got == 0) break;
+        total += (long long)got;
+    }
+#else
+    int fd = cm_file_raw_fd(h);
+    while (total < n) {
+        long long left = n - total;
+        size_t want = left > 0x40000000LL ? 0x40000000u : (size_t)left;
+        ssize_t got = read(fd, p + total, want);
+        if (got < 0) {
+            if (errno == EINTR) continue;
+            return total > 0 ? total : -1;
+        }
+        if (got == 0) break;
+        total += (long long)got;
+    }
+#endif
+    return total;
+}
+
+long long cm_file_write(void *h, const void *buf, long long n)
+{
+    if (!h || !buf || n < 0) return -1;
+    if (n == 0) return 0;
+    const char *p = (const char *)buf;
+    long long total = 0;
+#ifdef _WIN32
+    while (total < n) {
+        long long left = n - total;
+        DWORD want = (DWORD)(left > 0x40000000LL ? 0x40000000LL : left);
+        DWORD wrote = 0;
+        if (!WriteFile((HANDLE)h, p + total, want, &wrote, NULL)) {
+            return total > 0 ? total : -1;
+        }
+        if (wrote == 0) return total > 0 ? total : -1;
+        total += (long long)wrote;
+    }
+#else
+    int fd = cm_file_raw_fd(h);
+    while (total < n) {
+        long long left = n - total;
+        size_t want = left > 0x40000000LL ? 0x40000000u : (size_t)left;
+        ssize_t wrote = write(fd, p + total, want);
+        if (wrote < 0) {
+            if (errno == EINTR) continue;
+            return total > 0 ? total : -1;
+        }
+        if (wrote == 0) return total > 0 ? total : -1;
+        total += (long long)wrote;
+    }
+#endif
+    return total;
+}
+
+int cm_file_close(void *h)
+{
+    if (!h) return -1;
+#ifdef _WIN32
+    return CloseHandle((HANDLE)h) ? 0 : -1;
+#else
+    int fd = cm_file_raw_fd(h);
+    int rc;
+    do { rc = close(fd); } while (rc < 0 && errno == EINTR);
+    return rc == 0 ? 0 : -1;
+#endif
+}
+
+long long cm_file_seek(void *h, long long off, int whence)
+{
+    if (!h) return -1;
+#ifdef _WIN32
+    DWORD method;
+    if (whence == 0) method = FILE_BEGIN;
+    else if (whence == 1) method = FILE_CURRENT;
+    else if (whence == 2) method = FILE_END;
+    else { errno = EINVAL; return -1; }
+    LARGE_INTEGER dist;
+    dist.QuadPart = off;
+    LARGE_INTEGER pos;
+    if (!SetFilePointerEx((HANDLE)h, dist, &pos, method)) return -1;
+    return (long long)pos.QuadPart;
+#else
+    int fd = cm_file_raw_fd(h);
+    int w;
+    if (whence == 0) w = SEEK_SET;
+    else if (whence == 1) w = SEEK_CUR;
+    else if (whence == 2) w = SEEK_END;
+    else { errno = EINVAL; return -1; }
+    off_t rc;
+    do { rc = lseek(fd, (off_t)off, w); } while (rc < 0 && errno == EINTR);
+    return rc < 0 ? -1 : (long long)rc;
+#endif
+}
+
+long long cm_file_tell(void *h)
+{
+    return cm_file_seek(h, 0, 1);
+}
+
+long long cm_file_size(void *h)
+{
+    if (!h) return -1;
+#ifdef _WIN32
+    LARGE_INTEGER sz;
+    if (!GetFileSizeEx((HANDLE)h, &sz)) return -1;
+    return (long long)sz.QuadPart;
+#else
+    struct stat st;
+    if (fstat(cm_file_raw_fd(h), &st) != 0) return -1;
+    return (long long)st.st_size;
+#endif
+}
+
+int cm_file_flush(void *h)
+{
+    if (!h) return -1;
+#ifdef _WIN32
+    return FlushFileBuffers((HANDLE)h) ? 0 : -1;
+#else
+    return fsync(cm_file_raw_fd(h)) == 0 ? 0 : -1;
 #endif
 }

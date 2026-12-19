@@ -47,6 +47,38 @@ int main(void)
 #endif
     int code = -1;
     ok &= check(cm_spawn(argv, &code) == 0 && code == 5, "spawn");
+
+    /* Raw OS file handle shim (no stdio FILE involved). */
+    const char *hfile = "work/os_selftest/a/b/handle.txt";
+    void *wf = cm_file_open(hfile, 1);
+    ok &= check(wf != NULL, "file_open_write");
+    if (wf) {
+        ok &= check(cm_file_write(wf, "alpha\n", 6) == 6, "file_write");
+        ok &= check(cm_file_flush(wf) == 0, "file_flush");
+        ok &= check(cm_file_size(wf) == 6, "file_size");
+        ok &= check(cm_file_close(wf) == 0, "file_close");
+    }
+    void *af = cm_file_open(hfile, 2);
+    ok &= check(af != NULL, "file_open_append");
+    if (af) {
+        ok &= check(cm_file_write(af, "beta\n", 5) == 5, "file_append");
+        ok &= check(cm_file_close(af) == 0, "file_close_append");
+    }
+    void *rf = cm_file_open(hfile, 0);
+    ok &= check(rf != NULL, "file_open_read");
+    if (rf) {
+        char hbuf[16];
+        memset(hbuf, 0, sizeof hbuf);
+        ok &= check(cm_file_read(rf, hbuf, 4) == 4, "file_read");
+        ok &= check(memcmp(hbuf, "alph", 4) == 0, "file_read_data");
+        ok &= check(cm_file_tell(rf) == 4, "file_tell");
+        ok &= check(cm_file_seek(rf, 6, 0) == 6, "file_seek_set");
+        ok &= check(cm_file_seek(rf, 0, 2) == 11, "file_seek_end");
+        ok &= check(cm_file_read(rf, hbuf, 1) == 0, "file_read_eof");
+        ok &= check(cm_file_close(rf) == 0, "file_close_read");
+    }
+    ok &= check(cm_remove_file(hfile) == 0, "remove handle file");
+
     ok &= check(cm_remove_file(file) == 0, "remove");
     ok &= check(cm_path_exists(file) == 0, "after remove");
     if (ok) printf("OS-SELFTEST OK\n");
