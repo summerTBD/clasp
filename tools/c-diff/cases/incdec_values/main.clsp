@@ -1,0 +1,22 @@
+package c_diff_incdec_values;
+#include "std/libc.clsp"
+func main() -> int {
+    var i: int = 5;
+    var a: int = i++;
+    var b: int = ++i;
+    var c: int = i--;
+    var d: int = --i;
+    printf("%d %d %d %d %d\n", i, a, b, c, d);
+
+    var arr: int[3] = {10, 20, 30};
+    var k: int = 0;
+    arr[k++] = 7;
+    printf("%d %d %d %d\n", arr[0], arr[1], arr[2], k);
+
+    var p: ref int = arr;
+    var old: int = *p++;
+    var next: int = *p;
+    --p;
+    printf("%d %d %d\n", old, next, *p);
+    return 0;
+}

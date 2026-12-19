@@ -12,7 +12,7 @@ cd D:\_project\ClaspLanguage\clasp\tools\c-diff
 pwsh .\run.ps1
 ```
 
-比较 stdout 和退出码，当前 **67/67**。
+比较 stdout 和退出码，当前 **69/69**。
 
 ## 约定
 
@@ -88,6 +88,9 @@ pwsh .\run.ps1
   - `preprocessor_conditionals`：#if/#ifdef/#else/#undef；
   - `stdio_file_io`：fopen/fwrite/fseek/fread/fclose/remove；
   - `volatile_qualifier`：volatile 读写。
+- 自增/`sizeof` 补充批：
+  - `incdec_values`（6.5.2.4/6.5.3.1）：前置/后置 ++/--、数组下标副作用、指针后置 ++；
+  - `sizeof_expressions`（6.5.3.4/6.5.15）：数组元素、成员、表达式、三目类型提升后的 sizeof。
 
 规范参考：WG14 N1256（C99:1999 + TC1–TC3 Committee Draft，2007-09-07）。
 该文件是公开的 WG14 草案；ISO 正式版收费。

@@ -2256,7 +2256,10 @@ static Node *bin_int(Node *l, Node *r, int kind, const char *op)
     if (!is_int(l->ty) || !is_int(r->ty))
         type_err(l->line, "'%s' requires integer operands, got %s and %s", op, type_name(l->ty),
                  type_name(r->ty));
-    Node *x = new_node(kind, l->ty);
+    Type *rt = (kind == ND_SHL || kind == ND_SHR)
+        ? type_promote_int(l->ty)
+        : type_usual_arith_int(l->ty, r->ty);
+    Node *x = new_node(kind, rt);
     x->lhs = l;
     x->rhs = r;
     return x;
@@ -2396,10 +2399,18 @@ static Node *cond_expr(void)
     n->then = expr();
     expect(":");
     n->els = cond_expr();
-    if (!type_eq(n->then->ty, n->els->ty) && !(is_int(n->then->ty) && is_int(n->els->ty)))
-        type_err(n->line, "?: branches have different types: %s and %s",
-                 type_name(n->then->ty), type_name(n->els->ty));
-    n->ty = n->then->ty;
+    if (is_int(n->then->ty) && is_int(n->els->ty)) {
+        n->ty = type_usual_arith_int(n->then->ty, n->els->ty);
+    } else if (n->then->ty->kind == TY_F64 || n->els->ty->kind == TY_F64) {
+        n->ty = &ty_f64;
+    } else if (n->then->ty->kind == TY_F32 || n->els->ty->kind == TY_F32) {
+        n->ty = &ty_f32;
+    } else {
+        if (!type_eq(n->then->ty, n->els->ty))
+            type_err(n->line, "?: branches have different types: %s and %s",
+                     type_name(n->then->ty), type_name(n->els->ty));
+        n->ty = n->then->ty;
+    }
     return n;
 }
 

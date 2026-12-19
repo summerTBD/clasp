@@ -470,6 +470,19 @@ static CirVal cir_expr(CirCtx &c, Node *n)
         CirVal addr = cir_addr(c, n->lhs);
         Type *t = n->lhs->ty;
         CirVal old = cir_loadptr(c, addr, t);
+        if (t->kind == TY_PTR || t->kind == TY_ARRAY) {
+            Type *et = t->base;
+            CirVal idx = cir_num(c, n->kind == ND_POSTINC ? 1 : -1, &ty_i64);
+            CirVal nw = cir_newval(*c.f, t);
+            CirInstr &g = cir_emit(*c.b, CI_GEP);
+            g.dst = nw;
+            g.a = old;
+            g.b = idx;
+            g.gep_ty = et;
+            g.index = -2;
+            cir_storep(c, addr, nw);
+            return old;
+        }
         CirVal one = cir_num(c, 1, t);
         CirVal nw = cir_newval(*c.f, t);
         CirInstr &b = cir_emit(*c.b, CI_BINOP);

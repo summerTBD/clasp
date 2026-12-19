@@ -1098,3 +1098,9 @@ designated_array_init、goto_label、pointer_to_array_multidim、
 string_literal_array_init。修复二维数组声明顺序（`int a[2][3]` 应为 2 个
 int[3]；之前 parser 顺序反了，`sizeof(a[0])` 得到 8 而非 12），统一用
 parse_array_suffix 从最右维构造。full check-all PASS，Easedit 35/35。
+
+**任务看板首项：++/-- 与 sizeof（2026-12-19）**：新增 incdec_values、
+sizeof_expressions；C-diff 67→69/69。修复：CIR 指针后置 ++/-- 走 GEP 而非
+pointer+pointer；三目表达式结果类型按 C99 整数提升/usual arithmetic
+conversions 选择；整数二元表达式 AST 结果类型也按 promoted/common type
+设置（sizeof 不再采用左操作数的窄类型）。full check-all PASS。

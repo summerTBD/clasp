@@ -1,0 +1,16 @@
+package c_diff_sizeof_expressions;
+#include "std/libc.clsp"
+struct S { a: int; b: char[3]; }
+func main() -> int {
+    var a: int[5];
+    var i: int = 0;
+    var s: S;
+    printf("%d %d %d %d %d\n",
+        (int)sizeof(a), (int)sizeof(a[0]), (int)sizeof(s),
+        (int)sizeof(s.b), (int)sizeof(i++));
+    printf("%d %d %d %d\n", i,
+        (int)sizeof((char)1 + (char)2),
+        (int)sizeof(1 ? (char)1 : (int)2),
+        (int)sizeof(1 ? (short)1 : (char)2));
+    return 0;
+}
