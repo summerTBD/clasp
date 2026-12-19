@@ -13,6 +13,8 @@ $hostIsWindows = [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatfo
     [System.Runtime.InteropServices.OSPlatform]::Windows)
 $oracleTarget = @()
 if ($hostIsWindows) { $oracleTarget = @('--target=x86_64-pc-windows-msvc') }
+$oracleLibs = @()
+if (-not $hostIsWindows) { $oracleLibs = @('-lm') }
 $failed = @()
 $total = 0
 foreach ($caseDir in Get-ChildItem $cases -Directory | Sort-Object Name) {
@@ -23,7 +25,7 @@ foreach ($caseDir in Get-ChildItem $cases -Directory | Sort-Object Name) {
     $total++
     $cExe = Join-Path $out "${name}_c.exe"
     $claspOut = Join-Path $out "${name}_clasp.exe"
-    & $clang @oracleTarget -std=c99 -O0 $cSrc -o $cExe 2>&1 | Out-Null
+    & $clang @oracleTarget -std=c99 -O0 $cSrc -o $cExe @oracleLibs 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) { $failed += "${name}: C reference compile failed"; continue }
     $env:CLASP_CLANG = $clang
     Push-Location $repo
