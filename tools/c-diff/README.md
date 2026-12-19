@@ -12,7 +12,7 @@ cd D:\_project\ClaspLanguage\clasp\tools\c-diff
 pwsh .\run.ps1
 ```
 
-比较 stdout 和退出码，当前 **73/73**。
+比较 stdout 和退出码，当前 **75/75**。
 
 ## 约定
 
@@ -35,6 +35,7 @@ pwsh .\run.ps1
   - `goto` / label；
   - pointer-to-array 声明：`ref int[3]`；
   - 字符串字面量直接初始化 char 数组：`char s[8] = "abc"`。
+  - 嵌套 designated initializer：`.in = {.x=1}`（单层 struct 的 `.field=value` 支持）。
 - **语言差异（不是 bug）**：clasp 的枚举是 scoped enum，成员写 `Color.RED`；
   C99 的枚举常量在包围作用域中。clasp 用 `alias Name = Type;` 取代 C 的
   `typedef` 语法；`typedef_basic` 用等价语义验证了基本别名和指针别名。
@@ -101,6 +102,9 @@ pwsh .\run.ps1
 - 枚举/别名补充批：
   - `enum_values`（6.7.2.2）：枚举显式值、隐式递增、枚举变量；
   - `typedef_basic`（6.7.7）：基本类型别名、指针别名。
+- 初始化补充批：
+  - `struct_init_partial`（6.7.8）：designated struct 成员、未指定成员归零；
+  - `union_init`（6.7.8）：union designated 初始化，整数与字节视图按小端目标比较。
 
 规范参考：WG14 N1256（C99:1999 + TC1–TC3 Committee Draft，2007-09-07）。
 该文件是公开的 WG14 草案；ISO 正式版收费。

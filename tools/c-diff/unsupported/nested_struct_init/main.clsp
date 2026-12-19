@@ -1,0 +1,11 @@
+package c_diff_nested_struct_init;
+#include "std/libc.clsp"
+
+struct I { x: int; y: int; }
+struct O { in: I; z: int; }
+
+func main() -> int {
+    var o: O = {.in = {.x = 1, .y = 2}, .z = 3};
+    printf("%d %d %d\n", o.in.x, o.in.y, o.z);
+    return 0;
+}

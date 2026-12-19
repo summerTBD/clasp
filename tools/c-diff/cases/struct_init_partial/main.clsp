@@ -1,0 +1,10 @@
+package c_diff_struct_init_partial;
+#include "std/libc.clsp"
+
+struct S { a: int; b: int; c: int; }
+
+func main() -> int {
+    var s: S = {.b = 7};
+    printf("%d %d %d\n", s.a, s.b, s.c);
+    return 0;
+}

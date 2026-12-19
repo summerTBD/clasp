@@ -1117,3 +1117,8 @@ full check-all PASS；无新增编译器修复。
 C-diff 73/73，full check-all PASS。确认 clasp 的 enum 是 scoped（`Color.RED`）
 而 C99 枚举常量是所在作用域的普通标识符；clasp 用 `alias` 取代 C 的 typedef
 语法。基本值和别名语义一致，差异按语言语法记录，不当作 C99 bug。
+
+**任务看板重建：struct/union 初始化（2026-12-19）**：原任务被系统归档且无改动，
+重建 t-mxtx4ud8-zu1l2d。新增 struct_init_partial、union_init，均 PASS；
+nested_struct_init（嵌套指定初始化）报 unexpected '{'，归入 unsupported。
+C-diff 75/75，full check-all PASS。未修改编译器。

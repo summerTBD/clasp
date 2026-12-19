@@ -1,0 +1,10 @@
+package c_diff_union_init;
+#include "std/libc.clsp"
+
+union U { i: int; b: byte[4]; }
+
+func main() -> int {
+    var u: U = {.i = 0x01020304};
+    printf("%d %d %d\n", u.i, (int)u.b[0], (int)u.b[3]);
+    return 0;
+}
