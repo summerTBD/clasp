@@ -21,8 +21,9 @@ function Collapse([string]$s) {
 
 $compilers = @()
 $clasp = Join-Path $root 'clasp.exe'
+if (-not (Test-Path $clasp)) { $clasp = Join-Path $root 'clasp' }
 if (-not (Test-Path $clasp)) {
-    Write-Host "build clasp.exe first (make)" -ForegroundColor Red
+    Write-Host "build clasp first (make or tools/build-linux.sh)" -ForegroundColor Red
     exit 2
 }
 if (-not $env:CLASP_CLANG) {

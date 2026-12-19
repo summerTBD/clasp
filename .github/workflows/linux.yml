@@ -41,6 +41,11 @@ jobs:
           CLASP_CLANG: /usr/lib/llvm-23/bin/clang
         run: pwsh -NoProfile -File tests/run.ps1
 
+      - name: Negative diagnostics tests
+        env:
+          CLASP_CLANG: /usr/lib/llvm-23/bin/clang
+        run: pwsh -NoProfile -File tests/run-negative.ps1
+
       - name: C99 differential tests
         env:
           CLASP_CLANG: /usr/lib/llvm-23/bin/clang
