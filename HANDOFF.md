@@ -1132,3 +1132,6 @@ C-diff 75/75，full check-all PASS。未修改编译器。
 strto_conversions、snprintf_format、math_extended，均 PASS；C-diff 81/81，
 full check-all PASS。Windows UCRT 链接路径无 sprintf 符号，格式化测试改用
 snprintf 并记录该平台限制；未修改编译器。
+
+**任务看板：预处理器宏操作（2026-12-19）**：新增 macro_stringize_paste、
+macro_variadic，均 PASS；C-diff 83/83，full check-all PASS；未修改编译器。

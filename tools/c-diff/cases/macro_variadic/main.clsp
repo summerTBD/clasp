@@ -1,0 +1,12 @@
+package c_diff_macro_variadic;
+#include "std/libc.clsp"
+
+#define CALL(f, ...) f(__VA_ARGS__)
+#define FIRST(a, ...) (a)
+
+func add3(const a: int, const b: int, const c: int) -> int { return a + b + c; }
+
+func main() -> int {
+    printf("%d %d\n", CALL(add3, 1, 2, 3), FIRST(7, 8, 9));
+    return 0;
+}

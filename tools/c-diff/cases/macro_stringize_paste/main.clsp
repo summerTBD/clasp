@@ -1,0 +1,15 @@
+package c_diff_macro_stringize_paste;
+#include "std/libc.clsp"
+
+#define STR(x) #x
+#define CAT(a, b) a##b
+#define XCAT(a, b) CAT(a, b)
+#define MAKE(n) var##n
+
+func main() -> int {
+    var var1: int = 7;
+    var xy: int = 9;
+    printf("%s %d %d\n", STR(hello), MAKE(1), xy);
+    printf("%d\n", XCAT(1, 2) + CAT(3, 4));
+    return 0;
+}

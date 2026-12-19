@@ -12,7 +12,7 @@ cd D:\_project\ClaspLanguage\clasp\tools\c-diff
 pwsh .\run.ps1
 ```
 
-比较 stdout 和退出码，当前 **81/81**。
+比较 stdout 和退出码，当前 **83/83**。
 
 ## 约定
 
@@ -115,6 +115,9 @@ pwsh .\run.ps1
   - `strto_conversions`（7.20.1）：strtol/strtoul/strtod、进制、endptr；
   - `snprintf_format`（7.19.6.6）：snprintf 格式化与截断返回值；Windows UCRT 的链接路径未提供 sprintf 符号，故只测 snprintf；
   - `math_extended`（7.12）：pow/floor/ceil/fmod/fabs。
+- 预处理器组补充批：
+  - `macro_stringize_paste`（6.10.3.2/6.10.3.3）：`#` 字符串化、`##` token pasting、间接展开；
+  - `macro_variadic`（6.10.3）：可变参数宏、`__VA_ARGS__` 与参数转发。
 
 规范参考：WG14 N1256（C99:1999 + TC1–TC3 Committee Draft，2007-09-07）。
 该文件是公开的 WG14 草案；ISO 正式版收费。
