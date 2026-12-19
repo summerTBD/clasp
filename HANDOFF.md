@@ -1279,3 +1279,15 @@ GetFileSizeEx/FlushFileBuffers/CloseHandle`，POSIX 用 `open/read/write/lseek/f
 也覆盖纯 C 的 OS 文件句柄读写/seek/EOF。claspmake_clsp 自有 48/48、兼容 53/53。
 EOF/错误语义：`open` 返回 bool，失败置 error_flag；`read_line` 只在 EOF 无字符或错误时
 false；`write` 不设用户态写缓冲，`flush` 调 OS flush。
+
+**TUI truecolor 调色板 + Easedit Dracula 主题（2026-12-19）**：`std/tui_core.clsp` 的 attr
+扩为 flags bits0..2 / 前景 bits8..15 / 背景 bits16..23（`TUI_COLOR_MASK=255`，
+`TUI_BG_SHIFT=16`；前景 shift=8 保持，所以 Easedit `ease_lua.c` 的 `n<<8` 不用改）。
+新增全局 `tui_pal_r/g/b/set[256]` 和 `tui_define_rgb(id,r,g,b)`；`tui_emit_sgr` 对已注册 id
+发 truecolor `38;2;r;g;b` / `48;2;r;g;b`，未注册 id 保持旧的 16 色 ANSI 码，所以其他 TUI
+程序行为不变。Easedit 新增 `src/theme.clsp`（启动时 `ease_theme_apply()`）：背景
+`#282a36`、当前行 `#2f3241`、选区/状态栏 `#44475a`、前景 `#f8f8f2`、行号 `#6272a4`，
+并把 ANSI 1..16 映射到 Dracula 官方终端色；`editor.clsp` 的文本/行号/选区/状态栏/命令补全
+全部改用主题 attr；`plugins/clasp_highlight.lua` 改为 Dracula 语义色（关键词粉、类型青、
+修饰符亮紫粉、字面量绿、字符串黄、注释灰蓝），并实际给注释/字符串上色。真实 Windows
+Terminal 截图确认观感；Easedit 测试更新 highlight 断言为 RGB 码后 70/70；clasp 正向 82/82。

@@ -31,9 +31,13 @@ constexpr TUI_ATTR_BOLD = 1;
 constexpr TUI_ATTR_UNDERLINE = 2;
 constexpr TUI_ATTR_REVERSE = 4;
 
-/* 16 色 ANSI 调色板。attr 高位存前景/背景色:
- *   bits 8..12  = 前景 0(默认) / 1..8(普通色) / 9..16(亮色)
- *   bits 13..17 = 背景,编码相同 */
+/* 调色板颜色索引。attr 排布:
+ *   bits 0..2   = bold/underline/reverse 标志
+ *   bits 8..15  = 前景色 0(默认) / 1..16(标准 ANSI 名) / 17..255(主题 RGB)
+ *   bits 16..23 = 背景色,编码相同
+ * 1..16 默认仍发 ANSI 16 色；主题可为任意 id 调 tui_define_rgb()，之后发 truecolor
+ * (38;2;r;g;b / 48;2;r;g;b)。这样 Easedit 的 Dracula 主题不依赖终端自己的配色，
+ * 而没用主题的 TUI 程序保持旧的 ANSI 行为。 */
 constexpr TUI_COLOR_BLACK = 1;
 constexpr TUI_COLOR_RED = 2;
 constexpr TUI_COLOR_GREEN = 3;
@@ -51,8 +55,22 @@ constexpr TUI_COLOR_BRIGHT_MAGENTA = 14;
 constexpr TUI_COLOR_BRIGHT_CYAN = 15;
 constexpr TUI_COLOR_BRIGHT_WHITE = 16;
 constexpr TUI_FG_SHIFT = 8;
-constexpr TUI_BG_SHIFT = 13;
-constexpr TUI_COLOR_MASK = 31;
+constexpr TUI_BG_SHIFT = 16;
+constexpr TUI_COLOR_MASK = 255;
+
+/* Optional truecolor palette entries, indexed by color id (1..255). */
+var tui_pal_r: int[256];
+var tui_pal_g: int[256];
+var tui_pal_b: int[256];
+var tui_pal_set: int[256];
+
+func tui_define_rgb(const color: int, const r: int, const g: int, const b: int) -> void {
+    if (color <= 0 || color >= 256) { return; }
+    tui_pal_r[color] = r & 255;
+    tui_pal_g[color] = g & 255;
+    tui_pal_b[color] = b & 255;
+    tui_pal_set[color] = 1;
+}
 
 func tui_fg_color(const color: int) -> int {
     return (color & TUI_COLOR_MASK) << TUI_FG_SHIFT;
@@ -121,15 +139,35 @@ func tui_emit_sgr(const out: ref String, const attr: int) -> void {
     if (fg != 0) {
         tui_emit_esc(out);
         out.append_char('[');
-        if (fg <= 8) { out.append_int(30 + fg - 1); }
-        else { out.append_int(90 + fg - 9); }
+        if (tui_pal_set[fg] != 0) {
+            out.append_cstr("38;2;");
+            out.append_int(tui_pal_r[fg]);
+            out.append_char(';');
+            out.append_int(tui_pal_g[fg]);
+            out.append_char(';');
+            out.append_int(tui_pal_b[fg]);
+        } else if (fg <= 8) {
+            out.append_int(30 + fg - 1);
+        } else {
+            out.append_int(90 + fg - 9);
+        }
         out.append_char('m');
     }
     if (bg != 0) {
         tui_emit_esc(out);
         out.append_char('[');
-        if (bg <= 8) { out.append_int(40 + bg - 1); }
-        else { out.append_int(100 + bg - 9); }
+        if (tui_pal_set[bg] != 0) {
+            out.append_cstr("48;2;");
+            out.append_int(tui_pal_r[bg]);
+            out.append_char(';');
+            out.append_int(tui_pal_g[bg]);
+            out.append_char(';');
+            out.append_int(tui_pal_b[bg]);
+        } else if (bg <= 8) {
+            out.append_int(40 + bg - 1);
+        } else {
+            out.append_int(100 + bg - 9);
+        }
         out.append_char('m');
     }
 }
