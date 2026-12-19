@@ -1,0 +1,15 @@
+package c_diff_math_extended;
+#include "std/libc.clsp"
+
+extern "C" pow(const x: double, const y: double) -> double;
+extern "C" floor(const x: double) -> double;
+extern "C" ceil(const x: double) -> double;
+extern "C" fmod(const x: double, const y: double) -> double;
+extern "C" fabs(const x: double) -> double;
+
+func main() -> int {
+    printf("%.4f %.4f %.4f %.4f %.4f\n",
+        pow(2.0, 3.0), floor(-1.2), ceil(-1.2),
+        fmod(7.5, 2.0), fabs(-4.25));
+    return 0;
+}

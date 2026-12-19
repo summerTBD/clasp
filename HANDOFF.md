@@ -1127,3 +1127,8 @@ C-diff 75/75，full check-all PASS。未修改编译器。
 （可变参数函数定义语法）均 PASS；hex_float_literal 报 expected identifier，
 归一为 unsupported。C-diff 77/77，full check-all PASS；未修改编译器。
 注：variadic_definition 仅验证可变参数函数定义/调用，不覆盖 va_list/va_arg。
+
+**任务看板：标准库组（2026-12-19）**：新增 bsearch_memmove_memset、
+strto_conversions、snprintf_format、math_extended，均 PASS；C-diff 81/81，
+full check-all PASS。Windows UCRT 链接路径无 sprintf 符号，格式化测试改用
+snprintf 并记录该平台限制；未修改编译器。

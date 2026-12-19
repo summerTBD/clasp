@@ -1,0 +1,21 @@
+package c_diff_strto_conversions;
+#include "std/libc.clsp"
+
+extern "C" strtol(const s: ref char, const end: ref ref char, const base: c_int) -> c_long;
+extern "C" strtoul(const s: ref char, const end: ref ref char, const base: c_int) -> c_ulong;
+extern "C" strtod(const s: ref char, const end: ref ref char) -> double;
+
+func main() -> int {
+    var end: ref char = null;
+    var a: c_long = strtol("  -42xyz", ref(end), 10);
+    printf("%ld %s\n", a, end);
+    var b: c_ulong = strtoul("0xFFtail", ref(end), 0);
+    printf("%lu %s\n", b, end);
+    var d: double = strtod("1.5e2!", ref(end));
+    printf("%.1f %s\n", d, end);
+    printf("%ld %lu %ld\n",
+        strtol("077", ref(end), 0),
+        strtoul("1010", ref(end), 2),
+        strtol("-0", ref(end), 10));
+    return 0;
+}

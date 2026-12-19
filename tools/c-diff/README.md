@@ -12,7 +12,7 @@ cd D:\_project\ClaspLanguage\clasp\tools\c-diff
 pwsh .\run.ps1
 ```
 
-比较 stdout 和退出码，当前 **77/77**。
+比较 stdout 和退出码，当前 **81/81**。
 
 ## 约定
 
@@ -110,6 +110,11 @@ pwsh .\run.ps1
   - `const_qualifier`（6.7.3）：const 对象、指向 const 的指针、只读读取；
   - `variadic_definition`（6.7.5.3）：`func first(const n: int, ...)` 可变参数
     函数声明/定义与调用（仅测语法本身；`va_list/va_arg` 仍未覆盖）。
+- 标准库组补充批：
+  - `bsearch_memmove_memset`（7.20.5/7.21.2/7.21.4）：bsearch、memset、memmove、memcmp；
+  - `strto_conversions`（7.20.1）：strtol/strtoul/strtod、进制、endptr；
+  - `snprintf_format`（7.19.6.6）：snprintf 格式化与截断返回值；Windows UCRT 的链接路径未提供 sprintf 符号，故只测 snprintf；
+  - `math_extended`（7.12）：pow/floor/ceil/fmod/fabs。
 
 规范参考：WG14 N1256（C99:1999 + TC1–TC3 Committee Draft，2007-09-07）。
 该文件是公开的 WG14 草案；ISO 正式版收费。

@@ -1,0 +1,13 @@
+package c_diff_sprintf_snprintf;
+#include "std/libc.clsp"
+
+extern "C" snprintf(const buf: ref char, const n: long, const fmt: ref char, ...) -> int;
+
+func main() -> int {
+    var a: char[64];
+    var b: char[8];
+    var n: int = snprintf(a, 64, "%d:%s:%.2f", 42, "x", 3.5);
+    var m: int = snprintf(b, 5, "abcdef");
+    printf("%d %s %d %s\n", n, a, m, b);
+    return 0;
+}
