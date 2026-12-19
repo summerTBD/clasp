@@ -1,0 +1,12 @@
+package c_diff_typedef_basic;
+#include "std/libc.clsp"
+
+alias MyInt = int;
+alias MyIntPtr = ref MyInt;
+
+func main() -> int {
+    var x: MyInt = 4;
+    var p: MyIntPtr = ref(x);
+    printf("%d %d\n", x, *p);
+    return 0;
+}

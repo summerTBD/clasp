@@ -12,7 +12,7 @@ cd D:\_project\ClaspLanguage\clasp\tools\c-diff
 pwsh .\run.ps1
 ```
 
-比较 stdout 和退出码，当前 **71/71**。
+比较 stdout 和退出码，当前 **73/73**。
 
 ## 约定
 
@@ -35,6 +35,9 @@ pwsh .\run.ps1
   - `goto` / label；
   - pointer-to-array 声明：`ref int[3]`；
   - 字符串字面量直接初始化 char 数组：`char s[8] = "abc"`。
+- **语言差异（不是 bug）**：clasp 的枚举是 scoped enum，成员写 `Color.RED`；
+  C99 的枚举常量在包围作用域中。clasp 用 `alias Name = Type;` 取代 C 的
+  `typedef` 语法；`typedef_basic` 用等价语义验证了基本别名和指针别名。
 - clasp 的固定数组没有越界检查；这是显式的 C 模型，数组索引由程序员负责。
 - 有符号溢出、越界、错类型指针等 ISO UB 不作为 clasp bug。
 - 实现定义行为只在 Windows x64 ABI 和 clasp 声明的 `c_*` 类型范围内比较。
@@ -95,6 +98,9 @@ pwsh .\run.ps1
   - `array_param_decay`（6.7.5.3）：`int a[]` / `int a[][3]` 参数退化为指针、参数内 sizeof 与行下标。
 - 对象模型补充批：
   - `void_pointer_conversions`（6.3.2.3）：对象指针与 `void *` 隐式互转、函数返回/传参、NULL 比较。
+- 枚举/别名补充批：
+  - `enum_values`（6.7.2.2）：枚举显式值、隐式递增、枚举变量；
+  - `typedef_basic`（6.7.7）：基本类型别名、指针别名。
 
 规范参考：WG14 N1256（C99:1999 + TC1–TC3 Committee Draft，2007-09-07）。
 该文件是公开的 WG14 草案；ISO 正式版收费。

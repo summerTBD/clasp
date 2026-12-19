@@ -1,0 +1,12 @@
+package c_diff_enum_values;
+#include "std/libc.clsp"
+
+enum Color { RED, GREEN = 5, BLUE };
+enum Flags { OFF = 1, ON = 2, FORCE = 8 };
+
+func main() -> int {
+    var c: Color = Color.BLUE;
+    var f: Flags = Flags.ON;
+    printf("%d %d %d %d %d\n", Color.RED, Color.GREEN, Color.BLUE, c, f);
+    return 0;
+}

@@ -1112,3 +1112,8 @@ full check-all PASS；无新增编译器修复。
 **任务看板：void* 转换（2026-12-19）**：新增 void_pointer_conversions，
 覆盖对象指针 ↔ `void *` 隐式转换、函数返回/传参、NULL 比较；C-diff 71/71，
 full check-all PASS；无新增编译器修复。
+
+**任务看板：enum/typedef 语义（2026-12-19）**：新增 enum_values、typedef_basic，
+C-diff 73/73，full check-all PASS。确认 clasp 的 enum 是 scoped（`Color.RED`）
+而 C99 枚举常量是所在作用域的普通标识符；clasp 用 `alias` 取代 C 的 typedef
+语法。基本值和别名语义一致，差异按语言语法记录，不当作 C99 bug。
