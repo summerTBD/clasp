@@ -1104,3 +1104,7 @@ sizeof_expressions；C-diff 67→69/69。修复：CIR 指针后置 ++/-- 走 GEP
 pointer+pointer；三目表达式结果类型按 C99 整数提升/usual arithmetic
 conversions 选择；整数二元表达式 AST 结果类型也按 promoted/common type
 设置（sizeof 不再采用左操作数的窄类型）。full check-all PASS。
+
+**任务看板：数组参数退化（2026-12-19）**：新增 array_param_decay，覆盖
+`int a[]`、`int a[][3]` 参数退化、参数内 sizeof 和行下标；C-diff 70/70，
+full check-all PASS；无新增编译器修复。

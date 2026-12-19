@@ -1,0 +1,29 @@
+package c_diff_array_param_decay;
+#include "std/libc.clsp"
+
+func size_param(const a: int[]) -> int { return (int)sizeof(a); }
+
+func sum1(const a: int[], const n: int) -> int {
+    var s: int = 0;
+    for (var i: int = 0; i < n; i += 1) s += a[i];
+    return s;
+}
+
+func size_row(const rows: int[][3]) -> int { return (int)sizeof(rows[0]); }
+
+func sum_rows(const rows: int[][3], const n: int) -> int {
+    var s: int = 0;
+    for (var i: int = 0; i < n; i += 1) {
+        for (var j: int = 0; j < 3; j += 1) s += rows[i][j];
+    }
+    return s;
+}
+
+func main() -> int {
+    var a: int[5] = {1, 2, 3, 4, 5};
+    var m: int[2][3];
+    m[0][0] = 1; m[0][1] = 2; m[0][2] = 3;
+    m[1][0] = 4; m[1][1] = 5; m[1][2] = 6;
+    printf("%d %d %d %d\n", size_param(a), sum1(a, 5), size_row(m), sum_rows(m, 2));
+    return 0;
+}
