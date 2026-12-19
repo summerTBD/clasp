@@ -58,10 +58,11 @@ static int clasp_make_main(int argc, char **argv)
     av.push_back(exe.c_str());
     for (int i = 2; i < argc; i++) av.push_back(argv[i]);
     av.push_back(nullptr);
+    int rc = -1;
 #ifdef _WIN32
     bool has_path = exe.find('/') != std::string::npos || exe.find('\\') != std::string::npos;
-    int rc = has_path ? _spawnv(_P_WAIT, exe.c_str(), av.data())
-                      : _spawnvp(_P_WAIT, exe.c_str(), av.data());
+    rc = has_path ? _spawnv(_P_WAIT, exe.c_str(), av.data())
+                  : _spawnvp(_P_WAIT, exe.c_str(), av.data());
 #else
     pid_t pid = fork();
     if (pid < 0) {
