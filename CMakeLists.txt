@@ -7,14 +7,13 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(CLASP_WITH_MLIR "Build the experimental CIR -> MLIR POC (needs MLIR)" OFF)
 
-if(CLASP_WITH_MLIR)
-    # LLVM 23's CMake exports may omit these transitive targets on some hosts.
-    if(NOT TARGET ZLIB::ZLIB)
-        add_library(ZLIB::ZLIB INTERFACE IMPORTED)
-    endif()
-    if(NOT TARGET zstd::libzstd_static)
-        add_library(zstd::libzstd_static INTERFACE IMPORTED)
-    endif()
+# LLVM 23's CMake exports may omit these transitive targets on some hosts
+# (the official Windows package's LLVMSupport references ZLIB::ZLIB).
+if(NOT TARGET ZLIB::ZLIB)
+    add_library(ZLIB::ZLIB INTERFACE IMPORTED)
+endif()
+if(NOT TARGET zstd::libzstd_static)
+    add_library(zstd::libzstd_static INTERFACE IMPORTED)
 endif()
 
 find_package(LLVM REQUIRED CONFIG)
