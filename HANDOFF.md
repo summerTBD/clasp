@@ -1080,3 +1080,12 @@ Easedit README 同步。
 `clasp make test` 通过完整 check-all，Easedit `clasp make test` 35/35，
 libtermkey/libvterm 绑定 PASS，BongoCat 切片、jsonq/linediff/wordfreq、
 ABI/generic、snake 均通过。核心子项目保留各自 `.git`，父目录是统一工作区。
+
+**N1256 C99 差分扩展（2026-12-19）**：按 WG14 N1256（C99 + TC1–TC3）新增
+usual_arith_matrix、shift_promotions、conditional_side_effects、
+assignment_conversions、comma_operator、float_compare_matrix、
+integer_literal_types、hex_escape_literals、string_functions 9 组用例，
+C-diff 49→58/58。修复：词法整数常量用 strtoull 支持 ULLONG_MAX（此前
+strtoll 截成 LLONG_MAX）；CIR 补 ND_EXPR（逗号表达式）求值且 parser 结果类型
+取右操作数；lexer 补 `\x` 十六进制字符/字符串转义。full check-all PASS；
+Easedit 35/35。

@@ -261,6 +261,11 @@ static CirVal cir_expr(CirCtx &c, Node *n)
 {
     CirLocGuard loc_guard(n);
     switch (n->kind) {
+    case ND_EXPR: {
+        if (n->lhs) cir_expr(c, n->lhs);
+        if (n->rhs) return cir_expr(c, n->rhs);
+        return CirVal{0, n->ty};
+    }
     /* 块表达式 value { ... }:语句执行完,result 槽里的值就是它的值 */
     case ND_BLOCKEXPR: {
         c.dscopes.push_back(std::vector<Node *>());

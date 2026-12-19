@@ -2442,6 +2442,7 @@ static Node *expr(void)
         Node *x = new_node(ND_EXPR, n->ty);
         x->lhs = n;
         x->rhs = assign();
+        x->ty = x->rhs->ty;
         n = x;
     }
     return n;

@@ -12,7 +12,7 @@ cd D:\_project\ClaspLanguage\clasp\tools\c-diff
 pwsh .\run.ps1
 ```
 
-比较 stdout 和退出码，当前 **49/49**。
+比较 stdout 和退出码，当前 **58/58**。
 
 ## 约定
 
@@ -62,6 +62,19 @@ pwsh .\run.ps1
   assignment_chains、sizeof_no_eval、pointer_null、struct_with_array、
   do_while_once、bitwise_uchar_promotion、double_to_float、global_zero、
   mixed_unsigned_arith。
+- N1256 条款补充批：
+  - `usual_arith_matrix`（6.3.1.8）：int/unsigned/int64/uint64 混合转换与比较；
+  - `shift_promotions`（6.5.7 + 6.3.1.1）：char/uint16/uint32 移位提升；
+  - `conditional_side_effects`（6.5.15）：只求值选中的分支；
+  - `assignment_conversions`（6.5.16.1/2）：复合赋值的转换；
+  - `comma_operator`（6.5.17）：逗号表达式求值与结果类型；
+  - `float_compare_matrix`（6.5.8/6.5.9）：NaN/Inf/±0 的 6 种比较；
+  - `integer_literal_types`（6.4.4.1）：0xFFFFFFFF、2147483648、ULLONG_MAX；
+  - `hex_escape_literals`（6.4.4.4）：`\x41` / `\101` 字符转义；
+  - `string_functions`（7.21）：strlen/strcmp/strncmp/strchr/strcat。
+
+规范参考：WG14 N1256（C99:1999 + TC1–TC3 Committee Draft，2007-09-07）。
+该文件是公开的 WG14 草案；ISO 正式版收费。
 
 ## 分类
 

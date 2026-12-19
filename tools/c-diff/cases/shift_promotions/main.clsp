@@ -1,0 +1,12 @@
+package c_diff_shift_promotions;
+#include "std/libc.clsp"
+func main() -> int {
+    var uc: c_uchar = (c_uchar)0x80;
+    var sc: char = -16;
+    var us: uint16 = 0x8000;
+    var u: uint32 = 0x80000000;
+    var s: int = -16;
+    printf("%d %d %d %d %d\n", uc >> 1, sc >> 2, us >> 1, u >> 31, s >> 2);
+    printf("%d %d %u %d\n", uc << 1, sc << 1, u << 1, (int)(us << 1));
+    return 0;
+}

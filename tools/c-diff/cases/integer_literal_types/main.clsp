@@ -1,0 +1,10 @@
+package c_diff_integer_literal_types;
+#include "std/libc.clsp"
+func main() -> int {
+    var a: uint32 = 0xFFFFFFFF;
+    var b: int64 = 2147483648;
+    var c: uint64 = 18446744073709551615;
+    printf("%u %lld %llu\n", a, b, c);
+    printf("%d %d %d\n", 077, 0x2a, 'A');
+    return 0;
+}

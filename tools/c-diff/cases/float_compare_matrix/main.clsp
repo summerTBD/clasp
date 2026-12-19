@@ -1,0 +1,15 @@
+package c_diff_float_compare_matrix;
+#include "std/libc.clsp"
+func main() -> int {
+    var nanv: float = 0.0f / 0.0f;
+    var infv: float = 1.0f / 0.0f;
+    var nz: float = -0.0f;
+    var one: float = 1.0f;
+    printf("%d %d %d %d %d %d\n",
+        nanv < one, nanv <= one, nanv > one, nanv >= one,
+        nanv == nanv, nanv != nanv);
+    printf("%d %d %d %d %d %d\n",
+        one < infv, one <= infv, infv > one, infv >= one,
+        nz == 0.0f, nz < 0.0f);
+    return 0;
+}

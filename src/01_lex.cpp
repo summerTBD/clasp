@@ -76,7 +76,7 @@ static void lex(const char *p, const char *fname)
                 p += 2;
                 while (isxdigit((unsigned char)*p)) p++;
                 Token h = {TK_NUM, xstrndup(s, (size_t)(p - s)), 0, NULL, 0, line};
-                h.ival = strtoll(h.text, NULL, 0);
+                h.ival = (long long)strtoull(h.text, NULL, 0);
                 add_tok(h);
                 continue;
             }
@@ -94,7 +94,7 @@ static void lex(const char *p, const char *fname)
             }
             if (isf && (*p == 'f' || *p == 'F')) p++;
             Token t = {TK_NUM, xstrndup(s, (size_t)(p - s)), 0, NULL, 0, line};
-            t.ival = isf ? 0 : strtoll(t.text, NULL, 0);
+            t.ival = isf ? 0 : (long long)strtoull(t.text, NULL, 0);
             add_tok(t);
             continue;
         }
@@ -145,6 +145,16 @@ static void lex(const char *p, const char *fname)
                         p++;
                         digits++;
                     }
+                } else if (*p == 'x') {
+                    p++;
+                    c = 0;
+                    while (isxdigit((unsigned char)*p)) {
+                        int d = (*p >= '0' && *p <= '9') ? *p - '0'
+                              : (*p >= 'a' && *p <= 'f') ? *p - 'a' + 10
+                              : *p - 'A' + 10;
+                        c = c * 16 + d;
+                        p++;
+                    }
                 } else {
                     switch (*p) {
                     case 'n': c = '\n'; break;
@@ -189,6 +199,17 @@ static void lex(const char *p, const char *fname)
                             v = v * 8 + (*p - '0');
                             p++;
                             digits++;
+                        }
+                        buf[n++] = (char)v;
+                    } else if (*p == 'x') {
+                        p++;
+                        int v = 0;
+                        while (isxdigit((unsigned char)*p)) {
+                            int d = (*p >= '0' && *p <= '9') ? *p - '0'
+                                  : (*p >= 'a' && *p <= 'f') ? *p - 'a' + 10
+                                  : *p - 'A' + 10;
+                            v = v * 16 + d;
+                            p++;
                         }
                         buf[n++] = (char)v;
                     } else {

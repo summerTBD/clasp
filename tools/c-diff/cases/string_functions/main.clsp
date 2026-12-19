@@ -1,0 +1,16 @@
+package c_diff_string_functions;
+#include "std/libc.clsp"
+
+extern "C" strcat(const dst: ref char, const src: ref char) -> ref char;
+extern "C" strchr(const s: ref char, const c: int) -> ref char;
+
+func main() -> int {
+    var s: ref char = "alpha";
+    var a: char[8] = {'a', 'b', 'c', 0};
+    printf("%d %d %d %d\n",
+        (int)strlen(s), strcmp("abc", "abd") < 0,
+        strncmp("abcx", "abcy", 3), (int)(strchr(s, 'p') - s));
+    strcat(a, "de");
+    printf("%s %d\n", a, (int)sizeof(a));
+    return 0;
+}

@@ -1,0 +1,15 @@
+package c_diff_usual_arith_matrix;
+#include "std/libc.clsp"
+func main() -> int {
+    var s: int = -1;
+    var u: unsigned int = 0;
+    var s64: int64 = -2;
+    var u64: uint64 = 1;
+    var u32: uint32 = 0xFFFFFFFF;
+    printf("%d %d %d %d %d %d\n",
+        s < u, s64 < u64, s64 < u32, s < u64, u32 > s64, s64 < u);
+    printf("%llu %llu %llu %llu\n",
+        (uint64)(s + u64), (uint64)(s64 + u64),
+        (uint64)(u32 + s64), (uint64)(s + u));
+    return 0;
+}
