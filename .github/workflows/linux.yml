@@ -1,0 +1,42 @@
+name: linux
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install LLVM 23 and build tools
+        run: |
+          wget -qO- https://apt.llvm.org/llvm.sh | sudo bash -s 23
+          sudo apt-get install -y llvm-23-dev clang-23 lld-23 cmake ninja-build build-essential
+          sudo ln -sf /usr/lib/llvm-23/bin/clang /usr/local/bin/clang
+          sudo ln -sf /usr/lib/llvm-23/bin/clang++ /usr/local/bin/clang++
+
+      - name: C ABI OS shim smoke test (no clasp needed)
+        run: |
+          cc -std=c11 -Wall -Wextra tools/os-selftest.c -o os-selftest
+          ./os-selftest
+
+      - name: Build clasp for Linux (LLVM only, MLIR POC off)
+        env:
+          LLVM_DIR: /usr/lib/llvm-23/lib/cmake/llvm
+          CLASP_CLANG: /usr/lib/llvm-23/bin/clang
+        run: sh tools/build-linux.sh
+
+      - name: Build and run the clasp OS shim test
+        env:
+          CLASP_CLANG: /usr/lib/llvm-23/bin/clang
+        run: |
+          clang -c tests/os/stub.c -o /tmp/os_stub.o
+          ./clasp tests/os --link /tmp/os_stub.o -o /tmp/os_test
+          /tmp/os_test
+
+      - name: Positive language tests
+        env:
+          CLASP_CLANG: /usr/lib/llvm-23/bin/clang
+        run: pwsh -NoProfile -File tests/run.ps1

@@ -5,6 +5,13 @@ static int clasp_compile_main(int argc, char **argv)
     bool        no_pp = false;
     const char *link_flags = "";
     const char *target_name = getenv("CLASP_TARGET");
+    if (!target_name || !*target_name) {
+#ifdef _WIN32
+        target_name = "x86_64-pc-windows-msvc";
+#else
+        target_name = "x86_64-unknown-linux-gnu";
+#endif
+    }
     /* 编译器自带 std/ 的定位:argv[0] 的目录 */
     {
         std::string self = argv[0];

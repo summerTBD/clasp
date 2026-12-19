@@ -15,7 +15,9 @@
 #include <string>
 #include <vector>
 
+#ifdef CLASP_WITH_MLIR
 static bool mlir_poc_emit(const char *path);
+#endif
 
 /* ========================================================================
  * 第一段:AST -> CIR
@@ -1276,18 +1278,27 @@ static llvm::Type *api_type(Type *t)
     return r;
 }
 
-/* ---- MS x64 的 C ABI 降级(和文本后端的 abi_c_by_ref / abi_c_type 一一对应)
- *   大小 1/2/4/8 的结构体 -> 当成同宽的整数(走寄存器)
- *   其它大小             -> 调用方复制一份,传指针
- * LLVM 后端是按 .ll 里 declare 的签名决定降级方式的,所以这一步必须由前端做。 */
+/* ---- C ABI aggregate lowering ------------------------------------------
+ * MS x64: size 1/2/4/8 -> same-width integer register; other sizes -> pointer
+ *         (our own by-ref convention, no LLVM byval/sret attributes).
+ * SysV x86-64: <=16-byte aggregates stay as LLVM aggregate values (the LLVM
+ *         x86 backend classifies INTEGER/SSE eightbytes); >16-byte aggregates
+ *         use generic pointers marked byval (arguments) / sret (returns).
+ * LLVM 后端按 .ll 里的签名决定降级方式,所以这一步必须由前端做。 */
 static bool api_abi_by_ref(Type *t)
 {
-    return is_c_struct(t) && t->size != 1 && t->size != 2 &&
-           t->size != 4 && t->size != 8;
+    if (!is_c_struct(t)) return false;
+    if (!g_target_abi.ms_x64_abi) return t->size > 16;
+    return t->size != 1 && t->size != 2 && t->size != 4 && t->size != 8;
 }
 
 static llvm::Type *api_abi_type(Type *t)
 {
+    if (!g_target_abi.ms_x64_abi) {
+        if (is_c_struct(t) && api_abi_by_ref(t))
+            return llvm::PointerType::get(*g_ctx, 0);
+        return api_type(t);
+    }
     if (!is_c_struct(t)) return api_type(t);
     switch (t->size) {
     case 1:  return llvm::Type::getInt8Ty(*g_ctx);
@@ -1295,6 +1306,50 @@ static llvm::Type *api_abi_type(Type *t)
     case 4:  return llvm::Type::getInt32Ty(*g_ctx);
     case 8:  return llvm::Type::getInt64Ty(*g_ctx);
     default: return llvm::PointerType::get(*g_ctx, 0);
+    }
+}
+
+/* SysV aggregate attributes: sret on the hidden return pointer and byval on
+ * indirect struct parameters. MS x64 keeps the existing manual treatment. */
+static void api_attach_function_abi_attrs(llvm::Function *fn, Type *ret,
+                                          const std::vector<Type *> &params)
+{
+    if (!fn || g_target_abi.ms_x64_abi) return;
+    unsigned idx = 0;
+    if (ret && is_c_struct(ret) && api_abi_by_ref(ret)) {
+        fn->addParamAttr(0, llvm::Attribute::getWithStructRetType(*g_ctx, api_type(ret)));
+        fn->addParamAttr(0, llvm::Attribute::getWithAlignment(*g_ctx,
+                          llvm::Align((uint64_t)(ret->align > 0 ? ret->align : 8))));
+        idx = 1;
+    }
+    for (size_t i = 0; i < params.size(); i++, idx++) {
+        Type *pt = params[i];
+        if (pt && is_c_struct(pt) && api_abi_by_ref(pt)) {
+            fn->addParamAttr(idx, llvm::Attribute::getWithByValType(*g_ctx, api_type(pt)));
+            fn->addParamAttr(idx, llvm::Attribute::getWithAlignment(*g_ctx,
+                              llvm::Align((uint64_t)(pt->align > 0 ? pt->align : 8))));
+        }
+    }
+}
+
+static void api_attach_call_abi_attrs(llvm::CallInst *call, Type *ret,
+                                      const std::vector<Type *> &params)
+{
+    if (!call || g_target_abi.ms_x64_abi) return;
+    unsigned idx = 0;
+    if (ret && is_c_struct(ret) && api_abi_by_ref(ret)) {
+        call->addParamAttr(0, llvm::Attribute::getWithStructRetType(*g_ctx, api_type(ret)));
+        call->addParamAttr(0, llvm::Attribute::getWithAlignment(*g_ctx,
+                           llvm::Align((uint64_t)(ret->align > 0 ? ret->align : 8))));
+        idx = 1;
+    }
+    for (size_t i = 0; i < params.size(); i++, idx++) {
+        Type *pt = params[i];
+        if (pt && is_c_struct(pt) && api_abi_by_ref(pt)) {
+            call->addParamAttr(idx, llvm::Attribute::getWithByValType(*g_ctx, api_type(pt)));
+            call->addParamAttr(idx, llvm::Attribute::getWithAlignment(*g_ctx,
+                                llvm::Align((uint64_t)(pt->align > 0 ? pt->align : 8))));
+        }
     }
 }
 
@@ -1381,9 +1436,12 @@ static void cir_lower(CirFunc &f, Func *src)
     bool sret = f.ret && api_abi_by_ref(f.ret);
 
     std::vector<llvm::Type *> pt;
+    std::vector<Type *> param_types;
     if (sret) pt.push_back(llvm::PointerType::get(*g_ctx, 0));
-    for (size_t i = 0; i < f.params.size(); i++)
+    for (size_t i = 0; i < f.params.size(); i++) {
         pt.push_back(api_abi_type(f.params[i].ty));
+        param_types.push_back(f.params[i].ty);
+    }
     auto *ftype = llvm::FunctionType::get(
         sret ? llvm::Type::getVoidTy(*g_ctx) : api_abi_type(f.ret),
         pt, src ? src->variadic : false);
@@ -1395,6 +1453,7 @@ static void cir_lower(CirFunc &f, Func *src)
     } else {
         fn = llvm::Function::Create(ftype, llvm::Function::ExternalLinkage, f.ir_name, g_mod.get());
     }
+    api_attach_function_abi_attrs(fn, f.ret, param_types);
 
     /* 所有块先建出来,便于前向引用 */
     std::map<std::string, llvm::BasicBlock *> bbs;
@@ -1617,6 +1676,7 @@ static void cir_lower(CirFunc &f, Func *src)
                                                        in.callee_variadic);
                     callee = llvm::Function::Create(ft, llvm::Function::ExternalLinkage,
                                                     in.callee ? in.callee : "", g_mod.get());
+                    api_attach_function_abi_attrs(callee, rt, in.callee_params);
                 }
 
                 if (sret) {
@@ -1624,11 +1684,14 @@ static void cir_lower(CirFunc &f, Func *src)
                     std::vector<llvm::Value *> all;
                     all.push_back(tmp);
                     all.insert(all.end(), av.begin(), av.end());
-                    g_b->CreateCall(callee, all);
+                    llvm::CallInst *call = g_b->CreateCall(callee, all);
+                    api_attach_call_abi_attrs(call, rt, in.callee_params);
                     vals[in.dst.id] = tmp;
                     break;
                 }
-                llvm::Value *r = g_b->CreateCall(callee, av);
+                llvm::CallInst *call = g_b->CreateCall(callee, av);
+                api_attach_call_abi_attrs(call, rt, in.callee_params);
+                llvm::Value *r = call;
                 if (in.dst.ty && in.dst.ty->kind == TY_STRUCT) {
                     auto *tmp = alloc_at_entry(api_type(in.dst.ty), "agg");
                     g_b->CreateStore(r, tmp);
@@ -1671,10 +1734,13 @@ static void cir_lower(CirFunc &f, Func *src)
                     std::vector<llvm::Value *> all;
                     all.push_back(tmp);
                     all.insert(all.end(), av.begin(), av.end());
-                    g_b->CreateCall(ft, getval(in.a), all);
+                    llvm::CallInst *call = g_b->CreateCall(ft, getval(in.a), all);
+                    api_attach_call_abi_attrs(call, rt, in.callee_params);
                     vals[in.dst.id] = tmp;
                 } else {
-                    llvm::Value *r = g_b->CreateCall(ft, getval(in.a), av);
+                    llvm::CallInst *call = g_b->CreateCall(ft, getval(in.a), av);
+                    api_attach_call_abi_attrs(call, rt, in.callee_params);
+                    llvm::Value *r = call;
                     if (in.dst.ty && in.dst.ty->kind == TY_STRUCT) {
                         auto *tmp = alloc_at_entry(api_type(in.dst.ty), "agg");
                         g_b->CreateStore(r, tmp);
@@ -1700,6 +1766,7 @@ static void cir_lower(CirFunc &f, Func *src)
                                             : api_abi_type(in.callee_ret);
                     auto *ft = llvm::FunctionType::get(lret, at, in.callee_variadic);
                     fn2 = llvm::Function::Create(ft, llvm::Function::ExternalLinkage, nm, g_mod.get());
+                    api_attach_function_abi_attrs(fn2, in.callee_ret, in.callee_params);
                 }
                 vals[in.dst.id] = fn2;
                 break;
@@ -2002,12 +2069,16 @@ static void emit_program_api(void)
         }
     }
     const char *mlir_path = getenv("CLASP_EMIT_MLIR");
+#ifdef CLASP_WITH_MLIR
     if (mlir_path && *mlir_path) {
         if (!mlir_poc_emit(mlir_path)) {
             fprintf(stderr, "clasp: mlir-poc emission failed\n");
             exit(3);
         }
     }
+#else
+    (void)mlir_path;
+#endif
 
     /* 3) CIR -> LLVM */
     g_ctx = std::make_unique<llvm::LLVMContext>();

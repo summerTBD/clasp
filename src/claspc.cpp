@@ -16,6 +16,7 @@
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/Support/raw_ostream.h>
+#ifdef CLASP_WITH_MLIR
 #include <mlir/IR/BuiltinOps.h>
 #include <mlir/IR/BuiltinTypes.h>
 #include <mlir/IR/Builders.h>
@@ -24,6 +25,12 @@
 #include <mlir/IR/Verifier.h>
 #include <mlir/Dialect/LLVMIR/LLVMDialect.h>
 #endif
+#endif
+#include <algorithm>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
 
 #include "00_util.cpp"
 #include "01_lex.cpp"
@@ -34,7 +41,7 @@
 #include "04_io.cpp"
 #include "08_cir.cpp"
 #include "07_api.cpp"
-#ifdef CLASP_API
+#ifdef CLASP_WITH_MLIR
 #include "09_mlir_poc.cpp"
 #endif
 #include "10_make.cpp"

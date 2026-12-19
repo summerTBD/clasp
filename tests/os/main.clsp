@@ -1,0 +1,67 @@
+package os;
+
+#include "std/libc.clsp"
+#include "std/os.clsp"
+
+func main() -> int {
+    if (cm_mkdirs("tests/out/os_work/a/b") != 0) {
+        printf("mkdir fail\n");
+        return 1;
+    }
+    var fp: ref void = fopen("tests/out/os_work/a/b/file.txt", "wb");
+    if (fp == null) {
+        printf("fopen fail\n");
+        return 1;
+    }
+    var text: ref char = "hello";
+    fwrite(text, 1, 5, fp);
+    fclose(fp);
+
+    printf("exists=%d\n", cm_path_exists("tests/out/os_work/a/b/file.txt"));
+    printf("dir=%d\n", cm_is_dir("tests/out/os_work/a"));
+    printf("mtime=%d\n", cm_mtime_ns("tests/out/os_work/a/b/file.txt") > 0);
+
+    var cwd: char[1024];
+    var gotcwd: int = cm_getcwd(cwd, 1024);
+    printf("cwd=%d\n", gotcwd);
+    var moved: int = cm_chdir("tests/out/os_work/a");
+    var back: int = cm_chdir(cwd);
+    printf("chdir=%d,%d\n", moved, back);
+
+    var dir: ref void = cm_dir_open("tests/out/os_work/a/b");
+    var name: char[260];
+    var isd: int = 0;
+    var n: int = cm_dir_next(dir, name, 260, ref(isd));
+    printf("dirlist=%d:%s:%d\n", n, name, isd);
+    cm_dir_close(dir);
+
+    dir = cm_dir_open("tests/out/os_work/a");
+    n = cm_dir_next(dir, name, 260, ref(isd));
+    printf("dirlist_sub=%d:%s:%d\n", n, name, isd);
+    cm_dir_close(dir);
+
+    printf("system=%d,%d\n", cm_system("exit 0"), cm_system("exit 7"));
+
+    var args: ref char[5];
+#ifdef _WIN32
+    args[0] = "cmd";
+    args[1] = "/c";
+    args[2] = "exit";
+    args[3] = "5";
+    args[4] = (ref char)null;
+#else
+    args[0] = "sh";
+    args[1] = "-c";
+    args[2] = "exit 5";
+    args[3] = (ref char)null;
+    args[4] = (ref char)null;
+#endif
+    var code: int = -1;
+    var sp: int = cm_spawn(args, ref(code));
+    printf("spawn=%d,%d\n", sp, code);
+
+    var rm: int = cm_remove_file("tests/out/os_work/a/b/file.txt");
+    printf("removed=%d\n", rm);
+    printf("after=%d\n", cm_path_exists("tests/out/os_work/a/b/file.txt"));
+    return 0;
+}

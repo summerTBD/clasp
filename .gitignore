@@ -1,4 +1,5 @@
 clasp.exe
+/clasp
 *.exe
 *.obj
 *.ll

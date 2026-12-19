@@ -66,6 +66,7 @@ static llvm::CmpInst::Predicate clasp_cmp_pred_llvm(ClaspCmpPred p)
     return llvm::CmpInst::ICMP_EQ;
 }
 
+#ifdef CLASP_WITH_MLIR
 static mlir::LLVM::ICmpPredicate clasp_cmp_pred_icmp(ClaspCmpPred p)
 {
     switch (p) {
@@ -95,4 +96,5 @@ static mlir::LLVM::FCmpPredicate clasp_cmp_pred_fcmp(ClaspCmpPred p)
     default: return mlir::LLVM::FCmpPredicate::oeq;
     }
 }
+#endif
 #endif

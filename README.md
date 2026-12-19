@@ -137,9 +137,11 @@ func main() -> int {
 
 ## C ABI 是核心，不是附属
 
-clasp 的 C struct 按 MS x64 规则跟 C 对齐：**1/2/4/8 字节 → 同宽整数寄存器，其它大小 →
-调用方复制一份传指针，大结构体返回走 sret**；普通函数里也按这套 C ABI 传参和返回。
-class/interface 仍用 LLVM 聚合 ABI，不能按值出现在 `extern "C"` 里。
+clasp 的 C struct 按目标 ABI 跟 C 对齐：Windows MS x64 是 **1/2/4/8 字节 → 同宽整数寄存器，
+其它大小 → 调用方复制一份传指针，大结构体返回走 sret**；Linux x86-64 走 System V
+规则（`<=16` 字节聚合值交给 LLVM x86 后端按 INTEGER/SSE eightbyte 分类，`>16` 字节参数
+用 `byval`、返回值用 `sret`）。class/interface 仍用 LLVM 聚合 ABI，不能按值出现在
+`extern "C"` 里。
 
 所以整个 C 生态（libc、raylib、任何 `.lib`/`.dll`）直接可用：
 

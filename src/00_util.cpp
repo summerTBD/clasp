@@ -20,6 +20,7 @@
 #include "compat_dirent.h"      /* MSVC 没有 dirent.h,用 Win32 垫片 */
 #else
 #include <dirent.h>
+#include <unistd.h>
 #endif
 #if defined(_MSC_VER)
 #include <direct.h>

@@ -373,9 +373,9 @@ static Type *uver(Type *t)
     return c;
 }
 
-/* All target-dependent C ABI facts live in this table. The frontend's C ABI
- * lowering is still implemented only for the MS x64 target; extra rows can be
- * added once their lowering is implemented. */
+/* All target-dependent C ABI facts live in this table.
+ * ms_x64_abi selects the Windows x64 aggregate rules; the other rows use the
+ * System V x86-64 rules (<=16-byte structs in registers, larger byval/sret). */
 struct TargetAbi {
     const char *name;
     const char *triple;
@@ -393,6 +393,10 @@ struct TargetAbi {
 static const TargetAbi g_target_table[] = {
     {"x86_64-pc-windows-msvc", "x86_64-pc-windows-msvc", 2, 4, 4, 8, 8, 4, 8, 1, true, true},
     {"windows-x64",            "x86_64-pc-windows-msvc", 2, 4, 4, 8, 8, 4, 8, 1, true, true},
+    {"x86_64-unknown-linux-gnu", "x86_64-unknown-linux-gnu", 2, 4, 8, 8, 8, 4, 8, 1, true, false},
+    {"x86_64-linux-gnu",         "x86_64-unknown-linux-gnu", 2, 4, 8, 8, 8, 4, 8, 1, true, false},
+    {"x86_64-linux-musl",        "x86_64-linux-musl",        2, 4, 8, 8, 8, 4, 8, 1, true, false},
+    {"linux-x64",                "x86_64-unknown-linux-gnu", 2, 4, 8, 8, 8, 4, 8, 1, true, false},
 };
 static TargetAbi g_target_abi = {"x86_64-pc-windows-msvc", "x86_64-pc-windows-msvc",
                                  2, 4, 4, 8, 8, 4, 8, 1, true, true};
@@ -406,7 +410,8 @@ static void select_target(const char *name)
             g_target_abi = g_target_table[i];
             return;
         }
-    die("unsupported target '%s' (only x86_64-pc-windows-msvc is currently implemented)", name);
+    die("unsupported target '%s' (supported: x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu, "
+        "x86_64-linux-gnu, x86_64-linux-musl, linux-x64)", name);
 }
 
 static void register_builtin_types(void)

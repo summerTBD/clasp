@@ -1141,3 +1141,68 @@ macro_variadic，均 PASS；C-diff 83/83，full check-all PASS；未修改编译
 为 ctest_00001..ctest_00009，全部 PASS；C-diff 92/92。确认本机无 Csmith，
 且 Csmith 生成 C 源不能直接喂给 clasp，需 C→clasp 翻译层；未伪造运行结果。
 full check-all PASS。
+
+**claspmake 0.2.0（独立通用 Makefile 风格，2026-12-19）**：
+`D:\_project\ClaspLanguage\claspmake` 重写为低抽象 C++20 参考实现（约 1.1k 行）：
+`[target.NAME]` 通用文件目标（inputs/outputs/deps/run/desc）、`[task.NAME]` phony、
+拓扑排序与环检测、mtime 增量、`-n/-B/-s/-f/-C/--var/--list/--version`、
+`@`/`-` recipe 前缀、output 自动建父目录与成功校验、内置 clean fallback。
+`[package]` 保留并变成隐式增量 `build` 目标（自动收集 `.clsp` 输入、pre/postbuild），
+有 package 时 `[task.test]`/`[task.run]` 仍自动先依赖 build。
+`${os}`/`${exe_ext}` 便于跨平台；`run` 仍原样交平台 shell；编译调用走直接 argv
+（Windows `_spawnv` 对含空格参数自行加引号；POSIX fork+execvp）。
+新增 `claspmake/tests/run.ps1` 37 项回归全过；Easedit `clasp make test` 43/43、
+`_1` `clasp make run` 输出 16；设计/自举门槛见 `claspmake/DESIGN.md`。
+
+**claspmake 0.3.0（Makefile 特性补齐，2026-12-19）**：在 0.2.0 之上新增
+`[rule.PATTERN]` 模式规则（`%` 前缀/后缀/子串手写匹配、按声明顺序尝试、支持链式
+推导与已有中间文件复查）、自动变量 `$@ $< $^ $* $| $$`、`order_only` 依赖、
+`-k/--keep-going`、多行数组、顶层 `include`/`[include] files`（相对当前清单目录、
+递归去重、可用变量/`--var`）、argv 数组 recipe（直接 spawn；Windows
+`_spawnv/_spawnvp` 含空格参数自行加引号，POSIX `fork/execvp`；shell 字符串仍原样
+交平台 shell，只替换自动变量）。`run` 不做 `${...}` 展开；新增测试夹具覆盖
+pattern 链/重建、stem、order-only 不弄脏目标、多行数组、include、argv 空格参数、
+`-k`；`claspmake/tests/run.ps1` 52/52 全过。README/DESIGN 同步；尚未做并行 `-j`。
+
+**claspmake 0.3.0 整理与修复（2026-12-19）**：`claspmake.cpp` 按 10 个编号区块组织，
+提取 `expand_list/expand_field/add_package_build_target/resolve_graph/finalize_prereq_names/
+load_manifest`；`Builder` 拆成 `compute_dirty/build_command/execute_recipe/visit`，便于后续
+加内容哈希/并行调度；模式规则实例化改为两阶段 `can_instantiate_pattern`（纯查询）+
+`instantiate_pattern_rec`（提交），避免失败候选在图中留下孤儿节点；修复无 outputs 的
+`[target]` 没有设为 phony、导致不执行/读取未初始化 mtime 的 bug，并补测试
+`target_without_outputs_is_phony`。测试 53/53、Easedit 43/43、`_1` 输出 16。
+
+**std/os C ABI 平台层（2026-12-19）**：新增 `std/os.c` + `std/os.clsp`，给自举工具
+提供平面 C ABI：`cm_path_exists / cm_is_dir / cm_mtime_ns / cm_mkdirs /
+cm_remove_file / cm_getcwd / cm_chdir / cm_dir_open / cm_dir_next / cm_dir_close /
+cm_system / cm_spawn`。单文件双分支：Windows 用 Win32 A API + CRT `_spawnv/_spawnvp`
+（只给含空白/引号的参数加引号，含空格参数自己处理反斜杠/引号转义），POSIX 用
+stat/mkdir/opendir/readdir + fork/execvp/waitpid；mtime 统一为 Unix epoch ns。
+新增 `tests/os`（clasp 端到端，`stub.c` include `std/os.c`）与 `tools/os-selftest.c`
+（纯 C 冒烟，可在 Linux CI 里先于 clasp 构建运行）。clasp positive tests **81/81**
+（含 os），C 冒烟 Windows 通过；Zig 0.17 交叉编译 `x86_64-linux-musl` 的
+`tools/os-selftest.c` 链接成功（未在 Linux 实机运行）。Linux target 与 CI 尚未加。
+
+**Linux 目标与构建解耦（2026-12-19）**：
+- `03_ast.cpp` 的 TargetAbi 表新增 `x86_64-unknown-linux-gnu` / `x86_64-linux-gnu` /
+  `x86_64-linux-musl` / `linux-x64`（long/ulong=64 位，char signed）；`06_main.cpp`
+  默认目标按宿主平台选择（`_WIN32` -> windows-msvc，否则 linux-gnu），仍可 `CLASP_TARGET`
+  或 `--target` 覆盖。
+- `07_api.cpp` 的 C struct ABI 分成两套：MS x64 保留原 1/2/4/8→寄存器、其它→指针；
+  SysV x86-64 用 `<=16` 字节 LLVM 聚合类型（让 LLVM x86 后端做 INTEGER/SSE eightbyte
+  分类）+ `>16` 字节 `sret`/`byval` 函数与调用点属性。已用临时 probe 检查生成的
+  Linux LLVM IR：`%Small` 原样、`%Big` 参数 `ptr byval(%Big) align 8`、返回
+  `ptr sret(%Big)`，调用点带对应属性；并可用 Zig musl 工具链把 clasp 生成的 LLVM IR
+  与 `std/os.c` 链接成 Linux ELF（本机无 Linux 运行环境，未执行 ELF）。packed/非对齐
+  小结构体的 SysV MEMORY 分类尚未实现，留 TODO。
+- 可移植构建：新增根 `CMakeLists.txt`（`CLASP_WITH_MLIR` 默认 OFF，关时只依赖 LLVM
+  core/support；`claspc.cpp`/`03_semantics.cpp`/`07_api.cpp` 用 `CLASP_WITH_MLIR` 隔离
+  `09_mlir_poc.cpp`）、`tools/build-linux.sh`、`.github/workflows/linux.yml`（Ubuntu 24.04
+  安装 LLVM 23，先跑 `tools/os-selftest.c`，构建 clasp，跑 `tests/os` 与正向测试）。
+  现有 `tools/build.ps1` 仍走 `work/api-build-mlir` 并保留 MLIR POC；已在 Windows 用根
+  CMake（MLIR OFF）验证可编译链接，无 MLIR 依赖。
+- `10_make.cpp` 转发器加 POSIX `fork/execvp/waitpid` 分支，`00_util.cpp` 非 MSVC 加
+  `<unistd.h>`；`std/os.c` 加 `_POSIX_C_SOURCE=200809L`，Zig `-std=c11 -Wall -Wextra`
+  交叉编译 glibc/musl 均无警告。
+- Windows 回归：clasp 正向 81/81、C-diff 92/92；`claspmake` 53/53 仍未回退。
+  GitHub 无 remote，workflow 尚未在远端实际跑过，Linux 目标/CI 的首次实机结果待验证。

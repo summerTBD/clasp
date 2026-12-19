@@ -1,0 +1,11 @@
+exists=1
+dir=1
+mtime=1
+cwd=0
+chdir=0,0
+dirlist=1:file.txt:0
+dirlist_sub=1:b:1
+system=0,7
+spawn=0,5
+removed=0
+after=0

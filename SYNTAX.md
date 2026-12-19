@@ -242,12 +242,15 @@ var ok: bool = atomic_compare_exchange(ref(x), 10, 11, ATOMIC_SEQ_CST);
 | C 浮点 | `c_float` `c_double` |
 | 目标尺寸 | `c_size_t` `c_ssize_t` `c_ptrdiff_t` |
 
-所有目标数据都在前端的 `TargetAbi` 表中；当前只实现一个目标
-`x86_64-pc-windows-msvc`（也可以写 `--target windows-x64`）：
+所有目标数据都在前端的 `TargetAbi` 表中；当前目标：
+`x86_64-pc-windows-msvc`（`--target windows-x64`）与
+`x86_64-unknown-linux-gnu` / `x86_64-linux-gnu` / `x86_64-linux-musl` / `linux-x64`。
+Windows 下：
 `c_int`=i32、`c_long`=i32、`c_ulong`=u32、`c_size_t`=u64、`c_ssize_t`=i64、
-`c_ptrdiff_t`=i64、`c_bool` 是 1 字节的 0/1 布尔。以后的 Linux 等目标从同一张表读取
-`long_size`/`ptr_size`，但 C struct ABI lowering 目前仍是 MS x64 专用。`c_bool` 不是
-4 字节的 clasp `bool`；赋值时同样归一化为 0/1。
+`c_ptrdiff_t`=i64；Linux x86-64 下 `c_long`/`c_ulong` 是 64 位，其余标量尺寸相同。
+`c_bool` 是 1 字节的 0/1 布尔（不是 4 字节 clasp `bool`），赋值时归一化为 0/1。
+宿主机默认目标在 Windows 是 MS x64、在 Linux 是 `x86_64-unknown-linux-gnu`；
+也可用 `CLASP_TARGET` 或 `--target` 指定。
 
 `c_char` 是 C 的 plain char（符号性按目标）；要明确符号时用 `c_schar`/`c_uchar`。
 没有 `c_void` / `c_void_p` / `c_char_p`：C 指针仍写 `ref void` / `ref char`。
@@ -578,8 +581,12 @@ return q;               // 返回值
 
 ## extern "C"
 
-外部 C 函数必须写 ABI。结构体按 MS x64 规则降级：
-**1/2/4/8 字节 → 同宽整数寄存器；其它大小 → 指针；大结构体返回 → sret**。
+外部 C 函数必须写 ABI。结构体按目标规则降级：
+
+- **MS x64**：1/2/4/8 字节 → 同宽整数寄存器；其它大小 → 调用方复制传指针；大结构体返回 → sret。
+- **SysV x86-64**：`<=16` 字节的聚合值保留为 LLVM 聚合类型，由 LLVM x86 后端按整数/SSE
+  eightbyte 分类；`>16` 字节参数用 `byval` 指针、返回值用 `sret` 隐藏指针。
+  目前按大小分流，packed/非自然对齐结构体的 SysV MEMORY 类别尚未细分。
 
 ```c
 extern "C" printf(const fmt: ref char, ...) -> int;
