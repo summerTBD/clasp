@@ -36,12 +36,14 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $llvmDir = Join-Path $env:LLVM_ROOT 'lib\cmake\llvm'
-          cmake -S . -B work/api-build-win -G 'Visual Studio 17 2022' -A x64 `
-            -DCLASP_WITH_MLIR=OFF -DLLVM_DIR="$llvmDir" -DCMAKE_BUILD_TYPE=Release
+          $clangxx = Join-Path $env:LLVM_ROOT 'bin\clang++.exe'
+          cmake -S . -B work/api-build-win -G Ninja `
+            -DCLASP_WITH_MLIR=OFF -DLLVM_DIR="$llvmDir" -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_CXX_COMPILER="$clangxx"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build work/api-build-win --config Release --parallel
+          cmake --build work/api-build-win --parallel
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item 'work/api-build-win/Release/clasp.exe' 'clasp.exe' -Force
+          Copy-Item 'work/api-build-win/clasp.exe' 'clasp.exe' -Force
           & '.\clasp.exe' --version
 
       - name: Positive language tests
