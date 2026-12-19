@@ -12,7 +12,7 @@ cd D:\_project\ClaspLanguage\clasp\tools\c-diff
 pwsh .\run.ps1
 ```
 
-比较 stdout 和退出码，当前 **70/70**。
+比较 stdout 和退出码，当前 **71/71**。
 
 ## 约定
 
@@ -93,6 +93,8 @@ pwsh .\run.ps1
   - `sizeof_expressions`（6.5.3.4/6.5.15）：数组元素、成员、表达式、三目类型提升后的 sizeof。
 - 数组参数补充批：
   - `array_param_decay`（6.7.5.3）：`int a[]` / `int a[][3]` 参数退化为指针、参数内 sizeof 与行下标。
+- 对象模型补充批：
+  - `void_pointer_conversions`（6.3.2.3）：对象指针与 `void *` 隐式互转、函数返回/传参、NULL 比较。
 
 规范参考：WG14 N1256（C99:1999 + TC1–TC3 Committee Draft，2007-09-07）。
 该文件是公开的 WG14 草案；ISO 正式版收费。

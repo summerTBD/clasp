@@ -1108,3 +1108,7 @@ conversions 选择；整数二元表达式 AST 结果类型也按 promoted/commo
 **任务看板：数组参数退化（2026-12-19）**：新增 array_param_decay，覆盖
 `int a[]`、`int a[][3]` 参数退化、参数内 sizeof 和行下标；C-diff 70/70，
 full check-all PASS；无新增编译器修复。
+
+**任务看板：void* 转换（2026-12-19）**：新增 void_pointer_conversions，
+覆盖对象指针 ↔ `void *` 隐式转换、函数返回/传参、NULL 比较；C-diff 71/71，
+full check-all PASS；无新增编译器修复。

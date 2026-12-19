@@ -1,0 +1,19 @@
+package c_diff_void_pointer_conversions;
+#include "std/libc.clsp"
+
+func identity(const p: ref void) -> ref void { return p; }
+
+func take(const p: ref void) -> int { return deref((ref int)p); }
+
+func main() -> int {
+    var x: int = 7;
+    var p: ref int = ref(x);
+    var v: ref void = p;
+    var q: ref int = v;
+    var r: ref int = (ref int)identity(p);
+    var n: ref int = null;
+    printf("%d %d %d %d %d\n", deref(q), deref(r), take(p), v == p, n == null);
+    v = null;
+    printf("%d\n", v == null);
+    return 0;
+}
