@@ -503,7 +503,14 @@ static std::string g_exe_dir;   /* clasp.exe 所在目录:用来找自带的 std
 static char *g_pkg_name;
 static const char *g_pkg_file;   /* 定义包名的文件,用于报错 */   /* package 声明;没有就用目录名 */
 
-struct GlobalVar { char *name; Type *ty; long long init; bool is_public; std::vector<long long> init_list; };
+struct GlobalVar {
+    char *name;
+    Type *ty;
+    long long init;
+    bool is_public;
+    std::vector<long long> init_list;
+    bool is_extern = false;  /* extern "C" var: declaration only, no definition */
+};
 static std::vector<GlobalVar> g_global_defs;   /* 顶层全局变量 */
 static std::vector<Local *>   g_globals;        /* 同上的符号视图 */
 

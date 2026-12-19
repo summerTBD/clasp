@@ -1291,3 +1291,13 @@ false；`write` 不设用户态写缓冲，`flush` 调 OS flush。
 全部改用主题 attr；`plugins/clasp_highlight.lua` 改为 Dracula 语义色（关键词粉、类型青、
 修饰符亮紫粉、字面量绿、字符串黄、注释灰蓝），并实际给注释/字符串上色。真实 Windows
 Terminal 截图确认观感；Easedit 测试更新 highlight 断言为 RGB 码后 70/70；clasp 正向 82/82。
+
+**stdin/stdout/stderr 可直接使用 + extern "C" 外部数据符号（2026-12-19）**：用户写
+`fgets(s, n, stdin)` 报 undeclared（UCRT 的 stdin 是宏 `__acrt_iob_func(0)` 不是链接
+符号）。新增语法 `extern "C" var NAME: TYPE;`（仅声明、无初始化，GlobalVar 加
+is_extern，Local 裸 C 名 `ir="@NAME"`；07_api 的 api_global 对外部符号生成
+ExternalLinkage 无初始化 GlobalVariable 声明），用于 POSIX 的 `stdin/stdout/stderr`
+真实数据符号。`std/libc.clsp` 末尾按平台提供：`_WIN32` 声明 `__acrt_iob_func(index)->FILE`
+并 `#define stdin/out/err __acrt_iob_func(0/1/2)`；非 Windows 用 `extern "C" var`。
+`tests/stdio_streams` 验证三个流非空及 `fprintf(stdout,...)`，正向 83/83；`_1` 恢复
+`fgets(s, n, stdin)` 在 Windows 实测输入回显通过；Easedit 70/70、claspmake_clsp 48/48。

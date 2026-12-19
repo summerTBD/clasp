@@ -1,0 +1,14 @@
+package stdio_streams;
+
+#include "std/libc.clsp"
+
+func main() -> int {
+    if (stdin != null && stdout != null && stderr != null) {
+        printf("streams ok\n");
+    } else {
+        printf("streams null\n");
+    }
+    fprintf(stdout, "fprintf stdout ok\n");
+    fflush(stdout);
+    return 0;
+}

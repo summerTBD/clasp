@@ -1559,10 +1559,16 @@ static llvm::GlobalVariable *api_global(const char *name, Type *ty)
     llvm::Constant *init = llvm::Constant::getNullValue(api_type(ty));
     bool pub = false;
     bool found = false;
+    bool external = false;
     for (size_t i = 0; i < g_global_defs.size(); i++) {
         if (strcmp(g_global_defs[i].name, name) != 0) continue;
         pub  = g_global_defs[i].is_public;
-        init = api_global_init(g_global_defs[i]);
+        external = g_global_defs[i].is_extern;
+        if (external) {
+            init = nullptr;
+        } else {
+            init = api_global_init(g_global_defs[i]);
+        }
         found = true;
         break;
     }
@@ -1587,7 +1593,7 @@ static llvm::GlobalVariable *api_global(const char *name, Type *ty)
     }
     auto *gv = new llvm::GlobalVariable(
         *g_mod, api_type(ty), false,
-        pub ? llvm::GlobalValue::ExternalLinkage : llvm::GlobalValue::InternalLinkage,
+        (pub || external) ? llvm::GlobalValue::ExternalLinkage : llvm::GlobalValue::InternalLinkage,
         init, name);
     return gv;
 }

@@ -3652,6 +3652,31 @@ _start:
             g_extern_c_block++;
             continue;
         }
+        /* extern "C" var NAME: TYPE; —— 外部 C 数据符号（例如 POSIX 的 stdin）。
+         * 只有声明，不分配/初始化存储；符号名保持裸 C 名。 */
+        if (is_ident(peek(), "extern") && toks[tok_i + 1].kind == TK_STR &&
+            strcmp(toks[tok_i + 1].str, "C") == 0 &&
+            is_ident(&toks[tok_i + 2], "var")) {
+            next();          /* extern */
+            next();          /* "C" */
+            next();          /* var */
+            char *gn = expect_ident();
+            expect(":");
+            Type *gt = declspec();
+            gt = parse_array_suffix(gt);
+            if (is_punct(peek(), "="))
+                die("extern \"C\" var %s must not have an initializer", gn);
+            expect(";");
+            Local *gl = add_local(gn, gt);
+            gl->is_static = true;
+            gl->ir = fmt("@%s", gn);
+            gl->pkg = current_package_name();
+            gl->is_public = true;
+            g_globals.push_back(gl);
+            g_global_defs.push_back(GlobalVar{gn, gt, 0, true, {}, true});
+            g_locals = gl->next;
+            continue;
+        }
         /* 裸 extern 不再接受:ABI 必须写清楚 */
         if (is_ident(peek(), "extern") && toks[tok_i + 1].kind == TK_IDENT &&
             is_punct(&toks[tok_i + 2], "("))

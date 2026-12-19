@@ -1,0 +1,2 @@
+streams ok
+fprintf stdout ok

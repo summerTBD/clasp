@@ -605,6 +605,12 @@ extern "C" {                            // 块形式:里面都是 C ABI
 C 的 `FILE` 是不透明类型，不在 clasp 里重定义其布局；`std/libc.clsp` 用
 `alias FILE = ref void` 表示 C 的 `FILE*`，文件 I/O 声明统一写 `FILE` 参数/返回值。
 
+外部 C **数据**符号用 `extern "C" var NAME: TYPE;` 声明（只有声明，不分配存储，
+符号名保持裸 C 名），例如 POSIX libc 的 `extern "C" var stdin: FILE;`。
+`std/libc.clsp` 已处理平台差异：Windows UCRT 的 `stdin/stdout/stderr` 实际是
+`__acrt_iob_func(0/1/2)` 宏，POSIX 则是真实数据符号，因此两端用户代码都可以直接写
+`fgets(s, n, stdin)` / `fprintf(stdout, ...)`。
+
 **C struct 在所有函数里都按 C ABI 传参/返回**（不只 `extern "C"` 边界；大小 1/2/4/8 走整数，
 其它走指针 / sret）。class/interface 按值仍是 LLVM 聚合值，且不能跨 C 边界按值传递。
 

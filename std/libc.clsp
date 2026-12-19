@@ -45,3 +45,22 @@ extern "C" {
     ftell(const f: FILE) -> long;
     putchar(const c: int) -> int;
 }
+
+/* stdin/stdout/stderr as real expressions usable with fgets/fprintf/...:
+ *   Windows UCRT: stdin is a macro for __acrt_iob_func(0), not a link symbol.
+ *     Mirror the C header so user code can write  fgets(s, n, stdin).
+ *   POSIX: libc exports real global data symbols stdin/stdout/stderr, declared
+ *     with the extern "C" global-data form.
+ * Both branches have type FILE (the opaque FILE* alias above). */
+#ifdef _WIN32
+extern "C" {
+    __acrt_iob_func(const index: int) -> FILE;
+}
+#define stdin  __acrt_iob_func(0)
+#define stdout __acrt_iob_func(1)
+#define stderr __acrt_iob_func(2)
+#else
+extern "C" var stdin: FILE;
+extern "C" var stdout: FILE;
+extern "C" var stderr: FILE;
+#endif
