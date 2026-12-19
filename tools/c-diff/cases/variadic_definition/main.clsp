@@ -1,0 +1,9 @@
+package c_diff_variadic_definition;
+#include "std/libc.clsp"
+
+func first(const n: int, ...) -> int { return n; }
+
+func main() -> int {
+    printf("%d\n", first(3, 1, 2, 3));
+    return 0;
+}

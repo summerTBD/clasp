@@ -1,0 +1,9 @@
+package c_diff_hex_float_literal;
+#include "std/libc.clsp"
+
+func main() -> int {
+    var a: double = 0x1.8p1;
+    var b: float = 0x1p-2f;
+    printf("%.4f %.4f\n", a, (double)b);
+    return 0;
+}

@@ -1122,3 +1122,8 @@ C-diff 73/73，full check-all PASS。确认 clasp 的 enum 是 scoped（`Color.R
 重建 t-mxtx4ud8-zu1l2d。新增 struct_init_partial、union_init，均 PASS；
 nested_struct_init（嵌套指定初始化）报 unexpected '{'，归入 unsupported。
 C-diff 75/75，full check-all PASS。未修改编译器。
+
+**任务看板：语言语义组（2026-12-19）**：新增 const_qualifier、variadic_definition
+（可变参数函数定义语法）均 PASS；hex_float_literal 报 expected identifier，
+归一为 unsupported。C-diff 77/77，full check-all PASS；未修改编译器。
+注：variadic_definition 仅验证可变参数函数定义/调用，不覆盖 va_list/va_arg。

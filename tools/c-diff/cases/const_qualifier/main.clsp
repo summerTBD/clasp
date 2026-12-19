@@ -1,0 +1,12 @@
+package c_diff_const_qualifier;
+#include "std/libc.clsp"
+
+func read_const(const p: ref const int) -> int { return deref(p); }
+
+func main() -> int {
+    const x: int = 7;
+    var p: ref const int = ref(x);
+    var y: int = deref(p);
+    printf("%d %d\n", x, y + read_const(p));
+    return 0;
+}

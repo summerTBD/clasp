@@ -12,7 +12,7 @@ cd D:\_project\ClaspLanguage\clasp\tools\c-diff
 pwsh .\run.ps1
 ```
 
-比较 stdout 和退出码，当前 **75/75**。
+比较 stdout 和退出码，当前 **77/77**。
 
 ## 约定
 
@@ -36,6 +36,7 @@ pwsh .\run.ps1
   - pointer-to-array 声明：`ref int[3]`；
   - 字符串字面量直接初始化 char 数组：`char s[8] = "abc"`。
   - 嵌套 designated initializer：`.in = {.x=1}`（单层 struct 的 `.field=value` 支持）。
+  - 十六进制浮点字面量：`0x1.8p1`、`0x1p-2f`（lexer 目前报 expected identifier）。
 - **语言差异（不是 bug）**：clasp 的枚举是 scoped enum，成员写 `Color.RED`；
   C99 的枚举常量在包围作用域中。clasp 用 `alias Name = Type;` 取代 C 的
   `typedef` 语法；`typedef_basic` 用等价语义验证了基本别名和指针别名。
@@ -105,6 +106,10 @@ pwsh .\run.ps1
 - 初始化补充批：
   - `struct_init_partial`（6.7.8）：designated struct 成员、未指定成员归零；
   - `union_init`（6.7.8）：union designated 初始化，整数与字节视图按小端目标比较。
+- 语言语义组补充批：
+  - `const_qualifier`（6.7.3）：const 对象、指向 const 的指针、只读读取；
+  - `variadic_definition`（6.7.5.3）：`func first(const n: int, ...)` 可变参数
+    函数声明/定义与调用（仅测语法本身；`va_list/va_arg` 仍未覆盖）。
 
 规范参考：WG14 N1256（C99:1999 + TC1–TC3 Committee Draft，2007-09-07）。
 该文件是公开的 WG14 草案；ISO 正式版收费。
