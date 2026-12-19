@@ -4,9 +4,11 @@
  * 布局和 C++ vector 一样:begin/end/limit 三个指针,不冗余。
  * 元素按字节复制(没有析构/移动语义),T 应当是 POD。 */
 
-extern "C" malloc(const n: long) -> ref void;
-extern "C" realloc(const p: ref void, const n: long) -> ref void;
-extern "C" free(const p: ref void) -> void;
+extern "C" {
+    malloc(const n: long) -> ref void;
+    realloc(const p: ref void, const n: long) -> ref void;
+    free(const p: ref void) -> void;
+}
 
 class Vec<T> {
     begin: ref T;

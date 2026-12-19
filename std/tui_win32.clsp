@@ -44,22 +44,24 @@ struct InputRecord {
     key: InputKeyEvent;
 };
 
-extern "C" GetStdHandle(const n: int) -> ref void;
-extern "C" GetConsoleMode(const h: ref void, const mode: ref int) -> int;
-extern "C" SetConsoleMode(const h: ref void, const mode: int) -> int;
-extern "C" SetConsoleOutputCP(const cp: int) -> int;
-extern "C" SetConsoleCP(const cp: int) -> int;
-extern "C" GetConsoleOutputCP() -> int;
-extern "C" GetConsoleCP() -> int;
-extern "C" GetConsoleScreenBufferInfo(const h: ref void, const info: ref ConsoleInfo) -> int;
-extern "C" GetConsoleCursorInfo(const h: ref void, const info: ref ConsoleCursorInfo) -> int;
-extern "C" SetConsoleCursorInfo(const h: ref void, const info: ref ConsoleCursorInfo) -> int;
-extern "C" GetNumberOfConsoleInputEvents(const h: ref void, const count: ref int) -> int;
-extern "C" ReadConsoleInputW(const h: ref void, const rec: ref InputRecord,
-                             const len: int, const nread: ref int) -> int;
-extern "C" Sleep(const ms: int) -> void;
-extern "C" GetTickCount() -> int;
-extern "C" getenv(const name: ref char) -> ref char;
+extern "C" {
+    GetStdHandle(const n: int) -> ref void;
+    GetConsoleMode(const h: ref void, const mode: ref int) -> int;
+    SetConsoleMode(const h: ref void, const mode: int) -> int;
+    SetConsoleOutputCP(const cp: int) -> int;
+    SetConsoleCP(const cp: int) -> int;
+    GetConsoleOutputCP() -> int;
+    GetConsoleCP() -> int;
+    GetConsoleScreenBufferInfo(const h: ref void, const info: ref ConsoleInfo) -> int;
+    GetConsoleCursorInfo(const h: ref void, const info: ref ConsoleCursorInfo) -> int;
+    SetConsoleCursorInfo(const h: ref void, const info: ref ConsoleCursorInfo) -> int;
+    GetNumberOfConsoleInputEvents(const h: ref void, const count: ref int) -> int;
+    ReadConsoleInputW(const h: ref void, const rec: ref InputRecord,
+                      const len: int, const nread: ref int) -> int;
+    Sleep(const ms: int) -> void;
+    GetTickCount() -> int;
+    getenv(const name: ref char) -> ref char;
+}
 
 class Terminal {
     hout: ref void;

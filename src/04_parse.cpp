@@ -3457,16 +3457,16 @@ math_form:
     is_extern_prefix = true;
 _start:
     while (peek()->kind != TK_EOF) {
-        if (is_punct(peek(), "}") && !g_ns_stack.empty()) {
-            next();
-            g_ns_stack.pop_back();
-            if (!g_ns_import.empty()) g_ns_import.pop_back();
-            continue;
-        }
         /* extern "C" { ... } 的右括号 */
         if (is_punct(peek(), "}") && g_extern_c_block > 0) {
             next();
             g_extern_c_block--;
+            continue;
+        }
+        if (is_punct(peek(), "}") && !g_ns_stack.empty()) {
+            next();
+            g_ns_stack.pop_back();
+            if (!g_ns_import.empty()) g_ns_import.pop_back();
             continue;
         }
         if (is_ident(peek(), "namespace") ||

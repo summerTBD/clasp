@@ -1253,3 +1253,14 @@ Del/PgUp/PgDn 按虚拟键码（并留 scan code 回退）映射；Ctrl 字母�
 sizeof(KEY_EVENT_RECORD)=16、sizeof(INPUT_RECORD)=20。真实 Windows Terminal 控制台验证：
 输入 `a中Xbc`（含右方向键）正确保存；注入 `VK_PROCESSKEY` + 中文字符 + 'a' + 左键 + Esc
 的 probe 返回 20013/97/-4/27，没有卡住。Easedit 测试仍 70/70。
+
+**extern "C" 块与 FILE*（2026-12-19）**：`std/libc.clsp`、`std/os.clsp`、`std/vec.clsp`、
+`std/map.clsp`、`std/num.clsp`、`std/tui_win32.clsp`、`std/tui_posix.clsp` 以及 Easedit
+的 C 声明已统一改成 `extern "C" { ... }` 块；`std/file.clsp` 现在只 `#include "libc.clsp"`
+做兼容。顺带修了 `parse_top` 的右括号优先级：以前在 `import_ns`/namespace 里遇到
+`extern "C" { ... }` 的 `}` 会先弹出 namespace，导致 `g_extern_c_block` 泄漏、后续普通
+函数被误当 C ABI；现在先关闭 extern 块再关闭 namespace。`FILE` 不实现内部布局（它是
+CRT/libc 私有类型，版本/平台相关）；`std/libc.clsp` 用 `alias FILE = ref void;` 记录
+`FILE*` 是不透明指针，文件 I/O 声明统一使用 `FILE`（ABI 与 `ref void` 相同）。
+`tests/file_io` 只包含 `std/libc.clsp` 也能用 `fgets`；正向 81/81、Easedit 70/70、
+claspmake_clsp 自有 48/48、兼容 53/53。

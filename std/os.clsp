@@ -8,28 +8,30 @@
  * Link the compiled shim object with --link when using these declarations.
  */
 
-extern "C" cm_path_exists(const path: ref char) -> int;
-extern "C" cm_is_dir(const path: ref char) -> int;
-/* Unix-epoch nanoseconds; returns -1 if the path does not exist / cannot stat. */
-extern "C" cm_mtime_ns(const path: ref char) -> long;
-/* Recursively create directories. Returns 0 on success, -1 on error. */
-extern "C" cm_mkdirs(const path: ref char) -> int;
-/* Remove a regular file. Returns 0 on success, -1 on error. */
-extern "C" cm_remove_file(const path: ref char) -> int;
+extern "C" {
+    cm_path_exists(const path: ref char) -> int;
+    cm_is_dir(const path: ref char) -> int;
+    /* Unix-epoch nanoseconds; returns -1 if the path does not exist / cannot stat. */
+    cm_mtime_ns(const path: ref char) -> long;
+    /* Recursively create directories. Returns 0 on success, -1 on error. */
+    cm_mkdirs(const path: ref char) -> int;
+    /* Remove a regular file. Returns 0 on success, -1 on error. */
+    cm_remove_file(const path: ref char) -> int;
 
-/* Get current working directory into buf (NUL-terminated). 0 success, -1 error. */
-extern "C" cm_getcwd(const buf: ref char, const cap: int) -> int;
-extern "C" cm_chdir(const path: ref char) -> int;
+    /* Get current working directory into buf (NUL-terminated). 0 success, -1 error. */
+    cm_getcwd(const buf: ref char, const cap: int) -> int;
+    cm_chdir(const path: ref char) -> int;
 
-/* Opaque directory iterator. cm_dir_next returns 1 for an entry, 0 at end,
- * -1 on error; "." and ".." are skipped. name is truncated to cap-1 bytes. */
-extern "C" cm_dir_open(const path: ref char) -> ref void;
-extern "C" cm_dir_next(const dir: ref void, const name: ref char, const cap: int,
-                       const is_dir: ref int) -> int;
-extern "C" cm_dir_close(const dir: ref void) -> void;
+    /* Opaque directory iterator. cm_dir_next returns 1 for an entry, 0 at end,
+     * -1 on error; "." and ".." are skipped. name is truncated to cap-1 bytes. */
+    cm_dir_open(const path: ref char) -> ref void;
+    cm_dir_next(const dir: ref void, const name: ref char, const cap: int,
+                const is_dir: ref int) -> int;
+    cm_dir_close(const dir: ref void) -> void;
 
-/* Run a shell command string / direct argv. cm_system returns the normalized
- * exit status (or -1). cm_spawn returns 0 when the child ran and writes its
- * exit code; returns -1 on spawn/wait failure. argv is NULL-terminated. */
-extern "C" cm_system(const command: ref char) -> int;
-extern "C" cm_spawn(const argv: ref ref char, const exit_code: ref int) -> int;
+    /* Run a shell command string / direct argv. cm_system returns the normalized
+     * exit status (or -1). cm_spawn returns 0 when the child ran and writes its
+     * exit code; returns -1 on spawn/wait failure. argv is NULL-terminated. */
+    cm_system(const command: ref char) -> int;
+    cm_spawn(const argv: ref ref char, const exit_code: ref int) -> int;
+}

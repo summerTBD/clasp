@@ -599,6 +599,12 @@ extern "C" {                            // 块形式:里面都是 C ABI
 }
 ```
 
+块形式也可以写在 `namespace` / `import_ns` 里（例如被 import 的包包含 `std/libc.clsp`），
+解析器会先关闭最近打开的 `extern "C"` 块，再关闭 namespace。
+
+C 的 `FILE` 是不透明类型，不在 clasp 里重定义其布局；`std/libc.clsp` 用
+`alias FILE = ref void` 表示 C 的 `FILE*`，文件 I/O 声明统一写 `FILE` 参数/返回值。
+
 **C struct 在所有函数里都按 C ABI 传参/返回**（不只 `extern "C"` 边界；大小 1/2/4/8 走整数，
 其它走指针 / sret）。class/interface 按值仍是 LLVM 聚合值，且不能跨 C 边界按值传递。
 

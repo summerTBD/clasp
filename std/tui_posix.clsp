@@ -2,10 +2,12 @@
 #include "tui_core.clsp"
 
 /* POSIX terminal backend: raw termios/input lives in tui_posix.c. */
-extern "C" tui_posix_init() -> ref void;
-extern "C" tui_posix_shutdown(const state: ref void) -> void;
-extern "C" tui_posix_measure(const state: ref void, const rows: ref int, const cols: ref int) -> void;
-extern "C" tui_posix_read_key(const state: ref void) -> int;
+extern "C" {
+    tui_posix_init() -> ref void;
+    tui_posix_shutdown(const state: ref void) -> void;
+    tui_posix_measure(const state: ref void, const rows: ref int, const cols: ref int) -> void;
+    tui_posix_read_key(const state: ref void) -> int;
+}
 
 class Terminal {
     state: ref void;

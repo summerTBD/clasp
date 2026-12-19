@@ -1,14 +1,4 @@
 #pragma once
-/* std/file.clsp —— 文件 I/O,同样只需要声明(ABI 相同) */
-extern "C" fopen(const path: ref char, const mode: ref char) -> ref void;
-extern "C" fclose(const fp: ref void) -> int;
-extern "C" fread(const buf: ref void, const size: long, const n: long, const fp: ref void) -> long;
-extern "C" fwrite(const buf: ref void, const size: long, const n: long, const fp: ref void) -> long;
-extern "C" fgets(const buf: ref char, const n: int, const fp: ref void) -> ref char;
-extern "C" fputs(const s: ref char, const fp: ref void) -> int;
-extern "C" fprintf(const fp: ref void, const fmt: ref char, ...) -> int;
-extern "C" fgetc(const fp: ref void) -> int;
-extern "C" fputc(const c: int, const fp: ref void) -> int;
-extern "C" fseek(const fp: ref void, const off: long, const whence: int) -> int;
-extern "C" ftell(const fp: ref void) -> long;
-extern "C" feof(const fp: ref void) -> int;
+/* std/file.clsp —— 兼容头：文件 I/O 声明已统一到 std/libc.clsp。
+ * 新代码只需 #include "std/libc.clsp"；旧代码继续包含本文件也能用。 */
+#include "libc.clsp"
