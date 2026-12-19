@@ -1,0 +1,51 @@
+name: windows
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  smoke:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install LLVM 23.1.7 (official Windows package)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = 'https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/clang+llvm-23.1.7-x86_64-pc-windows-msvc.tar.xz'
+          $archive = Join-Path $env:RUNNER_TEMP 'llvm23.tar.xz'
+          curl.exe -L --retry 3 --fail -o $archive $url
+          $dest = Join-Path $env:RUNNER_TEMP 'llvm23'
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          tar.exe -xf $archive -C $dest
+          $root = Get-ChildItem $dest -Directory | Select-Object -First 1
+          "LLVM_ROOT=$($root.FullName)" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+          "CLASP_CLANG=$($root.FullName)\bin\clang.exe" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+          "$($root.FullName)\bin" | Out-File -Append -FilePath $env:GITHUB_PATH -Encoding utf8
+
+      - name: Build clasp (LLVM only)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $llvmDir = Join-Path $env:LLVM_ROOT 'lib\cmake\llvm'
+          cmake -S . -B work/api-build-win -G 'Visual Studio 17 2022' -A x64 `
+            -DCLASP_WITH_MLIR=OFF -DLLVM_DIR="$llvmDir" -DCMAKE_BUILD_TYPE=Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build work/api-build-win --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item 'work/api-build-win/Release/clasp.exe' 'clasp.exe' -Force
+          & '.\clasp.exe' --version
+
+      - name: Positive language tests
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/run.ps1
+
+      - name: Negative diagnostics tests
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/run-negative.ps1
+
+      - name: C99 differential tests
+        shell: pwsh
+        run: pwsh -NoProfile -File tools/c-diff/run.ps1
