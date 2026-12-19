@@ -1278,6 +1278,177 @@ static llvm::Type *api_type(Type *t)
     return r;
 }
 
+/* ---- System V x86-64 aggregate classification ---------------------------
+ * Only the scalar classes used by clasp exist: INTEGER and SSE (float/double).
+ * Each <=16-byte struct is split into one or two eightbytes. In LLVM IR we
+ * pass/return each eightbyte as one coerced value: iN for INTEGER, float,
+ * double, or <2 x float> for SSE. A two-eightbyte aggregate is represented as
+ * a literal struct of those pieces; LLVM x86 lowers each field to the right
+ * register class, which matches clang's SysV C ABI for naturally aligned
+ * aggregates. Packed/unaligned aggregates go through byval/sret. */
+enum SysvAbiClass { SYSV_NONE = 0, SYSV_INTEGER = 1, SYSV_SSE = 2 };
+
+struct SysvAbiInfo {
+    int cls[2];
+    int used[2];       /* highest used byte inside each eightbyte */
+    int sse_float[2];
+    int sse_double[2];
+    int memory;
+    SysvAbiInfo()
+    {
+        for (int i = 0; i < 2; i++) {
+            cls[i] = SYSV_NONE;
+            used[i] = 0;
+            sse_float[i] = 0;
+            sse_double[i] = 0;
+        }
+        memory = 0;
+    }
+};
+
+static void sysv_merge_class(SysvAbiInfo &info, int eb, int k)
+{
+    if (k == SYSV_NONE) return;
+    if (k == SYSV_INTEGER || info.cls[eb] == SYSV_INTEGER) info.cls[eb] = SYSV_INTEGER;
+    else info.cls[eb] = k;
+}
+
+static void sysv_walk_type(Type *t, int base, SysvAbiInfo &info)
+{
+    if (!t || info.memory) return;
+    if (t->kind == TY_STRUCT) {
+        for (size_t i = 0; i < t->fields.size(); i++) {
+            Field &f = t->fields[i];
+            if (f.ty && f.ty->align > 0 && (f.offset % f.ty->align) != 0) {
+                info.memory = 1;
+                return;
+            }
+            sysv_walk_type(f.ty, base + f.offset, info);
+            if (info.memory) return;
+        }
+        return;
+    }
+    if (t->kind == TY_ARRAY) {
+        if (!t->base || t->base->size <= 0) return;
+        for (int i = 0; i < t->alen; i++) {
+            sysv_walk_type(t->base, base + i * t->base->size, info);
+            if (info.memory) return;
+        }
+        return;
+    }
+    int sz = t->size;
+    if (sz <= 0) return;
+    int off = base;
+    int eb0 = off / 8;
+    int eb1 = (off + sz - 1) / 8;
+    if (off < 0 || sz > 8 || eb0 < 0 || eb1 >= 2 || eb0 != eb1) {
+        info.memory = 1;
+        return;
+    }
+    int end = off % 8 + sz;
+    if (end > info.used[eb0]) info.used[eb0] = end;
+    if (t->kind == TY_F32 || t->kind == TY_F64) {
+        if (t->kind == TY_F32) info.sse_float[eb0]++;
+        else info.sse_double[eb0]++;
+        sysv_merge_class(info, eb0, SYSV_SSE);
+    } else {
+        sysv_merge_class(info, eb0, SYSV_INTEGER);
+    }
+}
+
+static SysvAbiInfo sysv_classify(Type *t)
+{
+    SysvAbiInfo info;
+    if (!t || t->size > 16) {
+        info.memory = 1;
+        return info;
+    }
+    sysv_walk_type(t, 0, info);
+    return info;
+}
+
+static bool sysv_has_pieces(const SysvAbiInfo &info)
+{
+    return info.cls[0] != SYSV_NONE || info.cls[1] != SYSV_NONE;
+}
+
+static llvm::Type *sysv_piece_type(const SysvAbiInfo &info, int eb)
+{
+    if (info.cls[eb] == SYSV_INTEGER) {
+        unsigned bits = (unsigned)(info.used[eb] * 8);
+        if (bits == 0 || bits > 64) bits = (bits > 64) ? 64 : 8;
+        return llvm::Type::getIntNTy(*g_ctx, bits);
+    }
+    if (info.cls[eb] == SYSV_SSE) {
+        if (info.sse_double[eb] > 0) return llvm::Type::getDoubleTy(*g_ctx);
+        if (info.sse_float[eb] >= 2)
+            return llvm::FixedVectorType::get(llvm::Type::getFloatTy(*g_ctx), 2);
+        return llvm::Type::getFloatTy(*g_ctx);
+    }
+    return nullptr;
+}
+
+static llvm::Type *sysv_coerced_type(Type *t)
+{
+    SysvAbiInfo info = sysv_classify(t);
+    std::vector<llvm::Type *> pieces;
+    for (int eb = 0; eb < 2; eb++) {
+        llvm::Type *pt = sysv_piece_type(info, eb);
+        if (pt) pieces.push_back(pt);
+    }
+    if (pieces.size() == 1) return pieces[0];
+    if (pieces.empty()) return llvm::Type::getInt8Ty(*g_ctx);
+    return llvm::StructType::get(*g_ctx, pieces);
+}
+
+static llvm::Value *sysv_ptr_at(llvm::Value *base, int off)
+{
+    if (off == 0) return base;
+    return g_b->CreateConstGEP1_64(g_b->getInt8Ty(), base, (uint64_t)off, "abi.off");
+}
+
+/* Load coerced eightbyte values from memory holding the original aggregate. */
+static llvm::Value *sysv_load_abi_value(Type *t, llvm::Value *mem)
+{
+    SysvAbiInfo info = sysv_classify(t);
+    std::vector<llvm::Type *> tys;
+    std::vector<llvm::Value *> vals;
+    for (int eb = 0; eb < 2; eb++) {
+        llvm::Type *pt = sysv_piece_type(info, eb);
+        if (!pt) continue;
+        llvm::Value *addr = sysv_ptr_at(mem, eb * 8);
+        llvm::LoadInst *ld = g_b->CreateLoad(pt, addr, "abi.ld");
+        ld->setAlignment(llvm::Align(1));
+        tys.push_back(pt);
+        vals.push_back(ld);
+    }
+    if (vals.size() == 1) return vals[0];
+    llvm::StructType *st = llvm::StructType::get(*g_ctx, tys);
+    llvm::Value *agg = llvm::UndefValue::get(st);
+    for (size_t k = 0; k < vals.size(); k++)
+        agg = g_b->CreateInsertValue(agg, vals[k], {(unsigned)k});
+    return agg;
+}
+
+/* Store coerced eightbyte values into memory holding the original aggregate. */
+static void sysv_store_abi_value(Type *t, llvm::Value *abi, llvm::Value *mem)
+{
+    SysvAbiInfo info = sysv_classify(t);
+    std::vector<int> ebs;
+    for (int eb = 0; eb < 2; eb++)
+        if (sysv_piece_type(info, eb)) ebs.push_back(eb);
+    if (ebs.size() == 1) {
+        llvm::StoreInst *st = g_b->CreateStore(abi, sysv_ptr_at(mem, ebs[0] * 8));
+        st->setAlignment(llvm::Align(1));
+        return;
+    }
+    for (size_t k = 0; k < ebs.size(); k++) {
+        llvm::Value *piece = g_b->CreateExtractValue(abi, {(unsigned)k});
+        llvm::StoreInst *st = g_b->CreateStore(piece, sysv_ptr_at(mem, ebs[k] * 8));
+        st->setAlignment(llvm::Align(1));
+    }
+}
+
 /* ---- C ABI aggregate lowering ------------------------------------------
  * MS x64: size 1/2/4/8 -> same-width integer register; other sizes -> pointer
  *         (our own by-ref convention, no LLVM byval/sret attributes).
@@ -1288,7 +1459,10 @@ static llvm::Type *api_type(Type *t)
 static bool api_abi_by_ref(Type *t)
 {
     if (!is_c_struct(t)) return false;
-    if (!g_target_abi.ms_x64_abi) return t->size > 16;
+    if (!g_target_abi.ms_x64_abi) {
+        SysvAbiInfo info = sysv_classify(t);
+        return info.memory || t->size > 16 || !sysv_has_pieces(info);
+    }
     return t->size != 1 && t->size != 2 && t->size != 4 && t->size != 8;
 }
 
@@ -1297,6 +1471,7 @@ static llvm::Type *api_abi_type(Type *t)
     if (!g_target_abi.ms_x64_abi) {
         if (is_c_struct(t) && api_abi_by_ref(t))
             return llvm::PointerType::get(*g_ctx, 0);
+        if (is_c_struct(t)) return sysv_coerced_type(t);
         return api_type(t);
     }
     if (!is_c_struct(t)) return api_type(t);
@@ -1505,6 +1680,8 @@ static void cir_lower(CirFunc &f, Func *src)
                     g_b->CreateMemCpy(it->second, llvm::MaybeAlign(1), av, llvm::MaybeAlign(1),
                                       llvm::ConstantInt::get(g_b->getInt64Ty(),
                                                              (uint64_t)ptype->size));
+                else if (!g_target_abi.ms_x64_abi)
+                    sysv_store_abi_value(ptype, av, it->second);
                 else
                     g_b->CreateStore(av, it->second);
             } else {
@@ -1647,13 +1824,17 @@ static void cir_lower(CirFunc &f, Func *src)
                     Type *pt  = (k < nfixed) ? in.callee_params[k] : at0;
                     if (at0 && at0->kind == TY_STRUCT) {
                         /* 聚合实参:先落到临时,再按 C ABI 取(整数或指针) */
-                        llvm::Value *agg = g_b->CreateLoad(api_type(at0), v);
-                        if (is_c_struct(at0)) {
+                        if (!g_target_abi.ms_x64_abi && is_c_struct(at0) && !api_abi_by_ref(at0)) {
+                            v = sysv_load_abi_value(at0, v);
+                        } else {
+                            llvm::Value *agg = g_b->CreateLoad(api_type(at0), v);
+                            if (is_c_struct(at0)) {
                             auto *slot = alloc_at_entry(api_type(at0), "arg");
                             g_b->CreateStore(agg, slot);
                             v = api_abi_by_ref(pt) ? (llvm::Value *)slot
                                                    : g_b->CreateLoad(api_abi_type(pt), slot);
-                        } else v = agg;
+                            } else v = agg;
+                        }
                     }
                     av.push_back(v);
                 }
@@ -1694,7 +1875,10 @@ static void cir_lower(CirFunc &f, Func *src)
                 llvm::Value *r = call;
                 if (in.dst.ty && in.dst.ty->kind == TY_STRUCT) {
                     auto *tmp = alloc_at_entry(api_type(in.dst.ty), "agg");
-                    g_b->CreateStore(r, tmp);
+                    if (!g_target_abi.ms_x64_abi && is_c_struct(in.dst.ty) && !api_abi_by_ref(in.dst.ty))
+                        sysv_store_abi_value(in.dst.ty, r, tmp);
+                    else
+                        g_b->CreateStore(r, tmp);
                     vals[in.dst.id] = tmp;
                 } else if (in.dst.ty && in.dst.ty->kind != TY_VOID) {
                     vals[in.dst.id] = r;
@@ -1710,13 +1894,17 @@ static void cir_lower(CirFunc &f, Func *src)
                     Type *at0 = in.args[k].ty;
                     Type *pt = (k < in.callee_params.size()) ? in.callee_params[k] : at0;
                     if (at0 && at0->kind == TY_STRUCT) {
-                        llvm::Value *agg = g_b->CreateLoad(api_type(at0), v);
-                        if (is_c_struct(at0)) {
+                        if (!g_target_abi.ms_x64_abi && is_c_struct(at0) && !api_abi_by_ref(at0)) {
+                            v = sysv_load_abi_value(at0, v);
+                        } else {
+                            llvm::Value *agg = g_b->CreateLoad(api_type(at0), v);
+                            if (is_c_struct(at0)) {
                             auto *slot = alloc_at_entry(api_type(at0), "arg");
                             g_b->CreateStore(agg, slot);
                             v = api_abi_by_ref(pt) ? (llvm::Value *)slot
                                                    : g_b->CreateLoad(api_abi_type(pt), slot);
-                        } else v = agg;
+                            } else v = agg;
+                        }
                     }
                     av.push_back(v);
                 }
@@ -1743,7 +1931,10 @@ static void cir_lower(CirFunc &f, Func *src)
                     llvm::Value *r = call;
                     if (in.dst.ty && in.dst.ty->kind == TY_STRUCT) {
                         auto *tmp = alloc_at_entry(api_type(in.dst.ty), "agg");
-                        g_b->CreateStore(r, tmp);
+                        if (!g_target_abi.ms_x64_abi && is_c_struct(in.dst.ty) && !api_abi_by_ref(in.dst.ty))
+                            sysv_store_abi_value(in.dst.ty, r, tmp);
+                        else
+                            g_b->CreateStore(r, tmp);
                         vals[in.dst.id] = tmp;
                     } else if (in.dst.ty && in.dst.ty->kind != TY_VOID) {
                         vals[in.dst.id] = r;
@@ -1923,7 +2114,10 @@ static void cir_lower(CirFunc &f, Func *src)
                                                              (uint64_t)f.ret->size));
                     g_b->CreateRetVoid();
                 } else if (is_c_struct(f.ret)) {
-                    g_b->CreateRet(g_b->CreateLoad(api_abi_type(f.ret), v));
+                    if (!g_target_abi.ms_x64_abi)
+                        g_b->CreateRet(sysv_load_abi_value(f.ret, v));
+                    else
+                        g_b->CreateRet(g_b->CreateLoad(api_abi_type(f.ret), v));
                 } else {
                     g_b->CreateRet(g_b->CreateLoad(api_type(f.ret), v));
                 }
