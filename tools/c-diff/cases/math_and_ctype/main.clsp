@@ -1,0 +1,13 @@
+package c_diff_math_and_ctype;
+#include "std/libc.clsp"
+extern "C" sqrt(const x: double) -> double;
+extern "C" fabs(const x: double) -> double;
+extern "C" isalpha(const c: int) -> int;
+extern "C" isdigit(const c: int) -> int;
+extern "C" toupper(const c: int) -> int;
+func main() -> int {
+    printf("%.4f %.4f %d %d %d\n",
+        sqrt(2.25), fabs(-3.5),
+        isalpha('A') != 0, isdigit('7') != 0, toupper('q'));
+    return 0;
+}

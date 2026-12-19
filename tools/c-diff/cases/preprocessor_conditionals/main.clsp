@@ -1,0 +1,18 @@
+package c_diff_preprocessor_conditionals;
+#include "std/libc.clsp"
+#define FLAG 1
+#if FLAG
+#define PICK 11
+#else
+#define PICK 22
+#endif
+#undef FLAG
+#ifdef FLAG
+#define AFTER 33
+#else
+#define AFTER 44
+#endif
+func main() -> int {
+    printf("%d %d\n", PICK, AFTER);
+    return 0;
+}

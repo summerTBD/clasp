@@ -1,0 +1,9 @@
+package c_diff_volatile_qualifier;
+#include "std/libc.clsp"
+func main() -> int {
+    var x: volatile int = 3;
+    x = x + 4;
+    var y: int = x;
+    printf("%d %d\n", x, y);
+    return 0;
+}

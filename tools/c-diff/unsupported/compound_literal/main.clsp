@@ -1,0 +1,8 @@
+package c_diff_compound_literal;
+#include "std/libc.clsp"
+struct P { x: int; y: int; }
+func sum(const p: P) -> int { return p.x + p.y; }
+func main() -> int {
+    printf("%d %d\n", sum((P){.x = 2, .y = 3}), (int)sizeof((P){0}));
+    return 0;
+}

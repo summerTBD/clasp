@@ -12,7 +12,7 @@ cd D:\_project\ClaspLanguage\clasp\tools\c-diff
 pwsh .\run.ps1
 ```
 
-比较 stdout 和退出码，当前 **58/58**。
+比较 stdout 和退出码，当前 **67/67**。
 
 ## 约定
 
@@ -29,6 +29,12 @@ pwsh .\run.ps1
   field initializer。
 - clasp 不允许嵌套块同名变量遮蔽（`{ int x = ...; }`）；`unsupported/block_scope`
   保留该差异，不计入 C99 差分。
+- 以下 C99 语法目前明确不支持，保留在 `unsupported/`：
+  - compound literal：`(struct P){...}`；
+  - 数组 designated initializer：`{[2]=7}`；
+  - `goto` / label；
+  - pointer-to-array 声明：`ref int[3]`；
+  - 字符串字面量直接初始化 char 数组：`char s[8] = "abc"`。
 - clasp 的固定数组没有越界检查；这是显式的 C 模型，数组索引由程序员负责。
 - 有符号溢出、越界、错类型指针等 ISO UB 不作为 clasp bug。
 - 实现定义行为只在 Windows x64 ABI 和 clasp 声明的 `c_*` 类型范围内比较。
@@ -72,6 +78,16 @@ pwsh .\run.ps1
   - `integer_literal_types`（6.4.4.1）：0xFFFFFFFF、2147483648、ULLONG_MAX；
   - `hex_escape_literals`（6.4.4.4）：`\x41` / `\101` 字符转义；
   - `string_functions`（7.21）：strlen/strcmp/strncmp/strchr/strcat。
+- 指针/结构体/库补充批：
+  - `multidim_array`：二维数组、`a[1][2]`、`sizeof(a[0])`；
+  - `struct_copy_pointer_fields`：struct 按值复制指针字段；
+  - `function_prototype_forward`：declare/原型与前向调用；
+  - `malloc_realloc_free`：malloc/realloc/free；
+  - `qsort_callback`：qsort + 函数指针回调；
+  - `math_and_ctype`：sqrt/fabs、isalpha/isdigit/toupper；
+  - `preprocessor_conditionals`：#if/#ifdef/#else/#undef；
+  - `stdio_file_io`：fopen/fwrite/fseek/fread/fclose/remove；
+  - `volatile_qualifier`：volatile 读写。
 
 规范参考：WG14 N1256（C99:1999 + TC1–TC3 Committee Draft，2007-09-07）。
 该文件是公开的 WG14 草案；ISO 正式版收费。

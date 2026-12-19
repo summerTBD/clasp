@@ -813,6 +813,25 @@ static void skip_braces(void);
 
 static Node *expr(void);
 
+/* C 的数组声明顺序：int a[2][3] 是“2 个 int[3]”，所以从最右维开始构造。 */
+static Type *parse_array_suffix(Type *ty)
+{
+    long long dims[16];
+    int nd = 0;
+    while (accept("[")) {
+        Node *len = expr();
+        long long lv = 0;
+        if (!eval_const(len, &lv))
+            die("array length must be a compile-time constant");
+        if (lv <= 0) die("array length must be positive, got %lld", lv);
+        expect("]");
+        if (nd >= 16) die("too many array dimensions");
+        dims[nd++] = lv;
+    }
+    for (int i = nd - 1; i >= 0; --i) ty = array_of(ty, (int)dims[i]);
+    return ty;
+}
+
 static Type *declspec(void)
 {
     Type *ty = NULL;
@@ -2804,18 +2823,7 @@ static Node *decl_core(void)
     if (peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], ":")) {
         char *nm  = expect_ident();
         expect(":");
-        Type *ty = declspec();
-        while (accept("[")) {
-            {   /* 长度可以是任意编译期常量表达式 */
-                Node *len = expr();
-                long long lv = 0;
-                if (!eval_const(len, &lv))
-                    die("array length must be a compile-time constant");
-                if (lv <= 0) die("array length must be positive, got %lld", lv);
-                expect("]");
-                ty = array_of(ty, (int)lv);
-            }
-        }
+        Type *ty = parse_array_suffix(declspec());
         if (cst2) {
             ty = const_type(ty);
         }
@@ -3176,15 +3184,7 @@ static void parse_class_body(Type *st, char *nm, bool is_class, int vis)
         } else if (peek()->kind == TK_IDENT && is_punct(&toks[tok_i + 1], ":")) {
             mn = expect_ident();
             next(); /* ':' */
-            fty = declspec();
-            while (accept("[")) {   /* 数组字段:int arr[MAXLEN] */
-                Node *len = expr();
-                long long lv = 0;
-                if (!eval_const(len, &lv)) die("array length must be a compile-time constant");
-                if (lv <= 0) die("array length must be positive, got %lld", lv);
-                expect("]");
-                fty = array_of(fty, (int)lv);
-            }
+            fty = parse_array_suffix(declspec());
         } else {
             die("class fields must be written  name: type;  methods  func name(...) -> ret;");
         }
@@ -3539,13 +3539,7 @@ _start:
             expect(":");
             Type *gt = declspec();
             /* 数组后缀:dx: int[4] —— 顶层数组要先知道长度才能分配存储 */
-            while (accept("[")) {
-                Node *len = expr();
-                long long lv = 0;
-                if (!eval_const(len, &lv)) die("global array length must be a constant");
-                expect("]");
-                gt = array_of(gt, (int)lv);
-            }
+            gt = parse_array_suffix(gt);
             if (gconst) {
                 gt = const_type(gt);
             }
@@ -3619,17 +3613,7 @@ _start:
                 die("'%s' is a built-in type name and cannot be redefined", alias);
             char *qalias = qualified(alias);
             expect("=");
-            Type *ty = declspec();
-            while (accept("[")) {
-                Node *len = expr();
-                long long lv = 0;
-                if (!eval_const(len, &lv))
-                    die("array length must be a compile-time constant");
-                if (lv <= 0)
-                    die("array length must be positive, got %lld", lv);
-                expect("]");
-                ty = array_of(ty, (int)lv);
-            }
+            Type *ty = parse_array_suffix(declspec());
             expect(";");
             add_alias_owned(qalias, ty, current_package_name(), vis == 1);
             continue;

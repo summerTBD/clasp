@@ -1,0 +1,7 @@
+package c_diff_string_literal_array_init;
+#include "std/libc.clsp"
+func main() -> int {
+    var s: char[8] = "abc";
+    printf("%s %d\n", s, (int)sizeof(s));
+    return 0;
+}

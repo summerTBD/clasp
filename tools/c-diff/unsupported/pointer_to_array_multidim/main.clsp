@@ -1,0 +1,8 @@
+package c_diff_pointer_to_array_multidim;
+#include "std/libc.clsp"
+func main() -> int {
+    var a: int[2][3] = {{1, 2, 3}, {4, 5, 6}};
+    var p: ref int[3] = a;
+    printf("%d %d %d %d\n", a[1][2], p[1][0], (int)sizeof(a), (int)sizeof(a[0]));
+    return 0;
+}

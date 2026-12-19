@@ -1089,3 +1089,12 @@ C-diff 49→58/58。修复：词法整数常量用 strtoull 支持 ULLONG_MAX（
 strtoll 截成 LLONG_MAX）；CIR 补 ND_EXPR（逗号表达式）求值且 parser 结果类型
 取右操作数；lexer 补 `\x` 十六进制字符/字符串转义。full check-all PASS；
 Easedit 35/35。
+
+**C99 指针/库补充批（2026-12-19）**：新增 multidim_array、
+struct_copy_pointer_fields、function_prototype_forward、malloc_realloc_free、
+qsort_callback、math_and_ctype、preprocessor_conditionals、stdio_file_io、
+volatile_qualifier；C-diff 58→67/67。确认并归档 unsupported：compound_literal、
+designated_array_init、goto_label、pointer_to_array_multidim、
+string_literal_array_init。修复二维数组声明顺序（`int a[2][3]` 应为 2 个
+int[3]；之前 parser 顺序反了，`sizeof(a[0])` 得到 8 而非 12），统一用
+parse_array_suffix 从最右维构造。full check-all PASS，Easedit 35/35。

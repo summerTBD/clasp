@@ -1,0 +1,9 @@
+package c_diff_multidim_array;
+#include "std/libc.clsp"
+func main() -> int {
+    var a: int[2][3];
+    a[0][0] = 1;
+    a[1][2] = 6;
+    printf("%d %d %d\n", a[1][2], (int)sizeof(a), (int)sizeof(a[0]));
+    return 0;
+}

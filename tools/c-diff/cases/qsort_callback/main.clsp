@@ -1,0 +1,16 @@
+package c_diff_qsort_callback;
+#include "std/libc.clsp"
+extern "C" qsort(const base: ref void, const n: long, const size: long, const cmp: fn(ref void, ref void) -> int) -> void;
+func cmp_asc(const a: ref void, const b: ref void) -> int {
+    var x: int = deref((ref int)a);
+    var y: int = deref((ref int)b);
+    if (x > y) { return 1; }
+    if (x < y) { return -1; }
+    return 0;
+}
+func main() -> int {
+    var a: int[6] = {5, 1, 4, 2, 6, 3};
+    qsort((ref void)a, 6, (long)sizeof(int), cmp_asc);
+    printf("%d %d %d %d %d %d\n", a[0], a[1], a[2], a[3], a[4], a[5]);
+    return 0;
+}

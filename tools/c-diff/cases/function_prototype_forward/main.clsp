@@ -1,0 +1,10 @@
+package c_diff_function_prototype_forward;
+#include "std/libc.clsp"
+declare add(const a: int, const b: int) -> int;
+declare mul(const a: int, const b: int) -> int;
+func add(const a: int, const b: int) -> int { return a + b; }
+func mul(const a: int, const b: int) -> int { return a * b; }
+func main() -> int {
+    printf("%d %d\n", add(2, 3), mul(4, 5));
+    return 0;
+}

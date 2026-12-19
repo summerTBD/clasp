@@ -1,0 +1,13 @@
+package c_diff_malloc_realloc_free;
+#include "std/libc.clsp"
+func main() -> int {
+    var p: ref int = (ref int)malloc((long)(sizeof(int) * 5));
+    for (var i: int = 0; i < 5; i += 1) p[i] = i * i;
+    p = (ref int)realloc((ref void)p, (long)(sizeof(int) * 8));
+    for (var i: int = 5; i < 8; i += 1) p[i] = i * i;
+    var s: int = 0;
+    for (var i: int = 0; i < 8; i += 1) s += p[i];
+    printf("%d %d %d\n", p[0], p[7], s);
+    free((ref void)p);
+    return 0;
+}

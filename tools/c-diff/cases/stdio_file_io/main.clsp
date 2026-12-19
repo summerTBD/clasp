@@ -1,0 +1,16 @@
+package c_diff_stdio_file_io;
+#include "std/libc.clsp"
+extern "C" remove(const path: ref char) -> int;
+func main() -> int {
+    var f: ref void = fopen("c_diff_io.tmp", "w+b");
+    if (f == null) { return 2; }
+    if (fwrite("hello", 1, 5, f) != 5) { return 3; }
+    if (fseek(f, 0, 0) != 0) { return 4; }
+    var buf: char[6];
+    var n: long = fread(buf, 1, 5, f);
+    buf[n] = 0;
+    fclose(f);
+    remove("c_diff_io.tmp");
+    printf("%ld %s\n", n, buf);
+    return 0;
+}

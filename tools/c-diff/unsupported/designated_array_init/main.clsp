@@ -1,0 +1,7 @@
+package c_diff_designated_array_init;
+#include "std/libc.clsp"
+func main() -> int {
+    var a: int[5] = {[2] = 7, [4] = 9};
+    printf("%d %d %d %d %d\n", a[0], a[1], a[2], a[3], a[4]);
+    return 0;
+}

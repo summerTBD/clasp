@@ -1,0 +1,13 @@
+package c_diff_struct_copy_pointer_fields;
+#include "std/libc.clsp"
+struct Box { val: int; p: ref int; }
+func main() -> int {
+    var x: int = 5;
+    var b: Box;
+    b.val = 3;
+    b.p = ref(x);
+    var c: Box = b;
+    deref(c.p) = 9;
+    printf("%d %d %d\n", c.val, b.val, x);
+    return 0;
+}
