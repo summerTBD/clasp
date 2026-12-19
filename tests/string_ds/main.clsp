@@ -1,0 +1,54 @@
+package string_ds;
+
+#include "std/libc.clsp"
+#include "std/string.clsp"
+
+func main() -> int {
+    var s: String;
+    s.init(1);
+    var i: int = 0;
+    while (i < 100) { s.append_char('a'); i += 1; }
+    s.append_cstr("0123456789");
+    printf("grow=%ld capok=%d\n", s.len(), (int)(s.capacity() >= s.len() + 1));
+    printf("head=%.4s tail=%.4s\n", s.cstr(), s.cstr() + 100);
+
+    s.set("ab");
+    s.append_string(ref(s));
+    printf("self=%s len=%ld\n", s.cstr(), s.len());
+    s.append_string(ref(s));
+    printf("self2=%s len=%ld\n", s.cstr(), s.len());
+    s.set(s.cstr());
+    printf("selfset=%s len=%ld\n", s.cstr(), s.len());
+
+    var raw: char[5];
+    raw[0] = 'a'; raw[1] = 0; raw[2] = 'b'; raw[3] = 'c'; raw[4] = 'd';
+    var b: String;
+    b.init(1);
+    b.append_bytes(raw, 5);
+    printf("embedded len=%ld b1=%d b4=%d cstrlen=%ld\n", b.len(), (int)(byte)b.cstr()[1], (int)b.cstr()[4], strlen(b.cstr()));
+    var cloned: String;
+    cloned.init(1);
+    b.clone_into(ref(cloned));
+    printf("clone len=%ld c1=%d c4=%d\n", cloned.len(), (int)(byte)cloned.cstr()[1], (int)cloned.cstr()[4]);
+
+    s.set("abcdef");
+    s.truncate(100);
+    printf("trunc_hi=%s len=%ld\n", s.cstr(), s.len());
+    s.truncate(-5);
+    printf("trunc_neg=[%s] len=%ld empty=%d\n", s.cstr(), s.len(), (int)s.is_empty());
+
+    s.set("x");
+    var oldcap: long = s.capacity();
+    s.reserve(200);
+    printf("reserve=%d content=%s\n", (int)(s.capacity() >= 202), s.cstr());
+    s.append_int(2147483647);
+    s.append_char(',');
+    var minv: int = -2147483647 - 1;
+    s.append_int(minv);
+    printf("ints=%s\n", s.cstr());
+
+    s.free();
+    b.free();
+    cloned.free();
+    return 0;
+}

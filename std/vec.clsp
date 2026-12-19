@@ -8,6 +8,7 @@ extern "C" {
     malloc(const n: long) -> ref void;
     realloc(const p: ref void, const n: long) -> ref void;
     free(const p: ref void) -> void;
+    exit(const code: int) -> void;
 }
 
 class Vec<T> {
@@ -19,6 +20,7 @@ class Vec<T> {
         if (cap < 4) { cap = 4; }
         var n: long = cap * sizeof(T);
         this.begin = (ref T)malloc(n);
+        if (this.begin == null) { exit(1); }
         this.end   = this.begin;
         this.limit = this.begin + cap;
     }
@@ -30,6 +32,7 @@ class Vec<T> {
         var cap: long = n;
         if (cap < 4) { cap = 4; }
         this.begin = (ref T)malloc(cap * sizeof(T));
+        if (this.begin == null) { exit(1); }
         this.end = this.begin;
         this.limit = this.begin + cap;
         var i: long = 0;
@@ -42,22 +45,46 @@ class Vec<T> {
 
     func len(const this: ref Vec<T>) -> long { return this.end - this.begin; }
     func cap(const this: ref Vec<T>) -> long { return this.limit - this.begin; }
+    func is_empty(const this: ref Vec<T>) -> bool { return this.end == this.begin; }
+
+    /* Ensure capacity for at least `want` elements; preserves current elements. */
+    func reserve(const this: ref Vec<T>, var want: long) -> void {
+        if (want <= this.cap()) { return; }
+        var used: long = this.end - this.begin;
+        var oldcap: long = this.limit - this.begin;
+        var nc: long = oldcap * 2;
+        if (nc < want) { nc = want; }
+        if (nc < 4) { nc = 4; }
+        var nb: ref T = (ref T)realloc(this.begin, nc * sizeof(T));
+        if (nb == null) { exit(1); }
+        this.begin = nb;
+        this.end = nb + used;
+        this.limit = nb + nc;
+    }
+
+    /* Push without aborting if allocation fails; returns false in that case. */
+    func try_push(const this: ref Vec<T>, const x: T) -> bool {
+        if (this.end == this.limit) {
+            var used: long = this.end - this.begin;
+            var c: long = this.limit - this.begin;
+            var nc: long = c * 2;
+            if (nc < 4) { nc = 4; }
+            var nb: ref T = (ref T)realloc(this.begin, nc * sizeof(T));
+            if (nb == null) { return false; }
+            this.begin = nb;
+            this.end = nb + used;
+            this.limit = nb + nc;
+        }
+        this.end[0] = x;
+        this.end = this.end + 1;
+        return true;
+    }
 
     /* 逻辑清空:长度归零,内存和容量不动 —— 和 C++ vector::clear 一样 */
     func clear(const this: ref Vec<T>) -> void { this.end = this.begin; }
 
     func push(const this: ref Vec<T>, const x: T) -> void {
-        if (this.end == this.limit) {
-            var used: long = this.end - this.begin;
-            var c: long = this.limit - this.begin;
-            var nc: long = c * 2;
-            var nb: ref T = (ref T)realloc(this.begin, nc * sizeof(T));
-            this.begin = nb;
-            this.end   = nb + used;
-            this.limit = nb + nc;
-        }
-        this.end[0] = x;
-        this.end = this.end + 1;
+        if (this.try_push(x) == false) { exit(1); }
     }
 
     func get(const this: ref Vec<T>, const i: long) -> T { return this.begin[i]; }

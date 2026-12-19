@@ -1320,3 +1320,18 @@ Windows 管道输入实测通过。
 `read`（仅 EINTR 重试），返回当前可用字节（0=EOF/-1=错误）；缓冲层需要更多时再调用。
 `ERROR_BROKEN_PIPE`/`ERROR_HANDLE_EOF` 仍按 0（EOF）处理。`_1` 恢复单行 `fgets` 等价行为：
 class File 的 `read_line` 调用一次后打印并退出；管道输入实测正常。正向 84/84。
+
+**容器库重做（2026-12-19）**：`std/string.clsp` 不再基于 Vec<char>，改为显式
+`data + n + cap` 的字节串（参考 klib kstring / Redis sds 的布局思想）：始终维护末尾 NUL，
+但长度以 n 为准，因此嵌入 NUL 也可保存；`append_char`/`append_bytes`/`append_cstr`/
+`append_string`/`append_int`/`set`/`truncate` 不再靠 pop 终止符实现，并新增
+`capacity()`/`reserve(extra)`；支持自追加（按 data 指针判定浅拷贝别名）和 INT_MIN；
+`string.clsp` 不再隐式 include `vec.clsp`（`tui_core` 显式 include Vec）。`std/vec.clsp`
+保留三指针布局，新增 `is_empty()`/`reserve(want)`/`try_push(x)->bool`，push/init 分配失败
+退出，try_push 失败保持旧缓冲；pop/get 仍是调用者保证下标/非空。`std/map.clsp` 保留
+链式哈希表 + 裸键值 API，新增 3/4 负载自动 rehash（khash/stb_ds 风格增长）、`del`、
+`free_map`、`int_del`，修正负 hash 索引（+nb 而非取绝对值）。新增回归
+`tests/string_ds`（扩容、嵌入 NUL、自追加、clone、truncate、reserve、INT_MIN）、
+`tests/map_grow`（5000 键 rehash/覆盖/删除/free）、`tests/vec_ds`（reserve/try_push）。
+正向 87/87；Quill 用临时二进制 70/70（安装中的 quill.exe 被正在运行的编辑器锁住，
+关闭后 clasp make 可更新）；claspmake_clsp 48/48、兼容 53/53。

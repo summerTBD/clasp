@@ -1,0 +1,22 @@
+package vec_ds;
+
+#include "std/libc.clsp"
+#include "std/vec.clsp"
+
+func main() -> int {
+    var v: Vec<int>;
+    v.init(4);
+    printf("empty=%d cap=%ld\n", (int)v.is_empty(), v.cap());
+    v.reserve(100);
+    printf("reserved=%d len=%ld\n", (int)(v.cap() >= 100), v.len());
+    var i: int = 0;
+    while (i < 100) {
+        if (v.try_push(i) == false) { printf("push fail\n"); return 1; }
+        i += 1;
+    }
+    printf("len=%ld capok=%d first=%d last=%d\n", v.len(), (int)(v.cap() >= 100), v.get(0), v.get(99));
+    v.reserve(200);
+    printf("keep=%d v42=%d\n", (int)(v.len() == 100), v.get(42));
+    v.free_vec();
+    return 0;
+}

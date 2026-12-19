@@ -1,0 +1,11 @@
+grow=110 capok=1
+head=aaaa tail=0123
+self=abab len=4
+self2=abababab len=8
+selfset=abababab len=8
+embedded len=5 b1=0 b4=100 cstrlen=1
+clone len=5 c1=0 c4=100
+trunc_hi=abcdef len=6
+trunc_neg=[] len=0 empty=1
+reserve=1 content=x
+ints=x2147483647,-2147483648

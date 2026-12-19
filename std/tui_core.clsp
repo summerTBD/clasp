@@ -7,6 +7,7 @@
  * 终端后端在 std/tui_win32.clsp 和 std/tui_posix.clsp；本文件不碰终端。 */
 
 #include "libc.clsp"
+#include "vec.clsp"
 #include "string.clsp"
 #include "utf8.clsp"
 #include "unicode_width.clsp"

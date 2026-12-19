@@ -1,72 +1,109 @@
 #pragma once
-/* std/string.clsp —— 可增长的 NUL 结尾字节串
+/* std/string.clsp —— growable NUL-terminated byte string.
  *
- * String 是 C 语义的字节串：只保证末尾有一个 0，不解释 UTF-8，也没有宽字符。
- * 需要传给 C 时用 cstr()；想拥有独立副本时用 clone_into()。
+ * Design follows klib's kstring / Redis sds rather than wrapping Vec<char>:
+ * an explicit byte length (n) and capacity (cap) own the buffer; a trailing
+ * NUL is always maintained so cstr() can be handed to C APIs.  n is the source
+ * of truth for length, so embedded NUL bytes are allowed and append/truncate
+ * do not have to pop a terminator before pushing data.
  *
- * 和 Vec 一样没有析构，赋值/拷贝是浅拷贝：复制出来的两个 String 共用同一块
- * 内存，只能 free 一次。不是多线程/别名安全的容器。 */
+ * Copies are shallow (data is shared), like Vec; call clone_into() for an
+ * independent copy and free() exactly once. */
 
-#include "vec.clsp"
+#include "libc.clsp"
 
 class String {
-    chars: Vec<char>;
+    data: ref char;
+    n: long;          /* bytes excluding trailing NUL */
+    cap: long;        /* allocated bytes including trailing NUL */
 
-    func init(const this: ref String, const cap: long) -> void {
-        this.chars.init(cap);
-        this.chars.push(0);
+    func init(const this: ref String, var cap0: long) -> void {
+        if (cap0 < 1) { cap0 = 1; }
+        this.data = (ref char)malloc(cap0);
+        if (this.data == null) { exit(1); }
+        this.n = 0;
+        this.cap = cap0;
+        this.data[0] = 0;
     }
 
     func free(const this: ref String) -> void {
-        this.chars.free_vec();
+        if (this.data != null) { free(this.data); }
+        this.data = null;
+        this.n = 0;
+        this.cap = 0;
     }
 
     func len(const this: ref String) -> long {
-        return this.chars.len() - 1;
+        return this.n;
+    }
+
+    func capacity(const this: ref String) -> long {
+        return this.cap;
     }
 
     func is_empty(const this: ref String) -> bool {
-        return this.chars.len() <= 1;
+        return this.n == 0;
     }
 
     func cstr(const this: ref String) -> ref char {
-        return this.chars.begin;
+        return this.data;
     }
 
     func clear(const this: ref String) -> void {
-        this.chars.clear();
-        this.chars.push(0);
+        this.n = 0;
+        if (this.data != null) { this.data[0] = 0; }
+    }
+
+    /* Ensure room for n + extra + 1 bytes (the +1 is the trailing NUL). */
+    func reserve(const this: ref String, var extra: long) -> void {
+        if (extra < 0) { extra = 0; }
+        this.grow(this.n + extra + 1);
+    }
+
+    /* Internal: ensure total capacity (bytes including NUL) is at least need. */
+    func grow(const this: ref String, const need: long) -> void {
+        if (need <= this.cap) { return; }
+        var nc: long = this.cap;
+        if (nc < 16) { nc = 16; }
+        while (nc < need) { nc = nc * 2; }
+        var nd: ref char = (ref char)realloc(this.data, nc);
+        if (nd == null) { exit(1); }
+        this.data = nd;
+        this.cap = nc;
     }
 
     func append_char(const this: ref String, const c: char) -> void {
-        if (this.chars.len() > 0) { this.chars.pop(); }
-        this.chars.push(c);
-        this.chars.push(0);
+        this.grow(this.n + 2);
+        this.data[this.n] = c;
+        this.n += 1;
+        this.data[this.n] = 0;
     }
 
-    /* 追加 n 个字节。允许包含 0；但带 0 的内容用 cstr() 交给 C 时会在第一个 0 截断。 */
-    func append_bytes(const this: ref String, const data: ref char, const n: long) -> void {
-        if (this.chars.len() > 0) { this.chars.pop(); }
-        var i: long = 0;
-        while (i < n) {
-            this.chars.push(data[i]);
-            i += 1;
-        }
-        this.chars.push(0);
+    /* Append n bytes; embedded NUL is preserved in the explicit length. */
+    func append_bytes(const this: ref String, const data: ref char, const count: long) -> void {
+        if (count <= 0) { return; }
+        this.grow(this.n + count + 1);
+        memcpy((ref void)(this.data + this.n), (ref void)data, count);
+        this.n += count;
+        this.data[this.n] = 0;
     }
 
     func append_cstr(const this: ref String, const s: ref char) -> void {
-        if (this.chars.len() > 0) { this.chars.pop(); }
-        var i: long = 0;
-        while (s[i] != 0) {
-            this.chars.push(s[i]);
-            i += 1;
-        }
-        this.chars.push(0);
+        this.append_bytes(s, strlen(s));
     }
 
     func append_string(const this: ref String, const other: ref String) -> void {
-        this.append_cstr(other.cstr());
+        if (other.data == null || other.n <= 0) { return; }
+        if (other.data == this.data) {
+            /* Self-append (or append via a shallow alias of this String). */
+            var oldn: long = this.n;
+            this.grow(this.n + oldn + 1);
+            memcpy((ref void)(this.data + oldn), (ref void)this.data, oldn);
+            this.n = oldn + oldn;
+            this.data[this.n] = 0;
+            return;
+        }
+        this.append_bytes(other.data, other.n);
     }
 
     func append_int(const this: ref String, var v: int) -> void {
@@ -74,42 +111,43 @@ class String {
             this.append_char('0');
             return;
         }
-        if (v < 0) {
+        var u: long = v;
+        if (u < 0) {
             this.append_char('-');
-            v = -v;
+            u = -u;
         }
-        var digits: char[16];
-        var n: int = 0;
-        while (v > 0) {
-            digits[n] = (char)('0' + (v % 10));
-            n += 1;
-            v = v / 10;
+        var digits: char[24];
+        var k: int = 0;
+        while (u > 0) {
+            digits[k] = (char)('0' + (u % 10));
+            k += 1;
+            u = u / 10;
         }
-        while (n > 0) {
-            n -= 1;
-            this.append_char(digits[n]);
+        while (k > 0) {
+            k -= 1;
+            this.append_char(digits[k]);
         }
     }
 
     func set(const this: ref String, const s: ref char) -> void {
-        this.clear();
-        this.append_cstr(s);
+        if (s == null || s == this.data) { return; }
+        var count: long = strlen(s);
+        this.grow(count + 1);
+        memmove((ref void)this.data, (ref void)s, count);
+        this.n = count;
+        this.data[this.n] = 0;
     }
 
-    /* 截断到 n 个字节（不会补内容）；n 超过当前长度时不变。 */
     func truncate(const this: ref String, var n: long) -> void {
         if (n < 0) { n = 0; }
-        if (n > this.len()) { n = this.len(); }
-        this.chars.pop();
-        while (this.chars.len() > n) {
-            this.chars.pop();
-        }
-        this.chars.push(0);
+        if (n > this.n) { n = this.n; }
+        this.n = n;
+        this.data[n] = 0;
     }
 
-    /* 深拷贝到 dst；dst 必须已 init，且不能是 this。 */
+    /* Deep copy into dst; dst must already be init and must not be this. */
     func clone_into(const this: ref String, const dst: ref String) -> void {
         dst.clear();
-        dst.append_cstr(this.cstr());
+        dst.append_bytes(this.data, this.n);
     }
 };

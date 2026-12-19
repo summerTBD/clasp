@@ -1,12 +1,20 @@
 #pragma once
-/* std/map.clsp —— 哈希表(链式)
- * namespace map:map::put / map::get / map::count
- * 表项:[next 8 字节][key ksz 字节][value vsz 字节] */
+/* std/map.clsp — chained hash table with explicit key/value sizes.
+ *
+ * Inspired by klib's khash / stb_ds growth policy: buckets are a power-of-two
+ * style array, the table grows (2x + full rehash) when load exceeds 3/4, and
+ * each entry is [next pointer][key ksz bytes][value vsz bytes].  raw keys and
+ * values are copied by bytes through the caller's hash/equal callbacks.
+ *
+ *   new(m, ksz, vsz, nb, hash, eq) / put / get / del / count / free_map
+ *   int_new / int_put / int_get / int_has / int_del  (int -> int wrappers)
+ */
 
 extern "C" {
     malloc(const n: long) -> ref void;
     free(const p: ref void) -> void;
     memcpy(const d: ref void, const s: ref void, const n: long) -> ref void;
+    exit(const code: int) -> void;
 }
 
 class Map {
@@ -20,33 +28,70 @@ class Map {
 };
 
 namespace map {
+    func bucket_index(const m: ref Map, const h: long, const n: long) -> long {
+        var idx: long = h % n;
+        if (idx < 0) { idx += n; }
+        return idx;
+    }
+
+    func clear_buckets(const b: ref ref void, const n: long) -> void {
+        var j: long = 0;
+        while (j < n) {
+            deref(b + j) = null;
+            j += 1;
+        }
+    }
+
+    func key_of(const e: ref byte) -> ref void { return e + 8; }
+
+    func val_of(const m: ref Map, const e: ref byte) -> ref void { return e + 8 + m.ksz; }
+
+    /* Rebuild the bucket array with new_nb buckets; all live nodes are relinked. */
+    func rehash(const m: ref Map, var new_nb: long) -> void {
+        if (new_nb < 8) { new_nb = 8; }
+        var fresh: ref ref void = (ref ref void)malloc(new_nb * sizeof(long));
+        if (fresh == null) { exit(1); }
+        clear_buckets(fresh, new_nb);
+        hf := m.hash;
+        var i: long = 0;
+        while (i < m.nb) {
+            var e: ref byte = (ref byte)deref(m.buckets + i);
+            while (e != null) {
+                var next: ref byte = (ref byte)deref((ref ref void)e);
+                var h: long = hf(key_of(e));
+                var idx: long = bucket_index(m, h, new_nb);
+                deref((ref ref void)e) = deref(fresh + idx);
+                deref(fresh + idx) = e;
+                e = next;
+            }
+            i += 1;
+        }
+        free(m.buckets);
+        m.buckets = fresh;
+        m.nb = new_nb;
+    }
+
     func new(const m: ref Map, const ksz: long, const vsz: long, var nb: long,
              const hash: fn(ref void) -> long, const eq: fn(ref void, ref void) -> int) -> void {
         if (nb < 8) { nb = 8; }
         m.buckets = (ref ref void)malloc(nb * sizeof(long));
+        if (m.buckets == null) { exit(1); }
         m.nb    = nb;
         m.ksz   = ksz;
         m.vsz   = vsz;
         m.count = 0;
         m.hash  = hash;
         m.eq    = eq;
-        var j: long = 0;
-        while (j < nb) { deref(m.buckets + j) = null; j = j + 1; }
+        clear_buckets(m.buckets, nb);
     }
 
     func count(const m: ref Map) -> long { return m.count; }
 
-    func key_of(const e: ref byte) -> ref void { return e + 8; }
-
-    func val_of(const m: ref Map, const e: ref byte) -> ref void { return e + 8 + m.ksz; }
-
     func put(const m: ref Map, const k: ref void, const v: ref void) -> void {
         hf := m.hash;
         var h: long = hf(k);
-        var idx: long = h % m.nb;
-        if (idx < 0) { idx = 0 - idx; }
-        var slot: ref ref void = m.buckets + idx;
-        var e: ref byte = (ref byte)deref(slot);
+        var idx: long = bucket_index(m, h, m.nb);
+        var e: ref byte = (ref byte)deref(m.buckets + idx);
         ef := m.eq;
         while (e != null) {
             if (ef(k, key_of(e)) != 0) {
@@ -55,19 +100,25 @@ namespace map {
             }
             e = (ref byte)deref((ref ref void)e);
         }
+        /* Grow before inserting a new key (75% load factor). */
+        if ((m.count + 1) * 4 > m.nb * 3) {
+            rehash(m, m.nb * 2);
+            idx = bucket_index(m, h, m.nb);
+        }
+        var slot: ref ref void = m.buckets + idx;
         var ne: ref byte = (ref byte)malloc(8 + m.ksz + m.vsz);
+        if (ne == null) { exit(1); }
         deref((ref ref void)ne) = deref(slot);
         memcpy(key_of(ne), k, m.ksz);
         memcpy(val_of(m, ne), v, m.vsz);
         deref(slot) = ne;
-        m.count = m.count + 1;
+        m.count += 1;
     }
 
     func get(const m: ref Map, const k: ref void) -> ref void {
         hf := m.hash;
         var h: long = hf(k);
-        var idx: long = h % m.nb;
-        if (idx < 0) { idx = 0 - idx; }
+        var idx: long = bucket_index(m, h, m.nb);
         var e: ref byte = (ref byte)deref(m.buckets + idx);
         ef := m.eq;
         while (e != null) {
@@ -77,7 +128,44 @@ namespace map {
         return null;
     }
 
-    /* ---------- int -> int 的薄包装 ---------- */
+    func del(const m: ref Map, const k: ref void) -> bool {
+        hf := m.hash;
+        var h: long = hf(k);
+        var idx: long = bucket_index(m, h, m.nb);
+        var pp: ref ref void = m.buckets + idx;
+        var e: ref byte = (ref byte)deref(pp);
+        ef := m.eq;
+        while (e != null) {
+            if (ef(k, key_of(e)) != 0) {
+                deref(pp) = deref((ref ref void)e);
+                free(e);
+                m.count -= 1;
+                return true;
+            }
+            pp = (ref ref void)e;
+            e = (ref byte)deref(pp);
+        }
+        return false;
+    }
+
+    func free_map(const m: ref Map) -> void {
+        var i: long = 0;
+        while (i < m.nb) {
+            var e: ref byte = (ref byte)deref(m.buckets + i);
+            while (e != null) {
+                var next: ref byte = (ref byte)deref((ref ref void)e);
+                free(e);
+                e = next;
+            }
+            i += 1;
+        }
+        if (m.buckets != null) { free(m.buckets); }
+        m.buckets = null;
+        m.nb = 0;
+        m.count = 0;
+    }
+
+    /* ---------- int -> int thin wrappers ---------- */
     func int_hash(const k: ref void) -> long { return (long)deref((ref int)k); }
 
     func int_eq(const a: ref void, const b: ref void) -> int {
@@ -99,4 +187,6 @@ namespace map {
         if (p == null) { return -1; }
         return deref((ref int)p);
     }
+
+    func int_del(const m: ref Map, var k: int) -> bool { return del(m, ref(k)); }
 }

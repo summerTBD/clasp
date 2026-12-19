@@ -1,0 +1,6 @@
+count=5000
+v0=0 v1234=3702 v4999=14997
+overwrite=777 count=5000
+del=1,1,1,0
+after count=4997 has0=0 has1234=1 get4999=-1
+freed count=0
