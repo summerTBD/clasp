@@ -1,5 +1,7 @@
 # clasp
 
+[![linux](https://github.com/summerTBD/clasp/actions/workflows/linux.yml/badge.svg)](https://github.com/summerTBD/clasp/actions/workflows/linux.yml)
+
 **一个不隐藏任何东西的 C** —— C 的 ABI 和内存模型，加上类、接口、包。
 前端自己写，后端是 LLVM IR（**不生成 C**）。
 
@@ -8,7 +10,8 @@
 ```
 
 - 编译器约 **9.9k 行 C++20**（含实验性 MLIR POC 和 `clasp make` 转发 shim；不含独立 claspmake 和归档的旧文本后端），单个翻译单元；没有运行时库；
-- **80 个正向测试 + 45 个负向诊断测试**，走唯一的 CIR + LLVM API 后端（正向编译运行比输出，负向断言编译失败和诊断文案）；
+- **81 个正向测试 + 45 个负向诊断测试**，走唯一的 CIR + LLVM API 后端（正向编译运行比输出，负向断言编译失败和诊断文案）；
+- Windows x64 与 Linux x86-64 两个目标；Ubuntu CI 跑 C ABI OS shim、正向测试和 C99 差分（[linux.yml](.github/workflows/linux.yml)）；
 - 标准库就是 C 标准库：一行 `extern "C"` 声明就能用，或者用 `tools/cbindgen.py` 从头文件生成；
   `std/` 里另有 `Vec`、`String`、`Option`、`Result`、`EditBuf`、`TUI` 等可选的小工具。
 - C ABI 类型与固定语义类型分开：C 头文件用 `c_int`、`c_long`、`c_size_t`、`c_bool` 等

@@ -1206,3 +1206,18 @@ stat/mkdir/opendir/readdir + fork/execvp/waitpid；mtime 统一为 Unix epoch ns
   交叉编译 glibc/musl 均无警告。
 - Windows 回归：clasp 正向 81/81、C-diff 92/92；`claspmake` 53/53 仍未回退。
   GitHub 无 remote，workflow 尚未在远端实际跑过，Linux 目标/CI 的首次实机结果待验证。
+
+**Linux CI 实机跑通（2026-12-19）**：公开仓库 `https://github.com/summerTBD/clasp`
+（remote origin），`.github/workflows/linux.yml` 在 Ubuntu 24.04 + LLVM 23 上已全部通过：
+安装 LLVM 23 → `tools/os-selftest.c`（纯 C 的 C ABI OS shim 自测）→
+`tools/build-linux.sh`（CMake/LLVM only，MLIR POC off）→ `tests/os`（clasp 端到端 OS shim）→
+`tests/run.ps1` **81/81** → `tools/c-diff/run.ps1` **92/92**。CI 修复记录：
+POSIX `10_make.cpp` 的 `rc` 声明、`std/os.c` POSIX 目录类型（不依赖 `d_type`，统一 stat 完整路径）、
+测试脚本在 Linux 找 `clasp` 而不是 `clasp.exe`、tui 测试在非 Windows 链接 `std/tui_posix.c`、
+C-diff 的 C oracle/clasp 在 Linux 加 `-lm`。
+SysV x86-64 小聚合体 ABI 已在 `07_api.cpp` 实现：按字段递归分类成两八字节（INTEGER/SSE），
+INTEGER 按实际使用字节数转成 iN（如 i24/i64），SSE 转成 float/double/`<2 x float>`，
+两个八字节用字面结构 `{piece0, piece1}` 传/返；内存里原结构与 coerced 值通过
+`sysv_load_abi_value/sysv_store_abi_value` 按八字节偏移转换；packed/非对齐聚合仍走
+byval/sret。`abi2`、`cabi`、`packalign` 在 Linux CI 全部通过；`tests/run.ps1` 在 Linux 可跑。
+`tools/c-diff/run.ps1` 现在自动探测 `clasp.exe`/`clasp` 并按宿主选择 oracle target 与 `-lm`。
