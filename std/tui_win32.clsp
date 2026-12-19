@@ -26,6 +26,24 @@ struct ConsoleCursorInfo {
     visible: int;
 };
 
+/* Win32 INPUT_RECORD / KEY_EVENT_RECORD, only the key-event part is used.
+ * WORD fields are kept as short and masked to 16 bits before use; the
+ * 2-byte padding after EventType matches the native 4-byte union alignment. */
+struct InputKeyEvent {
+    key_down: int;
+    repeat_count: short;
+    virtual_key: short;
+    virtual_scan: short;
+    unicode_char: short;
+    control_state: int;
+};
+
+struct InputRecord {
+    event_type: short;
+    pad: short;
+    key: InputKeyEvent;
+};
+
 extern "C" GetStdHandle(const n: int) -> ref void;
 extern "C" GetConsoleMode(const h: ref void, const mode: ref int) -> int;
 extern "C" SetConsoleMode(const h: ref void, const mode: int) -> int;
@@ -36,8 +54,9 @@ extern "C" GetConsoleCP() -> int;
 extern "C" GetConsoleScreenBufferInfo(const h: ref void, const info: ref ConsoleInfo) -> int;
 extern "C" GetConsoleCursorInfo(const h: ref void, const info: ref ConsoleCursorInfo) -> int;
 extern "C" SetConsoleCursorInfo(const h: ref void, const info: ref ConsoleCursorInfo) -> int;
-extern "C" _getch() -> int;
-extern "C" _kbhit() -> int;
+extern "C" GetNumberOfConsoleInputEvents(const h: ref void, const count: ref int) -> int;
+extern "C" ReadConsoleInputW(const h: ref void, const rec: ref InputRecord,
+                             const len: int, const nread: ref int) -> int;
 extern "C" Sleep(const ms: int) -> void;
 extern "C" GetTickCount() -> int;
 extern "C" getenv(const name: ref char) -> ref char;
@@ -61,6 +80,9 @@ class Terminal {
     hin: ref void;
     old_in_mode: int;
     old_in_mode_ok: int;
+    pending_key: int;
+    pending_count: int;
+    pending_high: int;
 
     func init(const this: ref Terminal, const script_path: ref char) -> void {
         this.script = null;
@@ -73,6 +95,9 @@ class Terminal {
         this.hin = null;
         this.old_in_mode = 0;
         this.old_in_mode_ok = 0;
+        this.pending_key = 0;
+        this.pending_count = 0;
+        this.pending_high = 0;
         if (script_path != null && script_path[0] != 0) {
             this.script = fopen(script_path, "rb");
             if (this.script != null) { this.script_mode = 1; }
@@ -101,7 +126,7 @@ class Terminal {
             /* Clear ENABLE_PROCESSED_INPUT (0x1) and
              * ENABLE_VIRTUAL_TERMINAL_INPUT (0x200). PowerShell/Windows Terminal
              * may leave 0x200 set; then arrows/mouse arrive as a VT byte stream
-             * instead of the Win32 key records _getch()/read_event expect. */
+             * instead of the Win32 key records ReadConsoleInputW expects. */
             SetConsoleMode(this.hin, this.old_in_mode & ~(1 | 512));
         }
         var ci: ConsoleCursorInfo;
@@ -187,12 +212,94 @@ class Terminal {
             if (n <= 0) { return TUI_KEY_EOF; }
             return (int)(byte)b[0];
         }
+        if (this.pending_count > 0) {
+            this.pending_count -= 1;
+            return this.pending_key;
+        }
         /* Windows Terminal consumes F11 in the terminal itself, so the
          * console does not deliver a key for a resize.  Poll the window
          * size while waiting; return a synthetic key so the caller can
          * redraw immediately instead of waiting for the next real key. */
         var last_tick: int = GetTickCount();
-        while (_kbhit() == 0) {
+        while (true) {
+            /* Read structured Unicode key events instead of CRT _kbhit/_getch.
+             * _getch converts through the console code page (UTF-8 here), so a
+             * multi-byte character can leave bytes buffered behind _kbhit; and
+             * an IME key event with no UnicodeChar (VK_PROCESSKEY) used to look
+             * like the 0/224 extended-key prefix, making the second _getch block
+             * forever while the IME was composing. */
+            while (true) {
+                var count: int = 0;
+                if (GetNumberOfConsoleInputEvents(this.hin, ref(count)) == 0 || count <= 0) {
+                    break;
+                }
+                var rec: InputRecord;
+                var nread: int = 0;
+                if (ReadConsoleInputW(this.hin, ref(rec), 1, ref(nread)) == 0 || nread == 0) {
+                    break;
+                }
+                if ((int)rec.event_type != 1) { continue; } /* not KEY_EVENT */
+                if (rec.key.key_down == 0) { continue; }     /* key-up */
+                var repeat: int = ((int)rec.key.repeat_count) & 0xFFFF;
+                if (repeat <= 0) { repeat = 1; }
+                var ch: int = ((int)rec.key.unicode_char) & 0xFFFF;
+                var vk: int = ((int)rec.key.virtual_key) & 0xFFFF;
+                if (ch != 0) {
+                    if (ch >= 0xD800 && ch <= 0xDBFF) {
+                        this.pending_high = ch;
+                        continue;
+                    }
+                    if (ch >= 0xDC00 && ch <= 0xDFFF) {
+                        if (this.pending_high != 0) {
+                            ch = 0x10000 + ((this.pending_high - 0xD800) << 10) + (ch - 0xDC00);
+                            this.pending_high = 0;
+                        } else {
+                            continue;
+                        }
+                    } else {
+                        this.pending_high = 0;
+                    }
+                    this.pending_key = ch;
+                    this.pending_count = repeat - 1;
+                    return ch;
+                }
+                /* IMEs report keys they consumed as VK_PROCESSKEY (0xE5) with
+                 * UnicodeChar == 0.  Skip them; committed text arrives above
+                 * with UnicodeChar != 0. */
+                if (vk == 0xE5) { continue; }
+                /* Navigation keys are negative TUI_KEY_* values, so 0 is the
+                 * "not mapped yet" sentinel (not -1). */
+                var mapped: int = 0;
+                if (vk == 0x26) { mapped = TUI_KEY_UP; }
+                else if (vk == 0x28) { mapped = TUI_KEY_DOWN; }
+                else if (vk == 0x25) { mapped = TUI_KEY_LEFT; }
+                else if (vk == 0x27) { mapped = TUI_KEY_RIGHT; }
+                else if (vk == 0x2E) { mapped = TUI_KEY_DEL; }
+                else if (vk == 0x24) { mapped = TUI_KEY_HOME; }
+                else if (vk == 0x23) { mapped = TUI_KEY_END; }
+                else if (vk == 0x21) { mapped = TUI_KEY_PGUP; }
+                else if (vk == 0x22) { mapped = TUI_KEY_PGDN; }
+                if (mapped == 0) {
+                    /* Some hosts leave wVirtualKeyCode zero; use the scan code
+                     * as a fallback for the extended navigation keys. */
+                    var sc: int = ((int)rec.key.virtual_scan) & 0xFF;
+                    if (sc == 72) { mapped = TUI_KEY_UP; }
+                    else if (sc == 80) { mapped = TUI_KEY_DOWN; }
+                    else if (sc == 75) { mapped = TUI_KEY_LEFT; }
+                    else if (sc == 77) { mapped = TUI_KEY_RIGHT; }
+                    else if (sc == 83) { mapped = TUI_KEY_DEL; }
+                    else if (sc == 71) { mapped = TUI_KEY_HOME; }
+                    else if (sc == 79) { mapped = TUI_KEY_END; }
+                    else if (sc == 73) { mapped = TUI_KEY_PGUP; }
+                    else if (sc == 81) { mapped = TUI_KEY_PGDN; }
+                }
+                if (mapped != 0) {
+                    this.pending_key = mapped;
+                    this.pending_count = repeat - 1;
+                    return mapped;
+                }
+                /* Modifier-only presses, focus keys, etc. are ignored. */
+            }
             var info: ConsoleInfo;
             if (GetConsoleScreenBufferInfo(this.hout, ref(info)) != 0) {
                 var rr: int = (int)info.srWindow.bottom - (int)info.srWindow.top + 1;
@@ -210,21 +317,5 @@ class Terminal {
             }
             Sleep(15);
         }
-        var k: int = _getch();
-        if (k == -1) { return TUI_KEY_EOF; }
-        if (k == 0 || k == 224) {
-            var k2: int = _getch();
-            if (k2 == 72) { return TUI_KEY_UP; }
-            if (k2 == 80) { return TUI_KEY_DOWN; }
-            if (k2 == 75) { return TUI_KEY_LEFT; }
-            if (k2 == 77) { return TUI_KEY_RIGHT; }
-            if (k2 == 83) { return TUI_KEY_DEL; }
-            if (k2 == 71) { return TUI_KEY_HOME; }
-            if (k2 == 79) { return TUI_KEY_END; }
-            if (k2 == 73) { return TUI_KEY_PGUP; }
-            if (k2 == 81) { return TUI_KEY_PGDN; }
-            return 0;
-        }
-        return k;
     }
 };

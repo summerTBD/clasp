@@ -1241,3 +1241,15 @@ Windows 用 clasp 版二进制直接跑 C++ 版的 53 项黑盒测试 **53/53**�
 Windows CI 构建注意：不能用 MSVC cl（源码用了 `(Type){...}` compound literal），
 用 LLVM 包里的 clang++；LLVM 官方包 CMake 需要提前提供 `ZLIB::ZLIB`（已在根
 `CMakeLists.txt` 无条件补上）。
+
+**Windows TUI 中文输入法修复（2026-12-19）**：`std/tui_win32.clsp` 的 `Terminal.read_key`
+不再用 `_kbhit/_getch`（UTF-8 多字节会被拆成多次读取，`_kbhit` 不报告 CRT 暂存后续字节；
+IME 的 `VK_PROCESSKEY` 无 `UnicodeChar` 又被当成扩展键前缀，第二次 `_getch` 永久阻塞）。
+现改为 `GetNumberOfConsoleInputEvents` + `ReadConsoleInputW` 读 `INPUT_RECORD`：
+跳过 key-up、非按键事件、无字符的 `VK_PROCESSKEY`；`UnicodeChar` 非 0 时按 UTF-16
+代理对合并返回码点（中文/emoji），repeat_count 缓存到 `pending` 字段；方向键/Home/End/
+Del/PgUp/PgDn 按虚拟键码（并留 scan code 回退）映射；Ctrl 字母仍由非零控制字符返回。
+`std/tui_win32.clsp` 的 `InputRecord` 用 2 字节 pad 对齐 Win32 联合体，实测
+sizeof(KEY_EVENT_RECORD)=16、sizeof(INPUT_RECORD)=20。真实 Windows Terminal 控制台验证：
+输入 `a中Xbc`（含右方向键）正确保存；注入 `VK_PROCESSKEY` + 中文字符 + 'a' + 左键 + Esc
+的 probe 返回 20013/97/-4/27，没有卡住。Easedit 测试仍 70/70。
