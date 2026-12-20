@@ -1353,3 +1353,13 @@ f32/f64 bitcast、bool/rune/unsigned tag 均支持。`any` 是上下文类型名
 tag 查询、不用于 extern "C"/C varargs。测试：`tests/any`（int/double/char/bool/float/uint/
 long、函数参数返回、struct 字段、Vec<any>）；negative 新增 bad_any_unbox_implicit /
 bad_any_to_struct / bad_any_pointer_box / bad_any_to_pointer。正向 88/88、negative 49/49；Quill 70/70、claspmake_clsp 48/48 + 兼容 53/53。
+
+**sscan 初版与插件/文档同步（2026-12-20）**：`D:\ACM\__clasp\sscan` 实现基于内建 any 的
+`sscan`（只支持 `{}` 风格：`{}`/`{:d}`/`{:ld}`/`{:u}`/`{:lu}`/`{:f}`/`{:c}`/`{:s}`/`{:b}`/
+`{:x}`/`{:o}`，`{{`/`}}` 字面量；`%` 作为普通字面量）；`ScanResult` 存 `Vec<any>` 标量 +
+独立字符串池，`sscan(source,fmt,ref(result))->int`，error 码 0/1/2/3；`clasp make run/test`
+通过。DSH 插件 `dsh-file-input` 升 0.4.0：vendor/easedit 换成 vendor/quill（当前 Quill 二进制
++配置+插件），所有文案/代码/文档改 Quill，set_plugin(include:dsh-file-input) 已 applied；
+`dsh-clasp-language-guide` 升 1.1.0：Quill、claspmake_clsp、any/新容器说明，已 applied。
+docs: README/PROJECTS/SYNTAX 的 Easedit 改 Quill；BongoCat 10 个切片（含用 Vec 的 input_state）
+与 third_party 3 个 clasp port 回归全部通过；C++ claspmake 仍保留未提交的 0.3.0 工作。

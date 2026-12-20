@@ -177,7 +177,7 @@ func grapheme_width(const s: ref const char, const len: long, const pos: long) -
 ```
 
 `std/tui_core.clsp` 的 `Screen.put_n` 按 cluster 写入 cell（Cell 可存整簇字节）；
-Easedit 的 `TextBuf.next_pos`/`prev_pos` 是 cluster 边界，`cluster_width` +
+Quill 的 `TextBuf.next_pos`/`prev_pos` 是 cluster 边界，`cluster_width` +
 `render_text` 按整簇绘制，左右移动、退格、删除和普通模式的删除都按 grapheme 工作。
 ZWJ emoji、regional-indicator 国旗、keycap、Hangul jamo 和组合字符均已覆盖；
 Unicode 15.0 不包含 GB9c（Indic conjunct），因此未实现该规则。

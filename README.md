@@ -14,15 +14,17 @@
 - **81 个正向测试 + 45 个负向诊断测试**，走唯一的 CIR + LLVM API 后端（正向编译运行比输出，负向断言编译失败和诊断文案）；
 - Windows x64 与 Linux x86-64 两个目标；Ubuntu CI 跑 C ABI OS shim、正向测试和 C99 差分（[linux.yml](.github/workflows/linux.yml)）；
 - 标准库就是 C 标准库：一行 `extern "C"` 声明就能用，或者用 `tools/cbindgen.py` 从头文件生成；
-  `std/` 里另有 `Vec`、`String`、`Option`、`Result`、`EditBuf`、`TUI` 等可选的小工具。
+`std/` 里另有 `String`（显式 `data/length/cap` 字节串）、`Vec`（三指针 + `reserve`/`try_push`）、
+`Map`（链式哈希 + 自动 rehash/删除）、`Option`、`Result`、`EditBuf`、`TUI` 等可选的小工具；
+内建 `any` 支持基本标量的隐式装箱与显式 checked 拆箱。
 - C ABI 类型与固定语义类型分开：C 头文件用 `c_int`、`c_long`、`c_size_t`、`c_bool` 等
   目标相关别名；clasp 自己的 `int`、`long`、`bool` 保持固定语义。
 - `rune` 是独立的 4 字节 Unicode scalar 类型（不是 `uint32` 别名）；`std/utf8.clsp`
   提供 UTF-8 解码、编码、计数和校验。`char` 仍是 1 字节 C/ASCII 字符，`byte` 是原始字节。
-- `std/unicode_width.clsp` 用 Unicode 数据表计算显示宽度；TUI 和 Easedit 已不再用
+- `std/unicode_width.clsp` 用 Unicode 数据表计算显示宽度；TUI 和 Quill 已不再用
   UTF-8 字节数猜测宽度（组合字符宽度 0 并贴到前一个 cell）。
 - `std/grapheme.clsp` 提供 UAX #29 grapheme cluster 分割（含 emoji ZWJ、国旗、keycap、
-  Hangul jamo）；TUI 按 cluster 写入 cell，Easedit 的光标、删除和渲染按 cluster 工作。
+  Hangul jamo）；TUI 按 cluster 写入 cell，Quill 的光标、删除和渲染按 cluster 工作。
 - `volatile` 类型限定符（`volatile int` / `ref volatile int`）生成真实的
   volatile load/store；布局和 C ABI 不变。`pure`/`readonly` 函数不能访问 volatile。
 - 显式原子操作 `atomic_load/store/fetch_add/exchange/compare_exchange` 发射 LLVM
@@ -93,7 +95,7 @@ pwsh .\build.ps1
 
 编译器自身的 `Claspfile` 只有 `test` / `check` / `demo` 任务；编译器本身仍通过
 `make` 或 `tools/build.ps1` 做 C++/LLVM bootstrap（运行中的 `clasp.exe` 不能覆盖自己）。
-Easedit 已迁移为第一个完整的 `Claspfile` 项目。
+Quill 已迁移为第一个完整的 `Claspfile` 项目。
 
 ## 测试
 
